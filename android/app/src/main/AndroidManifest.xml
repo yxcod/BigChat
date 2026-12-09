@@ -30,6 +30,7 @@
     <uses-feature android:name="android.hardware.microphone" />
     
     <application
+        android:networkSecurityConfig="@xml/game_network_security"
         android:label="全信"
         android:name=".QuanxinApplication"
         android:icon="@mipmap/ic_launcher">

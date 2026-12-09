@@ -14,6 +14,7 @@ import '../../features/moments/data/server_moments_repository.dart';
 import '../../features/moments/domain/moment.dart';
 import '../../features/moments/application/moment_notification_center.dart';
 import '../../features/nearby/presentation/nearby_merchants_page.dart';
+import '../../features/games/games_page.dart';
 import '../../model/userInfoModel.dart';
 import '../../utils/gloabl.dart';
 
@@ -538,6 +539,15 @@ class _ProfilePageState extends State<ProfilePage>
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
+          _buildMenuRow(
+            icon: Icons.sports_esports_outlined,
+            title: '游戏',
+            subtitle: '内置小游戏',
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const GamesPage()),
+            ),
+          ),
+          Divider(height: 1, indent: 66, endIndent: 14, color: context.appDivider),
           _buildMenuRow(
             icon: Icons.settings_outlined,
             title: '设置',

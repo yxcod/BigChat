@@ -55,6 +55,14 @@ void main() {
     expect(find.text('关于全信'), findsOneWidget);
     expect(find.text('资料编辑'), findsNothing);
     expect(tester.takeException(), isNull);
+    await tester.ensureVisible(find.text('游戏'));
+    expect(
+      tester.getTopLeft(find.text('游戏')).dy,
+      lessThan(tester.getTopLeft(find.text('设置')).dy),
+    );
+    await tester.tap(find.text('游戏'));
+    await tester.pumpAndSettle();
+    expect(find.text('五子棋'), findsOneWidget);
   });
 }
 
