@@ -1,18 +1,52 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>五子棋</title>
 <style>
 *{box-sizing:border-box}body{margin:0;color:#25342e;background:#f7f5eb;font:16px system-ui,sans-serif;height:100vh;height:100dvh;display:flex;flex-direction:column}header{padding:10px 18px;display:flex;align-items:center;justify-content:space-between}button{font:inherit;border:1px solid #9ba89c;background:transparent;border-radius:8px;padding:7px 12px;color:inherit}main{position:relative;flex:1;min-height:0}canvas{display:block;width:100%;height:100%;touch-action:none;outline:none}footer{text-align:center;font-size:14px;padding:8px;color:#526559}
-</style><header><strong id="turn" aria-live="polite">正在加载棋盘…</strong><button id="reset" disabled>重新开局</button></header><main><canvas id="canvas" tabindex="0"></canvas></main><footer>同机双人 · 黑方先行 · 连成五子获胜</footer>
+#stones{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+</style><header><strong id="turn" aria-live="polite">正在加载棋盘…</strong><button id="reset" disabled>重新开局</button></header><main><canvas id="canvas" tabindex="0"></canvas><svg id="stones" aria-hidden="true" preserveAspectRatio="xMidYMid meet"></svg></main><footer>同机双人 · 黑方先行 · 连成五子获胜</footer>
 <dialog id="restart-dialog"><form method="dialog"><p>重新开始本局？</p>
 <button value="cancel">继续对局</button> <button value="restart">重新开局</button></form></dialog>
 <script src="game.js"></script><script>
 const canvas=document.querySelector('canvas'),turn=document.querySelector('#turn'),reset=document.querySelector('#reset');
 window.showTurn=text=>{turn.textContent=text;reset.disabled=false};
+const stones = document.querySelector('#stones');
+const svgNS = 'http://www.w3.org/2000/svg';
+const lastMove = document.createElementNS(svgNS, 'circle');
+lastMove.setAttribute('r', '0.11');
+lastMove.setAttribute('fill', '#d97a46');
+
+// One SVG unit is one intersection spacing, matching the centered Godot grid.
+window.resetBoard = size => {
+  stones.setAttribute('viewBox', `-1 -1 ${size + 1} ${size + 1}`);
+  stones.replaceChildren();
+};
+window.showStone = (x, y, player) => {
+  const piece = document.createElementNS(svgNS, 'circle');
+  piece.setAttribute('cx', x);
+  piece.setAttribute('cy', y);
+  piece.setAttribute('r', '0.43');
+  piece.setAttribute('fill', player === 1 ? '#252a29' : '#fffaf0');
+  piece.setAttribute('stroke', player === 1 ? '#151a19' : '#8e8069');
+  piece.setAttribute('stroke-width', '0.045');
+  lastMove.setAttribute('cx', x);
+  lastMove.setAttribute('cy', y);
+  stones.append(piece, lastMove);
+};
+window.showWin = (x1, y1, x2, y2) => {
+  const line = document.createElementNS(svgNS, 'line');
+  line.setAttribute('x1', x1);
+  line.setAttribute('y1', y1);
+  line.setAttribute('x2', x2);
+  line.setAttribute('y2', y2);
+  line.setAttribute('stroke', '#d97a46');
+  line.setAttribute('stroke-width', '0.13');
+  stones.append(line);
+};
 const dialog=document.querySelector('#restart-dialog');
 reset.onclick=()=>{dialog.returnValue='cancel';dialog.showModal()};
 dialog.onclose=()=>{if(dialog.returnValue==='restart')window.restartGame()};
 function resize(){const r=canvas.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);canvas.width=Math.max(1,Math.round(r.width*d));canvas.height=Math.max(1,Math.round(r.height*d))}
 new ResizeObserver(resize).observe(canvas);resize();
-const engine=new Engine({"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"game","experimentalVK":false,"fileSizes":{"game.pck":5164,"game.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4});
+const engine=new Engine({"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"game","experimentalVK":false,"fileSizes":{"game.pck":5372,"game.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4});
 engine.startGame({canvas,canvasResizePolicy:0,onExit:()=>{turn.textContent='游戏已结束';reset.disabled=true}}).catch(()=>{turn.textContent='棋盘加载失败，请返回重试';reset.disabled=true});
 </script></html>
 

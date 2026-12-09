@@ -7,12 +7,14 @@ var moves := 0
 var finished := false
 var last := Vector2i(-1, -1)
 var winning := PackedVector2Array()
+var web_window: JavaScriptObject
 var restart_callback: JavaScriptObject
 
 func _ready() -> void:
 	if OS.has_feature("web"):
 		restart_callback = JavaScriptBridge.create_callback(_restart)
-		JavaScriptBridge.get_interface("window").restartGame = restart_callback
+		web_window = JavaScriptBridge.get_interface("window")
+		web_window.restartGame = restart_callback
 	resized.connect(queue_redraw)
 	_restart([])
 
@@ -24,12 +26,14 @@ func _restart(_args: Array) -> void:
 	finished = false
 	last = Vector2i(-1, -1)
 	winning.clear()
+	if web_window:
+		web_window.resetBoard(N)
 	_status("黑方先行")
 	queue_redraw()
 
 func _status(message: String) -> void:
-	if OS.has_feature("web"):
-		JavaScriptBridge.get_interface("window").showTurn(message)
+	if web_window:
+		web_window.showTurn(message)
 
 func _step() -> float:
 	return minf(size.x, size.y) / (N + 1)
@@ -63,6 +67,10 @@ func place(p: Vector2i) -> void:
 		if maxi(absi(b.x - a.x), absi(b.y - a.y)) >= 4:
 			winning = PackedVector2Array([Vector2(a), Vector2(b)])
 			break
+	if web_window:
+		web_window.showStone(p.x, p.y, player)
+		if winning.size() == 2:
+			web_window.showWin(winning[0].x, winning[0].y, winning[1].x, winning[1].y)
 	finished = not winning.is_empty() or moves == N * N
 	if not winning.is_empty():
 		_status("黑方获胜" if player == 1 else "白方获胜")
@@ -79,15 +87,17 @@ func _draw() -> void:
 	for i in N:
 		draw_line(_point(Vector2(i, 0)), _point(Vector2(i, N - 1)), Color("#856940"), 1.0)
 		draw_line(_point(Vector2(0, i)), _point(Vector2(N - 1, i)), Color("#856940"), 1.0)
+	for y in [3, 7, 11]:
+		for x in [3, 7, 11]:
+			draw_circle(_point(Vector2(x, y)), step * 0.075, Color("#704f32"))
+	if web_window or cells.size() != N * N:
+		return
 	for y in N:
 		for x in N:
-			if cells.size() != N*N: return
 			var stone := cells[y * N + x]
-			var center := _point(Vector2(x,y))
 			if stone != 0:
-				draw_circle(center, step * 0.43, Color("#252a29") if stone == 1 else Color("#fffaf0"), true, -1, true)
-			elif x in [3,7,11] and y in [3,7,11]:
-				draw_circle(center, step * 0.075, Color("#704f32"))
+				var color := Color("#252a29") if stone == 1 else Color("#fffaf0")
+				draw_circle(_point(Vector2(x, y)), step * 0.43, color, true, -1, true)
 	if last.x >= 0:
 		draw_circle(_point(Vector2(last)), step * 0.11, Color("#d97a46"))
 	if winning.size() == 2:
