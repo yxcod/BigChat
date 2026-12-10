@@ -10,13 +10,21 @@ var winning := PackedVector2Array()
 var web_window: JavaScriptObject
 var restart_callback: JavaScriptObject
 
+var remote_move: JavaScriptObject
+var mode := "local"
+
 func _ready() -> void:
 	if OS.has_feature("web"):
 		restart_callback = JavaScriptBridge.create_callback(_restart)
 		web_window = JavaScriptBridge.get_interface("window")
 		web_window.restartGame = restart_callback
+		mode = web_window.gameMode
+		remote_move = JavaScriptBridge.create_callback(_apply_remote_move)
+		web_window.applyMove = remote_move
 	resized.connect(queue_redraw)
 	_restart([])
+	if web_window:
+		web_window.boardReady()
 
 func _restart(_args: Array) -> void:
 	cells.resize(N * N)
@@ -49,7 +57,52 @@ func _inside(p: Vector2i) -> bool:
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed and _step() > 0:
-		place(Vector2i(((event.position - _origin()) / _step()).round()))
+		var cell := Vector2i(((event.position - _origin()) / _step()).round())
+		if finished or not _inside(cell) or cells[cell.y * N + cell.x] != 0:
+			return
+		if mode == "online":
+			web_window.requestMove(cell.x, cell.y)
+			return
+		place(cell)
+		if mode == "solo" and not finished:
+			place(_computer_move())
+
+func _apply_remote_move(args: Array) -> void:
+	if mode == "online" and args.size() == 2:
+		place(Vector2i(int(args[0]), int(args[1])))
+
+func _score(cell: Vector2i, stone: int) -> int:
+	var total := 0
+	for d: Vector2i in [Vector2i.RIGHT, Vector2i.DOWN, Vector2i(1, 1), Vector2i(1, -1)]:
+		var length := 1
+		var open := 0
+		for signum in [-1, 1]:
+			var delta: Vector2i = d * int(signum)
+			var p := cell + delta
+			while _inside(p) and cells[p.y * N + p.x] == stone:
+				length += 1
+				p += delta
+			if _inside(p) and cells[p.y * N + p.x] == 0:
+				open += 1
+		if length >= 5:
+			return 1000000
+		total += (1 << (length * 2)) * open
+	return total
+
+func _computer_move() -> Vector2i:
+	var best := Vector2i.ZERO
+	var best_score := -100
+	for y in N:
+		for x in N:
+			if cells[y * N + x] != 0:
+				continue
+			var p := Vector2i(x, y)
+			var score := maxi(_score(p, 2) * 2, _score(p, 1) * 2 - 1)
+			score = score * 16 - absi(x - 7) - absi(y - 7)
+			if score > best_score:
+				best = p
+				best_score = score
+	return best
 
 func place(p: Vector2i) -> void:
 	if finished or not _inside(p) or cells[p.y * N + p.x] != 0:

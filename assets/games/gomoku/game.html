@@ -7,6 +7,22 @@
 <button value="cancel">继续对局</button> <button value="restart">重新开局</button></form></dialog>
 <script src="game.js"></script><script>
 const canvas=document.querySelector('canvas'),turn=document.querySelector('#turn'),reset=document.querySelector('#reset');
+window.gameMode = new URLSearchParams(location.search).get('mode') || 'local';
+const online = window.gameMode === 'online';
+if (online) reset.hidden = true;
+document.querySelector('footer').textContent = online ? '在线对战 · 连成五子获胜' :
+  window.gameMode === 'solo' ? '你执黑棋 · 电脑执白棋' : '同机双人 · 黑方先行 · 连成五子获胜';
+window.boardReady = () => window.GameHost?.postMessage(JSON.stringify({type:'ready'}));
+window.requestMove = (x,y) => window.GameHost?.postMessage(JSON.stringify({type:'action',action:{kind:'place',x,y}}));
+let rendered = 0;
+window.setGameState = state => {
+  if (typeof window.applyMove !== 'function') return;
+  const moves = state.moves || [];
+  while (rendered < moves.length) {
+    const move = moves[rendered++];
+    window.applyMove(move.x, move.y);
+  }
+};
 window.showTurn=text=>{turn.textContent=text;reset.disabled=false};
 const stones = document.querySelector('#stones');
 const svgNS = 'http://www.w3.org/2000/svg';
@@ -46,7 +62,7 @@ reset.onclick=()=>{dialog.returnValue='cancel';dialog.showModal()};
 dialog.onclose=()=>{if(dialog.returnValue==='restart')window.restartGame()};
 function resize(){const r=canvas.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);canvas.width=Math.max(1,Math.round(r.width*d));canvas.height=Math.max(1,Math.round(r.height*d))}
 new ResizeObserver(resize).observe(canvas);resize();
-const engine=new Engine({"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"game","experimentalVK":false,"fileSizes":{"game.pck":5372,"game.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4});
+const engine=new Engine({"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"game","experimentalVK":false,"fileSizes":{"game.pck":6892,"game.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4});
 engine.startGame({canvas,canvasResizePolicy:0,onExit:()=>{turn.textContent='游戏已结束';reset.disabled=true}}).catch(()=>{turn.textContent='棋盘加载失败，请返回重试';reset.disabled=true});
 </script></html>
 

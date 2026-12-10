@@ -7,6 +7,22 @@
 <button value="cancel">继续对局</button> <button value="restart">重新开局</button></form></dialog>
 <script src="$GODOT_URL"></script><script>
 const canvas=document.querySelector('canvas'),turn=document.querySelector('#turn'),reset=document.querySelector('#reset');
+window.gameMode = new URLSearchParams(location.search).get('mode') || 'local';
+const online = window.gameMode === 'online';
+if (online) reset.hidden = true;
+document.querySelector('footer').textContent = online ? '在线对战 · 连成五子获胜' :
+  window.gameMode === 'solo' ? '你执黑棋 · 电脑执白棋' : '同机双人 · 黑方先行 · 连成五子获胜';
+window.boardReady = () => window.GameHost?.postMessage(JSON.stringify({type:'ready'}));
+window.requestMove = (x,y) => window.GameHost?.postMessage(JSON.stringify({type:'action',action:{kind:'place',x,y}}));
+let rendered = 0;
+window.setGameState = state => {
+  if (typeof window.applyMove !== 'function') return;
+  const moves = state.moves || [];
+  while (rendered < moves.length) {
+    const move = moves[rendered++];
+    window.applyMove(move.x, move.y);
+  }
+};
 window.showTurn=text=>{turn.textContent=text;reset.disabled=false};
 const stones = document.querySelector('#stones');
 const svgNS = 'http://www.w3.org/2000/svg';
