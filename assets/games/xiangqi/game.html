@@ -1,0 +1,37 @@
+<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>中国象棋</title><style>
+:root{color-scheme:dark;--paper:#f5e2bb;--gold:#c8a775;--muted:#b7baa4;--line:#56654e;--serif:"Songti SC","STSong","Noto Serif CJK SC",serif}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 60% 30%,#30483b,#112b22 72%);color:var(--paper);font:15px system-ui,sans-serif}
+#table{height:100vh;height:100dvh;max-width:850px;margin:auto;padding:12px clamp(8px,3vw,20px);display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:8px}
+header,.side,.actions,.entry,label,footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
+header{border-bottom:1px solid var(--line);padding:0 1px 10px}h1,h2{font:700 25px var(--serif);margin:0;letter-spacing:.09em}
+#mode,small{color:var(--muted);font-size:12px}#turn{font:700 18px var(--serif);color:#fff0c6}main{display:grid;place-items:center;min-width:0;min-height:0}
+#board{position:relative;isolation:isolate;overflow:hidden;border-radius:8px;background:#ebcc9c;box-shadow:0 4px #a57c4e,0 9px 18px #06161088;aspect-ratio:9/10;touch-action:manipulation}
+canvas,.grid{position:absolute;inset:0;width:100%;height:100%}.grid{display:grid;grid-template-columns:repeat(9,1fr);grid-template-rows:repeat(10,1fr)}
+.river{position:absolute;top:50%;transform:translateY(-50%);width:100%;display:flex;justify-content:space-around;color:#725634;font:700 clamp(14px,5vw,25px) var(--serif);letter-spacing:.18em;pointer-events:none}
+.square{border:0;background:transparent;min-height:0;min-width:0;padding:0;display:grid;place-items:center;position:relative;color:#2c332e;-webkit-tap-highlight-color:transparent}
+.man{display:grid;place-items:center;position:absolute;inset:5%;border-radius:50%;border:1px solid #846342;background:radial-gradient(circle at 33% 21%,#fff3d6,#e8cb98 77%,#caa577);box-shadow:0 2px 2px #63462388,inset 0 0 0 2px #ecd3aa;font:700 var(--piece,26px)/1 var(--serif)}
+.man:after{content:"";position:absolute;inset:7%;border:1px solid currentColor;border-radius:50%;opacity:.75}.red{color:#a13124}.black{color:#263c36}
+.square.last:before,.square.origin:before{content:"";position:absolute;inset:4%;border:2px solid #634d35;border-radius:7px}.square.origin:before{inset:28%;border:1px dashed #634d35}
+.square.selected .man{box-shadow:0 0 0 3px #0c7156,0 4px 4px #61432366;transform:translateY(-2%)}
+.square.target:after{content:"";width:24%;aspect-ratio:1;border-radius:50%;background:#1d694dc4}.square.capture .man{outline:3px solid #b54228}.square.checked .man{background:#ffd2a8;border:2px solid #b43121}
+.panel{border:1px solid var(--line);border-radius:12px;background:#1e382c;padding:10px 14px}.side strong{font-variant-numeric:tabular-nums}.side span{font-size:13px}
+footer{margin-top:6px;font-size:12px;color:#dcccae}#notice{min-height:1.4em;line-height:1.4;color:#ffdb9e;margin:4px 0 0}
+dialog{width:min(360px,94%);max-height:90%;overflow:auto;color:var(--paper);background:#243c31;border:1px solid #b09972;border-radius:16px;padding:20px}dialog::backdrop{background:#071810ba}
+button,select{font:inherit}label,.entry{border-bottom:1px solid var(--line);padding:9px 0}.actions{justify-content:flex-end;flex-wrap:wrap;margin-top:16px}
+.actions button,select{color:var(--paper);background:#304b3d;border:1px solid #78866b;border-radius:8px;padding:8px 12px}.actions .primary{background:#e9ce9d;color:#28392d}.scroll{max-height:45vh;overflow:auto}.entry small{min-width:3em;text-align:right}
+@media(orientation:landscape) and (max-height:520px){#table{grid-template-columns:minmax(135px,1fr) minmax(0,1.6fr);grid-template-rows:auto 1fr}main{grid-area:1/2/3/3}header{flex-wrap:wrap}section{align-self:center}}
+
+#review{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:5px;margin-bottom:7px}#review[hidden]{display:none}
+#review button,.entry{color:var(--paper);background:#284437;border:1px solid var(--line);border-radius:6px;padding:5px 8px}#review button:disabled{opacity:.45}
+#step{width:100%;accent-color:var(--gold)}#at{grid-column:1/3}#live{font-size:12px}.entry{width:100%;border:0;border-radius:0;border-bottom:1px solid var(--line);background:transparent}
+</style></head><body><div id="table"><header><div><h1>中国象棋</h1><small id="mode"></small></div><strong id="turn" aria-live="polite">正在布置棋盘</strong></header>
+<main><div id="board"><canvas id="canvas" aria-hidden="true"></canvas><div class="river"><span>楚河</span><span>汉界</span></div><div class="grid" id="squares" aria-label="象棋棋盘"></div></div></main>
+<section><div id="review" hidden><button id="back">上一步</button><input id="step" type="range" min="0" aria-label="棋谱手数"><button id="next">下一步</button><small id="at"></small><button id="live">回到对局</button></div><div class="panel"><div class="side"><span id="side"></span><strong id="clock">00:00</strong></div><footer><span id="last">红方先行</span><span id="count"></span></footer></div><div id="notice" role="status"></div></section></div>
+<dialog id="panel"><h2 id="title"></h2><div id="content"></div><div class="actions" id="actions"></div></dialog>
+<script src="rules.js"></script><script src="table.js"></script><script src="game.js"></script><script>
+const engine=new Engine({"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"game","experimentalVK":false,"fileSizes":{"game.pck":3340,"game.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4});
+engine.startGame({canvas:document.querySelector('canvas'),canvasResizePolicy:0}).catch(()=>document.querySelector('#turn').textContent='棋盘加载失败，请返回重试');
+</script></body></html>
+

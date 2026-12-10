@@ -28,6 +28,20 @@ void main() {
       }
     },
   );
+  testWidgets(
+    'Chinese chess invitation and both title modes use the chess catalog entry',
+    (tester) async {
+      final chess = BuiltInGame.catalog['xiangqi']!;
+      final card = GameInvite(chess, room, 1, 2);
+      expect(GameInvite.parse(card.content)?.game, same(chess));
+      await tester.pumpWidget(const MaterialApp(home: GamesPage()));
+      await tester.tap(find.text('中国象棋'));
+      await tester.pumpAndSettle();
+      expect(find.text('执红先行，与电脑对弈'), findsOneWidget);
+      expect(find.text('多人游戏'), findsOneWidget);
+      expect(find.text('黑先白后 · 连成五子获胜'), findsNothing);
+    },
+  );
   test('interleave groups and friends by recency then by pinyin', () {
     final targets = [
       const InviteTarget('1', '郑同学', false, 0),

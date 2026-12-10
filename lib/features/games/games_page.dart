@@ -83,7 +83,14 @@ class GamesPage extends StatelessWidget {
             title: Text(game.name),
             trailing: const Icon(Icons.chevron_right),
             onTap: () {
-              if (GameSession.current.active) {
+              final active = GameSession.current.game;
+              if (active != null) {
+                if (active.id != game.id) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('请先退出当前的${active.name}对局')),
+                  );
+                  return;
+                }
                 presentGame();
                 return;
               }
@@ -417,7 +424,7 @@ class _Lobby extends StatelessWidget {
           '玩家人数 ${invite.count}/${invite.capacity}',
           textAlign: TextAlign.center,
         ),
-        if (room.state['rulesVersion'] == 2)
+        if (invite.game.id == 'gomoku' && room.state['rulesVersion'] == 2)
           Padding(
             padding: const EdgeInsets.only(top: 12),
             child: Center(

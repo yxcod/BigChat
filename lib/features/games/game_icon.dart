@@ -11,6 +11,8 @@ class GameIcon extends StatelessWidget {
           dimension: size,
           child: const CustomPaint(painter: _GomokuIcon()),
         )
+      : game.id == 'xiangqi'
+      ? XiangqiToken(size: size)
       : Icon(game.icon, size: size);
 }
 
@@ -47,4 +49,60 @@ class _GomokuIcon extends CustomPainter {
 
   @override
   bool shouldRepaint(_GomokuIcon oldDelegate) => false;
+}
+
+class XiangqiToken extends StatelessWidget {
+  const XiangqiToken({
+    required this.size,
+    this.label = '帥',
+    this.red = true,
+    super.key,
+  });
+  final double size;
+  final String label;
+  final bool red;
+  @override
+  Widget build(BuildContext context) {
+    final ink = red ? const Color(0xff922d21) : const Color(0xff293c34);
+    return Container(
+      width: size,
+      height: size,
+      padding: EdgeInsets.all(size * .08),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: const RadialGradient(
+          center: Alignment(-.25, -.4),
+          radius: 1,
+          colors: [Color(0xffffedc9), Color(0xffdbb881)],
+        ),
+        border: Border.all(color: const Color(0xff9e7950)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x55513a21),
+            offset: Offset(0, 2),
+            blurRadius: 2,
+          ),
+        ],
+      ),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(color: ink, width: size * .025),
+        ),
+        child: Center(
+          child: Text(
+            label,
+            textScaler: TextScaler.noScaling,
+            style: TextStyle(
+              color: ink,
+              fontFamily: 'Songti SC',
+              fontSize: size * .59,
+              height: 1,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -1,0 +1,10 @@
+config_version=5
+
+[application]
+config/name="BigChat Xiangqi"
+run/main_scene="res://board.tscn"
+[rendering]
+renderer/rendering_method="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.92,0.80,0.61,1)
+[input_devices]
+pointing/emulate_mouse_from_touch=true

@@ -87,27 +87,49 @@ class _GameTitlePageState extends State<GameTitlePage> {
                                       ),
                                     ),
                                     const SizedBox(height: 6),
-                                    if (widget.game.id == 'gomoku')
-                                      const Text(
-                                        '黑先白后 · 连成五子获胜',
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          color: _brass,
-                                          fontSize: 14,
-                                          letterSpacing: 1.4,
-                                        ),
+                                    Text(
+                                      widget.game.id == 'xiangqi'
+                                          ? '楚河汉界 · 红方先行'
+                                          : '黑先白后 · 连成五子获胜',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        color: _brass,
+                                        fontSize: 14,
+                                        letterSpacing: 1.4,
                                       ),
+                                    ),
                                     const SizedBox(height: 8),
                                     SizedBox(
                                       height: (box.maxHeight * .38).clamp(
                                         125.0,
                                         290.0,
                                       ),
-                                      child: widget.game.id != 'gomoku'
-                                          ? Center(
-                                              child: GameIcon(
-                                                widget.game,
-                                                size: 96,
+                                      child: widget.game.id == 'xiangqi'
+                                          ? const FittedBox(
+                                              fit: BoxFit.contain,
+                                              child: SizedBox(
+                                                width: 230,
+                                                height: 140,
+                                                child: Stack(
+                                                  children: [
+                                                    Positioned(
+                                                      left: 18,
+                                                      top: 2,
+                                                      child: XiangqiToken(
+                                                        size: 99,
+                                                        label: '將',
+                                                        red: false,
+                                                      ),
+                                                    ),
+                                                    Positioned(
+                                                      right: 16,
+                                                      bottom: 4,
+                                                      child: XiangqiToken(
+                                                        size: 112,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
                                               ),
                                             )
                                           : const FittedBox(
@@ -126,7 +148,7 @@ class _GameTitlePageState extends State<GameTitlePage> {
                                       title: '单人游戏',
                                       subtitle: widget.game.id == 'gomoku'
                                           ? '执黑先行，与电脑对弈'
-                                          : '独自游玩',
+                                          : '执红先行，与电脑对弈',
                                       icon: Icons.person_outline_rounded,
                                       light: true,
                                       busy: _opening == 'solo',

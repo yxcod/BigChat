@@ -7,6 +7,7 @@ class BuiltInGame {
   final IconData icon;
   const BuiltInGame(this.id, this.name, this.icon);
   static const catalog = {
+    'xiangqi': BuiltInGame('xiangqi', '中国象棋', Icons.circle_outlined),
     'gomoku': BuiltInGame('gomoku', '五子棋', Icons.grid_on_rounded),
   };
 }
@@ -79,6 +80,8 @@ class GameError implements Exception {
         'no_move': '你还没有落子',
         'update_client': '请更新 App 后再加入此规格的棋局',
         'turn': '请等待对方落子',
+        'unknown_game': '当前服务器尚未启用这款游戏',
+        'illegal_move': '这一步不符合象棋规则',
         'occupied': '这里已有棋子',
         'stale': '棋局已更新，请重新落子',
         'not_member': '你已离开房间',

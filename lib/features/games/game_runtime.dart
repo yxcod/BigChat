@@ -17,6 +17,13 @@ class GameRuntime {
   WebViewController? controller;
   bool _closed = false, _ready = false;
   GameData? _state;
+  static const _chessScripts = {'rules.js', 'table.js', 'opponent.js'};
+  static const _engineFiles = {
+    'game.js',
+    'game.wasm',
+    'game.audio.worklet.js',
+    'game.audio.position.worklet.js',
+  };
   static const _files = {
     'game.html': 'text/html; charset=utf-8',
     'game.js': 'application/javascript',
@@ -30,14 +37,17 @@ class GameRuntime {
     final res = req.response;
     try {
       final name = req.uri.pathSegments.join('/');
-      final type = _files[name];
+      final type = game.id == 'xiangqi' && _chessScripts.contains(name)
+          ? 'application/javascript'
+          : _files[name];
       if (req.method != 'GET' || type == null) {
         res.statusCode = HttpStatus.notFound;
         return;
       }
       final packed = name == 'game.wasm';
+      final directory = _engineFiles.contains(name) ? 'gomoku' : game.id;
       final data = await rootBundle.load(
-        'assets/games/${game.id}/$name${packed ? '.gz' : ''}',
+        'assets/games/$directory/$name${packed ? '.gz' : ''}',
       );
       res.headers.set('Content-Type', type);
       if (packed) res.headers.set('Content-Encoding', 'gzip');
@@ -63,8 +73,8 @@ class GameRuntime {
     server.listen(_serve);
     final url = Uri.http('127.0.0.1:${server.port}', '/game.html', {
       'mode': mode,
-      for (final key in ['size', 'level', 'sound'])
-        if (StorageUtil.getString('gomoku_$key') case final String value)
+      for (final key in ['size', 'level', 'sound', 'hints'])
+        if (StorageUtil.getString('${game.id}_$key') case final String value)
           key: value,
     });
     final web = WebViewController();
@@ -87,15 +97,22 @@ class GameRuntime {
           update(_state);
           setVisible(_visible);
         } else if (event['type'] == 'preferences') {
-          if ([13, 15, 19].contains(event['size']) &&
-              [0, 1, 2].contains(event['level']) &&
-              event['sound'] is bool) {
-            StorageUtil.setString('gomoku_size', "${event['size']}");
-            StorageUtil.setString('gomoku_level', "${event['level']}");
+          if ([0, 1, 2].contains(event['level']) && event['sound'] is bool) {
+            final prefix = game.id;
+            StorageUtil.setString('${prefix}_level', "${event['level']}");
             StorageUtil.setString(
-              'gomoku_sound',
+              '${prefix}_sound',
               event['sound'] ? 'on' : 'off',
             );
+            if (prefix == 'gomoku' && [13, 15, 19].contains(event['size'])) {
+              StorageUtil.setString('${prefix}_size', "${event['size']}");
+            }
+            if (prefix == 'xiangqi' && event['hints'] is bool) {
+              StorageUtil.setString(
+                '${prefix}_hints',
+                event['hints'] ? 'on' : 'off',
+              );
+            }
           }
         } else if (event['type'] == 'undoRequest') {
           onUndo('undoRequest', {});
