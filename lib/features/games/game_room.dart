@@ -1,0 +1,128 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import '../../utils/WebSocketManager.dart';
+
+class BuiltInGame {
+  final String id, name;
+  final IconData icon;
+  const BuiltInGame(this.id, this.name, this.icon);
+  static const catalog = {
+    'gomoku': BuiltInGame('gomoku', '五子棋', Icons.grid_on_rounded),
+  };
+}
+
+class GameInvite {
+  final BuiltInGame game;
+  final String roomId;
+  final int count, capacity;
+  const GameInvite(this.game, this.roomId, this.count, this.capacity);
+  String get content =>
+      '[游戏邀请] ${game.name}\nbigchat://game/${game.id}/$roomId?players=$count&capacity=$capacity';
+  static final _link = RegExp(
+    r'^bigchat://game/([a-z0-9_]+)/([a-fA-F0-9-]{32,36})\?players=([0-9]+)&capacity=([0-9]+)$',
+  );
+  static GameInvite? parse(String text) {
+    if (!text.startsWith('[游戏邀请] ')) return null;
+    final lines = text.split('\n');
+    if (lines.length != 2) return null;
+    final match = _link.firstMatch(lines.last);
+    if (match == null) return null;
+    final game = BuiltInGame.catalog[match[1]];
+    final id = match[2]!;
+    final count = int.tryParse(match[3]!);
+    final capacity = int.tryParse(match[4]!);
+    if (game == null ||
+        count == null ||
+        capacity == null ||
+        count < 0 ||
+        capacity < 1 ||
+        count > capacity) {
+      return null;
+    }
+    return GameInvite(game, id, count, capacity);
+  }
+}
+
+typedef GameData = Map<String, dynamic>;
+
+class GameRoom {
+  GameRoom(this.data);
+  final GameData data;
+  String get id => data['roomId'];
+  String get phase => data['phase'];
+  int get revision => data['revision'];
+  List get players => data['players'] ?? const [];
+  List get chat => data['chat'] ?? const [];
+  GameData get state => data['state'] ?? const {};
+  GameInvite get invite => GameInvite(
+    BuiltInGame.catalog[data['game']]!,
+    id,
+    data['count'],
+    data['capacity'],
+  );
+}
+
+class GameError implements Exception {
+  final String code;
+  const GameError(this.code);
+  @override
+  String toString() =>
+      const {
+        'offline': '网络未连接，请稍后重试',
+        'timeout': '未收到服务器回复，请检查连接和服务端版本',
+        'expired': '房间已失效',
+        'full': '房间已满，无法进入',
+        'ended': '本局已结束',
+        'phase': '当前房间状态不允许此操作',
+        'turn': '请等待对方落子',
+        'occupied': '这里已有棋子',
+        'stale': '棋局已更新，请重新落子',
+        'not_member': '你已离开房间',
+        'busy': '暂时无法创建房间',
+        'invalid': '操作无效',
+        'delivery': '邀请发送失败，请检查聊天权限',
+        'delivery_timeout': '尚未收到发送回执，请到聊天中确认',
+      }[code] ??
+      '游戏操作失败';
+}
+
+class GameRoomClient {
+  static int _serial = 0;
+  static Future<GameRoom> request(
+    String op, [
+    GameData fields = const {},
+  ]) async {
+    final id = '${DateTime.now().microsecondsSinceEpoch}-${++_serial}';
+    final socket = WebSocketManager();
+    final result = Completer<GameRoom>();
+    final sub = socket.addMessageListener((event) {
+      if (event is! Map ||
+          event['type'] != 'gameReply' ||
+          event['requestId'] != id ||
+          result.isCompleted) {
+        return;
+      }
+      if (event['room'] is GameData) {
+        result.complete(GameRoom(event['room']));
+      } else {
+        result.completeError(GameError(event['error'] ?? 'invalid'));
+      }
+    });
+    try {
+      if (!socket.send({
+        'type': 'gameRoom',
+        'op': op,
+        'requestId': id,
+        ...fields,
+      })) {
+        throw const GameError('offline');
+      }
+      return await result.future.timeout(
+        const Duration(seconds: 8),
+        onTimeout: () => throw const GameError('timeout'),
+      );
+    } finally {
+      sub.cancel();
+    }
+  }
+}

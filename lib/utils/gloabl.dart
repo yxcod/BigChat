@@ -1,3 +1,4 @@
+import '../features/games/game_session.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -106,6 +107,7 @@ class GlobalUtil {
   }
 
   void resetSessionState() {
+    GameSession.current.clear();
     for (final timer in _chatCacheWriteTimers.values) {
       timer.cancel();
     }

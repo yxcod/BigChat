@@ -1,0 +1,104 @@
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/services.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+import 'game_room.dart';
+
+// The session owns the controller so minimizing a game preserves its running engine.
+class GameRuntime {
+  GameRuntime(this.game, this.mode, this.onAction);
+  final BuiltInGame game;
+  final String mode;
+  final void Function(GameData) onAction;
+  HttpServer? _server;
+  WebViewController? controller;
+  bool _closed = false, _ready = false;
+  GameData? _state;
+  static const _files = {
+    'game.html': 'text/html; charset=utf-8',
+    'game.js': 'application/javascript',
+    'game.audio.worklet.js': 'application/javascript',
+    'game.audio.position.worklet.js': 'application/javascript',
+    'game.wasm': 'application/wasm',
+    'game.pck': 'application/octet-stream',
+  };
+
+  Future<void> _serve(HttpRequest req) async {
+    final res = req.response;
+    try {
+      final name = req.uri.pathSegments.join('/');
+      final type = _files[name];
+      if (req.method != 'GET' || type == null) {
+        res.statusCode = HttpStatus.notFound;
+        return;
+      }
+      final packed = name == 'game.wasm';
+      final data = await rootBundle.load(
+        'assets/games/${game.id}/$name${packed ? '.gz' : ''}',
+      );
+      res.headers.set('Content-Type', type);
+      if (packed) res.headers.set('Content-Encoding', 'gzip');
+      res.add(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
+    } catch (_) {
+      res.statusCode = HttpStatus.internalServerError;
+    } finally {
+      try {
+        await res.close();
+      } catch (_) {
+        /* Page closed mid-load. */
+      }
+    }
+  }
+
+  Future<void> open() async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    if (_closed) {
+      await server.close(force: true);
+      return;
+    }
+    _server = server;
+    server.listen(_serve);
+    final url = Uri.http('127.0.0.1:${server.port}', '/game.html', {
+      'mode': mode,
+    });
+    final web = WebViewController();
+    controller = web;
+    await web.setJavaScriptMode(JavaScriptMode.unrestricted);
+    await web.setNavigationDelegate(
+      NavigationDelegate(
+        onNavigationRequest: (req) => req.url == url.toString()
+            ? NavigationDecision.navigate
+            : NavigationDecision.prevent,
+      ),
+    );
+    await web.addJavaScriptChannel(
+      'GameHost',
+      onMessageReceived: (msg) {
+        if (_closed) return;
+        final event = jsonDecode(msg.message);
+        if (event['type'] == 'ready') {
+          _ready = true;
+          update(_state);
+        } else if (event['type'] == 'action' && event['action'] is GameData) {
+          onAction(event['action']);
+        }
+      },
+    );
+    if (!_closed) await web.loadRequest(url);
+  }
+
+  void update(GameData? state) {
+    _state = state;
+    if (_ready && !_closed && state != null) {
+      controller
+          ?.runJavaScript('window.setGameState(${jsonEncode(state)})')
+          .catchError((Object _) {});
+    }
+  }
+
+  void dispose() {
+    _closed = true;
+    _server?.close(force: true);
+    controller = null;
+  }
+}

@@ -1,3 +1,4 @@
+import 'features/games/games_page.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -729,6 +730,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                         ),
                       ),
                     ),
+                  if (!_privacyLockPending) const Positioned.fill(child: GameFloat()),
                   if (_connectionNoticeStatus != null) _buildConnectionNotice(),
                   if (_privacyLockPending)
                     Positioned.fill(

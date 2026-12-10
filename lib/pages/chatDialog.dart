@@ -1,3 +1,5 @@
+import '../features/games/game_room.dart';
+import '../features/games/invite_card.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -2503,6 +2505,7 @@ class MessageBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final invite = GameInvite.parse(message.content);
     final normalBubbleColor = message.isMe
         ? AppColors.primary
         : context.appSurface;
@@ -2649,6 +2652,8 @@ class MessageBubble extends StatelessWidget {
                             child: _buildImageMessage(),
                           ),
                         )
+                      : invite != null
+                      ? GameInviteCard(invite)
                       : message.quote != null
                       ? QuotedTextMessageBubble(
                           quote: message.quote!,

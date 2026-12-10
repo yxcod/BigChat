@@ -1,3 +1,4 @@
+import '../../features/games/game_room.dart';
 import 'package:flutter/material.dart';
 import 'dart:async';
 import '../../model/conversationModel.dart';
@@ -730,7 +731,7 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
                     : friend.nickName!
               : friend.remarks!,
           avatar: avatarURL,
-          lastMessage: chatVoicePreview(conversation.lastMsg ?? ''),
+          lastMessage: _chatPreview(conversation.lastMsg ?? ''),
           time: formattedTime.substring(11, 16), // 只显示时分
           unreadCount: conversation.unreadCount,
           userName: targetUserName,
@@ -854,7 +855,7 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
           Chat(
             name: groupInfo.groupName,
             avatar: avatarURL,
-            lastMessage: chatVoicePreview(groupConversation.lastMsg),
+            lastMessage: _chatPreview(groupConversation.lastMsg),
             time: formattedTime.substring(11, 16), // 只显示时分
             unreadCount: muted ? 0 : rawUnreadCount,
             rawUnreadCount: rawUnreadCount,
@@ -1893,4 +1894,9 @@ String conversationPreviewText(Chat chat) {
     return '${chat.lastSenderName}：${chat.lastMessage}';
   }
   return chat.lastMessage;
+}
+
+String _chatPreview(String content) {
+  final invite = GameInvite.parse(content);
+  return invite == null ? chatVoicePreview(content) : '[游戏邀请] ${invite.game.name}';
 }
