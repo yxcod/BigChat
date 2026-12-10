@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_base/features/games/game_title_page.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_base/features/games/game_room.dart';
 import 'package:flutter_base/features/games/game_session.dart';
@@ -39,10 +41,50 @@ void main() {
     'game menu offers solo and online play before opening the board',
     (tester) async {
       await tester.pumpWidget(const MaterialApp(home: GamesPage()));
+      expect(find.text('单人游戏'), findsNothing);
       await tester.tap(find.text('五子棋'));
       await tester.pumpAndSettle();
       expect(find.text('单人游戏'), findsOneWidget);
       expect(find.text('多人游戏'), findsOneWidget);
+      expect(find.byType(GameTitlePage), findsOneWidget);
+      expect(find.byType(BottomSheet), findsNothing);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text('单人游戏'), findsNothing);
+      expect(find.byType(GamesPage), findsOneWidget);
+    },
+  );
+  testWidgets(
+    'title buttons dispatch once while waiting and fit a short screen',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(568, 320));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final choices = <String>[];
+      final pending = Completer<void>();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: GameTitlePage(
+            game: BuiltInGame.catalog['gomoku']!,
+            onPlay: (_, mode) async {
+              choices.add(mode);
+              if (mode == 'online') await pending.future;
+            },
+          ),
+        ),
+      );
+      final solo = find.text('单人游戏'), online = find.text('多人游戏');
+      await tester.ensureVisible(solo);
+      await tester.tap(solo);
+      await tester.pump();
+      await tester.ensureVisible(online);
+      await tester.tap(online);
+      await tester.pump();
+      await tester.tap(online);
+      await tester.pump();
+      expect(choices, ['solo', 'online']);
+      pending.complete();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
     },
   );
   testWidgets('drag and reopen the same minimized room', (tester) async {

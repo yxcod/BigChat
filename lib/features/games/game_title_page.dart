@@ -1,0 +1,359 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'game_room.dart';
+import 'game_icon.dart';
+
+const _ink = Color(0xff17382f);
+const _ivory = Color(0xfffff3d5);
+const _brass = Color(0xffd5b882);
+
+/// Entry scene for a built-in game. The board engine starts only after a mode is chosen.
+class GameTitlePage extends StatefulWidget {
+  const GameTitlePage({required this.game, required this.onPlay, super.key});
+
+  final BuiltInGame game;
+  final Future<void> Function(BuildContext, String) onPlay;
+
+  @override
+  State<GameTitlePage> createState() => _GameTitlePageState();
+}
+
+class _GameTitlePageState extends State<GameTitlePage> {
+  String? _opening;
+
+  Future<void> _play(String mode) async {
+    if (_opening != null) return;
+    setState(() => _opening = mode);
+    try {
+      await widget.onPlay(context, mode);
+    } finally {
+      if (mounted) setState(() => _opening = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: _ink,
+        body: DecoratedBox(
+          decoration: const BoxDecoration(
+            gradient: RadialGradient(
+              center: Alignment(.15, -.35),
+              radius: 1.05,
+              colors: [Color(0xff365747), Color(0xff142f29), Color(0xff0d231f)],
+            ),
+          ),
+          child: SafeArea(
+            child: Column(
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Padding(
+                    padding: const EdgeInsets.only(left: 12, top: 4),
+                    child: BackButton(color: _ivory),
+                  ),
+                ),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, box) {
+                      return SingleChildScrollView(
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(minHeight: box.maxHeight),
+                          child: Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 520),
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  24,
+                                  12,
+                                  24,
+                                  24,
+                                ),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    Semantics(
+                                      header: true,
+                                      child: Text(
+                                        widget.game.name,
+                                        textAlign: TextAlign.center,
+                                        style: const TextStyle(
+                                          color: _ivory,
+                                          fontFamilyFallback: [
+                                            'Songti SC',
+                                            'Noto Serif CJK SC',
+                                            'serif',
+                                          ],
+                                          fontSize: 48,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: 6,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    if (widget.game.id == 'gomoku')
+                                      const Text(
+                                        '黑先白后 · 连成五子获胜',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          color: _brass,
+                                          fontSize: 14,
+                                          letterSpacing: 1.4,
+                                        ),
+                                      ),
+                                    const SizedBox(height: 8),
+                                    SizedBox(
+                                      height: (box.maxHeight * .38).clamp(
+                                        125.0,
+                                        290.0,
+                                      ),
+                                      child: widget.game.id != 'gomoku'
+                                          ? Center(
+                                              child: GameIcon(
+                                                widget.game,
+                                                size: 96,
+                                              ),
+                                            )
+                                          : const FittedBox(
+                                              fit: BoxFit.contain,
+                                              child: SizedBox(
+                                                width: 360,
+                                                height: 242,
+                                                child: CustomPaint(
+                                                  painter: _BoardIllustration(),
+                                                ),
+                                              ),
+                                            ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    _ModeButton(
+                                      title: '单人游戏',
+                                      subtitle: widget.game.id == 'gomoku'
+                                          ? '执黑先行，与电脑对弈'
+                                          : '独自游玩',
+                                      icon: Icons.person_outline_rounded,
+                                      light: true,
+                                      busy: _opening == 'solo',
+                                      onTap: _opening == null
+                                          ? () => _play('solo')
+                                          : null,
+                                    ),
+                                    const SizedBox(height: 12),
+                                    _ModeButton(
+                                      title: '多人游戏',
+                                      subtitle: '邀请好友，在线对战',
+                                      icon: Icons.groups_2_outlined,
+                                      light: false,
+                                      busy: _opening == 'online',
+                                      onTap: _opening == null
+                                          ? () => _play('online')
+                                          : null,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ModeButton extends StatelessWidget {
+  const _ModeButton({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.light,
+    required this.busy,
+    required this.onTap,
+  });
+  final String title, subtitle;
+  final IconData icon;
+  final bool light, busy;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final foreground = light ? _ink : _ivory;
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+      side: BorderSide(
+        color: light ? const Color(0xffe1c48e) : const Color(0xff8e9671),
+      ),
+    );
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      child: Material(
+        color: light ? const Color(0xfff5e4c0) : const Color(0xff254639),
+        elevation: light ? 4 : 1,
+        shadowColor: Colors.black54,
+        shape: shape,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
+            child: Row(
+              children: [
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: light
+                        ? const Color(0xffe5d2aa)
+                        : const Color(0xff335545),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Icon(icon, color: foreground, size: 25),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          color: foreground,
+                          fontSize: 21,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        subtitle,
+                        style: TextStyle(
+                          color: light
+                              ? const Color(0xff4c5845)
+                              : const Color(0xffd0d9c3),
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                if (busy)
+                  SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: foreground,
+                    ),
+                  )
+                else
+                  Icon(Icons.chevron_right_rounded, color: foreground),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BoardIllustration extends CustomPainter {
+  const _BoardIllustration();
+  // Project board coordinates onto the same two axes for the wood and stones.
+  Offset _at(double x, double y) =>
+      Offset(160 + x * 12 - y * 9, 13 + x * 4.2 + y * 7.2);
+  Path _face(List<Offset> points) => Path()..addPolygon(points, true);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final top = [_at(0, 0), _at(16, 0), _at(16, 16), _at(0, 16)];
+    final surface = _face(top);
+    const depth = Offset(0, 9);
+    canvas.drawShadow(surface.shift(depth), Colors.black, 13, true);
+    final brush = Paint();
+    for (final side in [1, 2]) {
+      final a = top[side], b = top[side + 1];
+      canvas.drawPath(
+        _face([a, b, b + depth, a + depth]),
+        brush
+          ..color = side == 1
+              ? const Color(0xff936338)
+              : const Color(0xffb58350),
+      );
+    }
+    canvas.drawPath(
+      surface,
+      brush
+        ..shader = const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xfff8e2aa), Color(0xffdfb578), Color(0xffcb9b60)],
+        ).createShader(surface.getBounds()),
+    );
+    brush.shader = null;
+    brush.strokeWidth = .85;
+    brush.color = const Color(0xff8f714a);
+    for (int i = 1; i <= 15; i++) {
+      final n = i.toDouble();
+      canvas.drawLine(_at(n, 1), _at(n, 15), brush);
+      canvas.drawLine(_at(1, n), _at(15, n), brush);
+    }
+    for (final n in [4.0, 8.0, 12.0]) {
+      for (final m in [4.0, 8.0, 12.0]) {
+        canvas.drawOval(
+          Rect.fromCenter(center: _at(n, m), width: 3.3, height: 2.1),
+          brush,
+        );
+      }
+    }
+    const stones = [
+      (7, 6, false),
+      (8, 6, true),
+      (6, 7, false),
+      (7, 7, true),
+      (8, 7, false),
+      (9, 7, true),
+      (7, 8, true),
+      (8, 8, false),
+      (9, 9, false),
+    ];
+    for (final (x, y, white) in stones) {
+      final center = _at(x.toDouble(), y.toDouble());
+      final oval = Rect.fromCenter(
+        center: center - const Offset(0, 2),
+        width: 13.8,
+        height: 10.3,
+      );
+      canvas.drawOval(
+        oval.shift(const Offset(1.4, 2.4)),
+        brush..color = const Color(0x8057422a),
+      );
+      final colors = white
+          ? const [Color(0xfffffcf1), Color(0xffeae3cc), Color(0xffb1a78e)]
+          : const [Color(0xff6a7467), Color(0xff303a34), Color(0xff17211d)];
+      brush
+        ..color = Colors.white
+        ..shader = RadialGradient(
+          center: const Alignment(-.4, -.55),
+          radius: .95,
+          colors: colors,
+        ).createShader(oval);
+      canvas.drawOval(oval, brush);
+      brush.shader = null;
+    }
+  }
+
+  @override
+  bool shouldRepaint(_BoardIllustration oldDelegate) => false;
+}

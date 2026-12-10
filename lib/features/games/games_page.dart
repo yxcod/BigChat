@@ -5,6 +5,7 @@ import '../../utils/GlobalNavigatorKey.dart';
 import '../../utils/gloabl.dart';
 import 'game_room.dart';
 import 'game_icon.dart';
+import 'game_title_page.dart';
 import 'game_session.dart';
 import 'invite_picker.dart';
 
@@ -80,37 +81,21 @@ class GamesPage extends StatelessWidget {
             leading: GameIcon(game),
             title: Text(game.name),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () async {
+            onTap: () {
               if (GameSession.current.active) {
                 presentGame();
                 return;
               }
-              final mode = await showModalBottomSheet<String>(
-                context: context,
-                showDragHandle: true,
-                builder: (ctx) => SafeArea(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      ListTile(
-                        leading: const Icon(Icons.person_outline),
-                        title: const Text('单人游戏'),
-                        subtitle: const Text('与电脑对战'),
-                        onTap: () => Navigator.pop(ctx, 'solo'),
-                      ),
-                      ListTile(
-                        leading: const Icon(Icons.groups_outlined),
-                        title: const Text('多人游戏'),
-                        subtitle: const Text('邀请好友或群成员加入房间'),
-                        onTap: () => Navigator.pop(ctx, 'online'),
-                      ),
-                    ],
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  settings: RouteSettings(name: '/games/${game.id}'),
+                  builder: (_) => GameTitlePage(
+                    game: game,
+                    onPlay: (pageContext, mode) =>
+                        openGame(pageContext, game, mode: mode),
                   ),
                 ),
               );
-              if (context.mounted && mode != null) {
-                await openGame(context, game, mode: mode);
-              }
             },
           ),
       ],
