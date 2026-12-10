@@ -48,7 +48,7 @@ void main() {
       expect(find.text('多人游戏'), findsOneWidget);
       expect(find.byType(GameTitlePage), findsOneWidget);
       expect(find.byType(BottomSheet), findsNothing);
-      await tester.pageBack();
+      await tester.tap(find.text('返回游戏列表'));
       await tester.pumpAndSettle();
       expect(find.text('单人游戏'), findsNothing);
       expect(find.byType(GamesPage), findsOneWidget);
@@ -129,7 +129,16 @@ void main() {
     await tester.tap(bubble);
     await tester.pumpAndSettle();
     expect(find.text('等待玩家进入'), findsOneWidget);
+    expect(find.byType(AppBar), findsNothing);
     await tester.tap(find.byTooltip('收起游戏'));
+    await tester.pumpAndSettle();
+    expect(find.text('离开棋桌？'), findsOneWidget);
+    await tester.tap(find.text('继续对局'));
+    await tester.pumpAndSettle();
+    expect(session.visible, isTrue);
+    await tester.tap(find.byTooltip('收起游戏'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('收起到悬浮窗'));
     await tester.pumpAndSettle();
     expect(bubble, findsOneWidget);
     expect(session.room?.id, room);

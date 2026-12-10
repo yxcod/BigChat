@@ -51,6 +51,7 @@ class GameSession extends ChangeNotifier {
 
   void setVisible(bool value) {
     visible = value;
+    runtime?.setVisible(value);
     notifyListeners();
   }
 
@@ -61,10 +62,11 @@ class GameSession extends ChangeNotifier {
       mode,
       (action) =>
           command('action', {'action': action, 'revision': room?.revision}),
+      (op, fields) => command(op, {...fields, 'revision': room?.revision}),
     );
     runtime = engine;
     loading = true;
-    engine.update(room?.state);
+    engine.update(_boardState);
     try {
       await engine.open();
     } catch (_) {
@@ -80,6 +82,16 @@ class GameSession extends ChangeNotifier {
     }
   }
 
+  GameData? get _boardState {
+    final activeRoom = room;
+    return activeRoom == null
+        ? null
+        : {
+            ...activeRoom.state,
+            'seat': activeRoom.players.indexWhere((p) => p['user'] == owner),
+          };
+  }
+
   void retryBoard() => _open(online ? 'online' : 'solo');
   void _accept(GameRoom next, {bool force = false}) {
     if (next.id != room?.id || next.revision < (room?.revision ?? 0)) return;
@@ -88,7 +100,7 @@ class GameSession extends ChangeNotifier {
     notice = '';
     if (next.phase == 'playing' || next.phase == 'finished') {
       if (runtime == null) unawaited(_open('online'));
-      runtime?.update(next.state);
+      runtime?.update(_boardState);
     }
     notifyListeners();
   }
@@ -99,7 +111,8 @@ class GameSession extends ChangeNotifier {
     final generation = _generation;
     _syncing = true;
     try {
-      _accept(await GameRoomClient.request('sync', {'roomId': id}));
+      final next = await GameRoomClient.request('sync', {'roomId': id});
+      if (generation == _generation) _accept(next, force: true);
     } on GameError catch (e) {
       if (generation != _generation) return;
       if (e.code == 'expired' || e.code == 'not_member') {

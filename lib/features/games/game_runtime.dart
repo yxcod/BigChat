@@ -3,10 +3,13 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'game_room.dart';
+import '../../utils/storageUtil.dart';
 
 // The session owns the controller so minimizing a game preserves its running engine.
 class GameRuntime {
-  GameRuntime(this.game, this.mode, this.onAction);
+  GameRuntime(this.game, this.mode, this.onAction, this.onUndo);
+  final void Function(String, GameData) onUndo;
+  bool _visible = true;
   final BuiltInGame game;
   final String mode;
   final void Function(GameData) onAction;
@@ -60,6 +63,9 @@ class GameRuntime {
     server.listen(_serve);
     final url = Uri.http('127.0.0.1:${server.port}', '/game.html', {
       'mode': mode,
+      for (final key in ['size', 'level', 'sound'])
+        if (StorageUtil.getString('gomoku_$key') case final String value)
+          key: value,
     });
     final web = WebViewController();
     controller = web;
@@ -79,6 +85,27 @@ class GameRuntime {
         if (event['type'] == 'ready') {
           _ready = true;
           update(_state);
+          setVisible(_visible);
+        } else if (event['type'] == 'preferences') {
+          if ([13, 15, 19].contains(event['size']) &&
+              [0, 1, 2].contains(event['level']) &&
+              event['sound'] is bool) {
+            StorageUtil.setString('gomoku_size', "${event['size']}");
+            StorageUtil.setString('gomoku_level', "${event['level']}");
+            StorageUtil.setString(
+              'gomoku_sound',
+              event['sound'] ? 'on' : 'off',
+            );
+          }
+        } else if (event['type'] == 'undoRequest') {
+          onUndo('undoRequest', {});
+        } else if (event['type'] == 'undoAnswer' &&
+            event['accept'] is bool &&
+            event['undoId'] is int) {
+          onUndo('undoAnswer', {
+            'accept': event['accept'],
+            'undoId': event['undoId'],
+          });
         } else if (event['type'] == 'action' && event['action'] is GameData) {
           onAction(event['action']);
         }
@@ -92,6 +119,23 @@ class GameRuntime {
     if (_ready && !_closed && state != null) {
       controller
           ?.runJavaScript('window.setGameState(${jsonEncode(state)})')
+          .catchError((Object _) {});
+    }
+  }
+
+  void setVisible(bool visible) {
+    _visible = visible;
+    if (_ready && !_closed) {
+      controller
+          ?.runJavaScript('window.gameVisible?.($visible)')
+          .catchError((Object _) {});
+    }
+  }
+
+  void control(String action) {
+    if (_ready && !_closed) {
+      controller
+          ?.runJavaScript('window.gameControl?.(${jsonEncode(action)})')
           .catchError((Object _) {});
     }
   }

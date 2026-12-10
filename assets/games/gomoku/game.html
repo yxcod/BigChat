@@ -1,68 +1,234 @@
-<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>五子棋</title>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>五子棋</title>
 <style>
-*{box-sizing:border-box}body{margin:0;color:#25342e;background:#f7f5eb;font:16px system-ui,sans-serif;height:100vh;height:100dvh;display:flex;flex-direction:column}header{padding:10px 18px;display:flex;align-items:center;justify-content:space-between}button{font:inherit;border:1px solid #9ba89c;background:transparent;border-radius:8px;padding:7px 12px;color:inherit}main{position:relative;flex:1;min-height:0}canvas{display:block;width:100%;height:100%;touch-action:none;outline:none}footer{text-align:center;font-size:14px;padding:8px;color:#526559}
-#stones{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
-</style><header><strong id="turn" aria-live="polite">正在加载棋盘…</strong><button id="reset" disabled>重新开局</button></header><main><canvas id="canvas" tabindex="0"></canvas><svg id="stones" aria-hidden="true" preserveAspectRatio="xMidYMid meet"></svg></main><footer>同机双人 · 黑方先行 · 连成五子获胜</footer>
-<dialog id="restart-dialog"><form method="dialog"><p>重新开始本局？</p>
-<button value="cancel">继续对局</button> <button value="restart">重新开局</button></form></dialog>
-<script src="game.js"></script><script>
-const canvas=document.querySelector('canvas'),turn=document.querySelector('#turn'),reset=document.querySelector('#reset');
-window.gameMode = new URLSearchParams(location.search).get('mode') || 'local';
-const online = window.gameMode === 'online';
-if (online) reset.hidden = true;
-document.querySelector('footer').textContent = online ? '在线对战 · 连成五子获胜' :
-  window.gameMode === 'solo' ? '你执黑棋 · 电脑执白棋' : '同机双人 · 黑方先行 · 连成五子获胜';
-window.boardReady = () => window.GameHost?.postMessage(JSON.stringify({type:'ready'}));
-window.requestMove = (x,y) => window.GameHost?.postMessage(JSON.stringify({type:'action',action:{kind:'place',x,y}}));
-let rendered = 0;
-window.setGameState = state => {
-  if (typeof window.applyMove !== 'function') return;
-  const moves = state.moves || [];
-  while (rendered < moves.length) {
-    const move = moves[rendered++];
-    window.applyMove(move.x, move.y);
+:root{color-scheme:dark;--ink:#102921;--cream:#fff3d6;--gold:#d5b882;--rule:#617364}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;height:100dvh;background:radial-gradient(ellipse at 48% 43%,#365345,#122e26 70%,#102921);color:var(--cream);font:16px system-ui,sans-serif}
+#table{width:100%;max-width:780px;margin:auto;height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;padding:clamp(10px,3vw,22px);gap:12px}
+header,.caption,.dialog-actions{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{padding:4px 2px 12px;border-bottom:1px solid #667563}
+h1{font:700 26px 'Songti SC',serif;letter-spacing:.13em;margin:0}#mode,.caption,small{font-size:13px;color:#d1d4bb}#mode{margin-top:4px}
+#turn{font-size:17px;text-align:right}#turn::before{content:'';display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px;background:var(--gold)}
+main{min-height:0;min-width:0;display:grid;place-items:center;container-type:size}
+.board{position:relative;width:min(100cqw,100cqh);aspect-ratio:1;background:#e8c994;overflow:hidden;border-radius:9px;box-shadow:0 5px 0 #a37948,0 12px 24px #07161166}
+canvas,#stones{display:block;width:100%;height:100%;touch-action:none;outline:none}#stones{position:absolute;inset:0;pointer-events:none}
+#stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stat{padding:12px 14px;border:1px solid #536a58;border-radius:12px;background:#203c32}
+.stat b{display:block;font-size:21px;line-height:1.45;font-variant-numeric:tabular-nums}
+.stat small{display:block;padding-bottom:2px}.caption{margin-top:10px;flex-wrap:wrap}
+button,select{font:inherit;color:var(--cream);background:#29483b;border:1px solid var(--rule);border-radius:9px;padding:9px 13px}
+button.accent{color:var(--ink);background:#ead7af;border-color:#ead7af;font-weight:650}
+button:disabled{opacity:.48}
+dialog{width:min(350px,92%);max-height:93%;overflow:auto;padding:22px;background:#203c32;color:var(--cream);border:1px solid #aa966f;border-radius:18px;box-shadow:0 16px 52px #08120e99}
+dialog::backdrop{background:#081813b8}dialog h2{font:700 24px 'Songti SC',serif;margin:0 0 14px}dialog p{line-height:1.6;color:#e3ddcb}
+label,.record{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 0;border-bottom:1px solid #465f50}input[type=checkbox]{width:22px;height:22px;accent-color:#d2b37c}
+.dialog-actions{justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
+#records{max-height:48vh;overflow:auto}.record{font-variant-numeric:tabular-nums}
+#result{color:#ffe0a0;line-height:1.5}
+@media (orientation:landscape) and (max-height:520px){#table{grid-template-columns:minmax(150px,.8fr) minmax(0,1.4fr);grid-template-rows:auto 1fr;padding:6px 14px}header{grid-area:1/1;align-items:flex-start;flex-direction:column;gap:4px}main{grid-area:1/2/3/3}section{grid-area:2/1;align-self:center}.stat{padding:6px}.caption{font-size:12px}}
+</style></head>
+<body>
+<div id="table">
+<header><div><h1>五子棋</h1><div id="mode"></div></div><strong id="turn" aria-live="polite">正在布置棋盘…</strong></header>
+<main><div class="board"><canvas id="canvas" tabindex="0"></canvas><svg id="stones" aria-hidden="true"></svg></div></main>
+<section><div id="stats"><div class="stat"><small id="clockLabel">本手用时</small><b id="clock">00:00</b></div><div class="stat"><small>最近一手</small><b id="latest">—</b></div></div>
+<div class="caption"><span id="moveCount"></span><span id="hint"></span></div><div id="result" role="status"></div></section>
+</div>
+<dialog id="panel"><h2 id="heading"></h2><div id="detail"></div><div class="dialog-actions" id="actions"></div></dialog>
+<script src="game.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const canvas=$('canvas'), stones=$('stones'), panel=$('panel');
+const args=new URLSearchParams(location.search);
+window.gameMode=args.get('mode')||'local';
+const online=window.gameMode==='online';
+const validSize=n=>[13,15,19].includes(n)?n:15;
+const prefs={size:validSize(Number(args.get('size'))), level:[0,1,2].includes(Number(args.get('level')??1))?Number(args.get('level')??1):1,sound:args.get('sound')!=='off'};
+window.boardSize=online?15:prefs.size;
+window.aiLevel=prefs.level;
+let historyMoves=[],remaining=3,remote={},ready=false,finished=false,replaying=false;
+let started=performance.now(),banked=0,paused=false,visible=true,lastResult=0,shownRequest=0;
+let audio, currentPanel='';
+const host=(type,data={})=>window.GameHost?.postMessage(JSON.stringify({type,...data}));
+const now=()=>performance.now();
+const elapsed=()=>Math.max(0,banked+(paused?0:now()-started));
+function resetClock(ms=0){started=now();banked=ms}
+function pauseClock(){
+  if(online)return;
+  const next=!visible||document.hidden||panel.open;
+  if(next!==paused){banked=elapsed();started=now();paused=next}
+}
+window.gameVisible=value=>{visible=value;pauseClock()};
+document.addEventListener('visibilitychange',pauseClock);
+function unlockAudio(){
+  if(!prefs.sound)return;
+  try {audio??=new (window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume().catch(()=>{})}catch(_){}
+}
+document.addEventListener('pointerdown',unlockAudio,{passive:true});
+function tickStone(player){
+  if(!prefs.sound||!visible||audio?.state!=='running')return;
+  const osc=audio.createOscillator(),gain=audio.createGain(),t=audio.currentTime;
+  osc.frequency.setValueAtTime(player===1?670:840,t);osc.frequency.exponentialRampToValueAtTime(220,t+.055);
+  gain.gain.setValueAtTime(.12,t);gain.gain.exponentialRampToValueAtTime(.001,t+.075);
+  osc.connect(gain);gain.connect(audio.destination);osc.start(t);osc.stop(t+.08);
+  osc.onended=()=>{osc.disconnect();gain.disconnect()};
+}
+const format=ms=>ms==null?'—':Math.floor(ms/60000).toString().padStart(2,'0')+':'+Math.floor(ms/1000%60).toString().padStart(2,'0');
+function refresh(){
+  const solo=window.gameMode==='solo', count=historyMoves.length;
+  const last=solo?historyMoves.filter((_,i)=>i%2===0).at(-1):historyMoves.at(-1);
+  $('mode').textContent=(solo?'人机对弈':online?'在线对弈':'同机双人')+' · '+boardSize+' 路';
+  $('clockLabel').textContent=finished?'终局':solo?'你的本手用时':(count%2?'白方':'黑方')+'本手用时';
+  $('clock').textContent=finished?'已结束':online&&remote.rulesVersion!==2?'—':format(remote.undo?.pausedMs??elapsed());
+  $('latest').textContent=format(last?.ms);
+  $('moveCount').textContent='已落 '+count+' 手';
+  $('hint').textContent=solo?'本局可悔棋 '+remaining+' 次':online?(remote.seat===1?'你执白棋':'你执黑棋'):'黑白轮流落子';
+}
+setInterval(refresh,300);
+function svg(tag,attrs){const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);return e}
+const marker=svg('circle',{r:.10,fill:'#ce6841'});
+window.resetBoard=size=>{
+  stones.setAttribute('viewBox','-1 -1 '+(size+1)+' '+(size+1));
+  stones.replaceChildren();historyMoves=[];finished=false;resetClock();
+};
+window.showStone=(x,y,player)=>{
+  const ms=window.gameMode==='solo'&&player===2?null:Math.round(elapsed());
+  historyMoves.push({x,y,ms});resetClock();
+  const piece=svg('circle',{cx:x,cy:y,r:.435,fill:player===1?'#242f2a':'#fff8e4',stroke:player===1?'#18261c':'#a29171','stroke-width':.042});
+  marker.setAttribute('cx',x);marker.setAttribute('cy',y);stones.append(piece,marker);
+  if(!replaying)tickStone(player);
+};
+window.showWin=(x1,y1,x2,y2)=>stones.append(svg('line',{x1,y1,x2,y2,stroke:'#ca7548','stroke-width':.13,'stroke-linecap':'round'}));
+window.showTurn=text=>{$('turn').textContent=text;finished=/获胜|和棋/.test(text);refresh()};
+window.boardReady=()=>{ready=true;resetClock();refresh();host('ready')};
+window.requestMove=(x,y)=>{if(!remote.undo)host('action',{action:{kind:'place',x,y}})};
+function restore(moves,size){
+  replaying=true;
+  try{
+    const prefix=boardSize===size && historyMoves.length<=moves.length && historyMoves.every((m,i)=>m.x===moves[i].x&&m.y===moves[i].y);
+    if(!prefix){window.boardSize=size;window.restartGame()}
+    for(let i=historyMoves.length;i<moves.length;i++)window.applyMove(moves[i].x,moves[i].y);
+    historyMoves=moves.map(m=>({...m}));
+  }finally{replaying=false}
+}
+window.setGameState=state=>{
+  if(!ready)return;
+  const moves=state.moves||[],live=remote.rulesVersion && moves.length===historyMoves.length+1;
+  restore(moves,validSize(state.size));remote=state;
+  if(live)tickStone(moves.length%2?1:2);
+  resetClock(state.elapsedMs||0);
+  if(!state.undo && currentPanel==='request')closePanel();
+  if(state.undo && state.undo.id!==shownRequest && state.undo.seat!==state.seat){
+    shownRequest=state.undo.id;answerRequest();
   }
+  if(state.undoResult && state.undoResult.id!==lastResult){
+    lastResult=state.undoResult.id;
+    if(state.undoResult.seat===state.seat){
+      $('result').textContent={accepted:'对方已同意，轮到你重新落子。',rejected:'对方拒绝了您的悔棋申请。',cancelled:'已撤回悔棋申请。'}[state.undoResult.status];
+    }
+  }
+  if(state.undo)$('result').textContent=state.undo.seat===state.seat?'已申请悔棋，等待对方答复。':'对方申请悔棋，请选择同意或拒绝。';
+  else if(!state.undoResult || state.undoResult.seat!==state.seat)$('result').textContent='';
+  refresh();
 };
-window.showTurn=text=>{turn.textContent=text;reset.disabled=false};
-const stones = document.querySelector('#stones');
-const svgNS = 'http://www.w3.org/2000/svg';
-const lastMove = document.createElementNS(svgNS, 'circle');
-lastMove.setAttribute('r', '0.11');
-lastMove.setAttribute('fill', '#d97a46');
-
-// One SVG unit is one intersection spacing, matching the centered Godot grid.
-window.resetBoard = size => {
-  stones.setAttribute('viewBox', `-1 -1 ${size + 1} ${size + 1}`);
-  stones.replaceChildren();
-};
-window.showStone = (x, y, player) => {
-  const piece = document.createElementNS(svgNS, 'circle');
-  piece.setAttribute('cx', x);
-  piece.setAttribute('cy', y);
-  piece.setAttribute('r', '0.43');
-  piece.setAttribute('fill', player === 1 ? '#252a29' : '#fffaf0');
-  piece.setAttribute('stroke', player === 1 ? '#151a19' : '#8e8069');
-  piece.setAttribute('stroke-width', '0.045');
-  lastMove.setAttribute('cx', x);
-  lastMove.setAttribute('cy', y);
-  stones.append(piece, lastMove);
-};
-window.showWin = (x1, y1, x2, y2) => {
-  const line = document.createElementNS(svgNS, 'line');
-  line.setAttribute('x1', x1);
-  line.setAttribute('y1', y1);
-  line.setAttribute('x2', x2);
-  line.setAttribute('y2', y2);
-  line.setAttribute('stroke', '#d97a46');
-  line.setAttribute('stroke-width', '0.13');
-  stones.append(line);
-};
-const dialog=document.querySelector('#restart-dialog');
-reset.onclick=()=>{dialog.returnValue='cancel';dialog.showModal()};
-dialog.onclose=()=>{if(dialog.returnValue==='restart')window.restartGame()};
+function closePanel(){if(panel.open)panel.close();currentPanel='';pauseClock()}
+panel.addEventListener('close',pauseClock);
+function openPanel(key,title){
+  currentPanel=key;$('heading').textContent=title;$('detail').replaceChildren();$('actions').replaceChildren();
+  if(!panel.open)panel.showModal();pauseClock();
+}
+function paragraph(text){const p=document.createElement('p');p.textContent=text;$('detail').append(p)}
+function button(label,fn,accent=false){
+  const b=document.createElement('button');b.textContent=label;if(accent)b.className='accent';
+  b.onclick=fn;$('actions').append(b);return b;
+}
+function ask(title,text,yes,fn){
+  openPanel('confirm',title);paragraph(text);button('继续对局',closePanel);
+  button(yes,()=>{closePanel();fn()},true);
+}
+function answerRequest(){
+  const undo=remote.undo;
+  if(!undo)return;
+  openPanel('request','对方申请悔棋');paragraph('同意后，棋局将回到对方上一次落子前。');
+  for(const accept of [false,true])button(accept?'同意':'拒绝',()=>{
+    closePanel();host('undoAnswer',{accept,undoId:undo.id});
+  },accept);
+}
+function takeBack(){
+  if(online){
+    if(remote.undo){
+      if(remote.undo.seat!==remote.seat)return answerRequest();
+      return ask('撤回申请？','棋局会从当前局面继续。','撤回申请',()=>host('undoAnswer',{accept:false,undoId:remote.undo.id}));
+    }
+    if(!remote.allowUndo||finished){$('result').textContent=finished?'对局已结束。':'联机悔棋需要双方和服务器更新至新版。';return}
+    if(historyMoves.length<=(remote.seat??0)){ $('result').textContent='你还没有落子。';return }
+    host('undoRequest');return;
+  }
+  if(!historyMoves.length || (window.gameMode==='solo' && !remaining)){
+    $('result').textContent=historyMoves.length?'本局的三次悔棋机会已用完。':'棋盘上还没有落子。';return;
+  }
+  const solo=window.gameMode==='solo';
+  openPanel('confirm',solo?'撤回上一回合？':'对方申请悔棋');
+  paragraph(solo?'将回到你上一次落子前，消耗一次悔棋机会。':'请将手机交给对方，确认是否撤销上一手棋。');
+  button(solo?'继续对局':'拒绝',()=>{closePanel();if(!solo)$('result').textContent='对方拒绝了您的悔棋申请。'});
+  button(solo?'确认悔棋':'同意',()=>{
+    closePanel();
+    const keep=solo?2*Math.floor((historyMoves.length-1)/2):historyMoves.length-1;
+    const moves=historyMoves.slice(0,keep);
+    restore(moves,boardSize);if(solo)remaining--;resetClock();$('result').textContent='已悔棋';refresh();
+  },true);
+}
+function records(){
+  openPanel('records','落子棋谱');
+  const list=document.createElement('div');list.id='records';$('detail').append(list);
+  if(!historyMoves.length)paragraph('第一手落子后，这里会显示位置和用时。');
+  historyMoves.forEach((m,i)=>{
+    const row=document.createElement('div');row.className='record';
+    const labels=['第 '+(i+1)+' 手 · '+(i%2?'白':'黑'),String.fromCharCode(65+m.x)+(boardSize-m.y),m.ms==null?'—':(m.ms/1000).toFixed(1)+' 秒'];
+    for(const text of labels){const span=document.createElement('span');span.textContent=text;row.append(span)}
+    list.prepend(row);
+  });button('返回棋局',closePanel,true);
+}
+function select(label,choices,value,disabled=false){
+  const row=document.createElement('label');row.textContent=label;
+  const field=document.createElement('select');
+  for(const [v,text] of choices)field.add(new Option(text,String(v)));
+  field.value=String(value);field.disabled=disabled;row.append(field);$('detail').append(row);return field;
+}
+function settings(){
+  openPanel('settings','对局设置');
+  const level=select('电脑难度',[[0,'入门'],[1,'标准'],[2,'高手']],prefs.level,window.gameMode!=='solo');
+  const size=select('棋盘大小',[[13,'小 · 13 路'],[15,'中 · 15 路'],[19,'大 · 19 路']],boardSize,online);
+  const sound=select('落子音效',[[1,'开启'],[0,'关闭']],Number(prefs.sound));
+  if(online)paragraph('联机棋盘由房主在准备前设置。');
+  function save(){
+    prefs.level=Number(level.value);window.aiLevel=prefs.level;prefs.sound=sound.value==='1';
+    if(!online)prefs.size=Number(size.value);
+    host('preferences',{size:prefs.size,level:prefs.level,sound:prefs.sound});
+    if(!online && boardSize!==prefs.size){window.boardSize=prefs.size;newRound()}
+    closePanel();refresh();
+  }
+  if(!online)button(window.gameMode==='solo'?'同机双人':'人机对弈',()=>{
+    const next=window.gameMode==='solo'?'local':'solo';
+    ask('切换对战模式？','切换模式后将开始新的一局。','切换并开局',()=>{window.gameMode=next;newRound()});
+  });
+  if(!online)button('重新开局',()=>ask('重新开局？','本局棋谱将清空。','重新开局',newRound));
+  button('保存设置',()=>!online && Number(size.value)!==boardSize && historyMoves.length?
+    ask('更换棋盘？','更改棋盘大小会开始一局新棋。','更换并开局',save):save(),true);
+}
+function newRound(){remaining=3;$('result').textContent='';window.restartGame();resetClock();refresh()}
+window.gameControl=key=>{if(!ready)return;if(key==='undo')takeBack();if(key==='records')records();if(key==='settings')settings()};
+const engine=new Engine({"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"game","experimentalVK":false,"fileSizes":{"game.pck":7852,"game.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4});
 function resize(){const r=canvas.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);canvas.width=Math.max(1,Math.round(r.width*d));canvas.height=Math.max(1,Math.round(r.height*d))}
+if(!CSS.supports('width','1cqw')){
+  const area=document.querySelector('main'),board=document.querySelector('.board');
+  const fit=()=>{board.style.width=Math.min(area.clientWidth,area.clientHeight)+'px'};
+  new ResizeObserver(fit).observe(area);fit();
+}
 new ResizeObserver(resize).observe(canvas);resize();
-const engine=new Engine({"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"game","experimentalVK":false,"fileSizes":{"game.pck":6892,"game.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4});
-engine.startGame({canvas,canvasResizePolicy:0,onExit:()=>{turn.textContent='游戏已结束';reset.disabled=true}}).catch(()=>{turn.textContent='棋盘加载失败，请返回重试';reset.disabled=true});
-</script></html>
+engine.startGame({canvas,canvasResizePolicy:0,onExit:()=>{$('turn').textContent='游戏已结束'}}).catch(()=>{$('turn').textContent='棋盘加载失败，请返回重试'});
+</script></body></html>
 

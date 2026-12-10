@@ -48,13 +48,6 @@ class _GameTitlePageState extends State<GameTitlePage> {
           child: SafeArea(
             child: Column(
               children: [
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Padding(
-                    padding: const EdgeInsets.only(left: 12, top: 4),
-                    child: BackButton(color: _ivory),
-                  ),
-                ),
                 Expanded(
                   child: LayoutBuilder(
                     builder: (context, box) {
@@ -160,6 +153,15 @@ class _GameTitlePageState extends State<GameTitlePage> {
                         ),
                       );
                     },
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: TextButton.icon(
+                    onPressed: () => Navigator.maybePop(context),
+                    icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                    label: const Text('返回游戏列表'),
+                    style: TextButton.styleFrom(foregroundColor: _ivory),
                   ),
                 ),
               ],

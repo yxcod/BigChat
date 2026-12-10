@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import '../../utils/GlobalNavigatorKey.dart';
 import '../../utils/gloabl.dart';
@@ -133,6 +134,7 @@ class _SessionPageState extends State<_SessionPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    s.runtime?.setVisible(state == AppLifecycleState.resumed && s.visible);
     if (state == AppLifecycleState.resumed && s.online) unawaited(s.sync());
   }
 
@@ -154,25 +156,87 @@ class _SessionPageState extends State<_SessionPage>
     }
   }
 
+  bool choosingExit = false;
   Future<void> leave() async {
-    final ok = await showDialog<bool>(
+    final game = s.game;
+    if (choosingExit || game == null) return;
+    choosingExit = true;
+    s.runtime?.setVisible(false);
+    final choice = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('退出游戏？'),
-        content: Text(s.online ? '退出进行中的对局会结束本局。' : '当前棋局将结束。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('继续游戏'),
+      barrierColor: const Color(0xb3071812),
+      builder: (ctx) => Dialog(
+        backgroundColor: const Color(0xff213d33),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: const BorderSide(color: Color(0xffa59069)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: GameIcon(game, size: 42),
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                '离开棋桌？',
+                style: TextStyle(
+                  fontSize: 25,
+                  fontWeight: FontWeight.bold,
+                  color: Color(0xfffff1d3),
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 14),
+                child: Text(
+                  '收起后可通过悬浮棋子回到本局。退出将结束当前游戏。',
+                  style: TextStyle(color: Color(0xffdedcca), height: 1.5),
+                ),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xffecd8af),
+                  foregroundColor: const Color(0xff183b2d),
+                ),
+                onPressed: () => Navigator.pop(ctx, 'stay'),
+                child: const Text('继续对局'),
+              ),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx, 'minimize'),
+                    child: const Text(
+                      '收起到悬浮窗',
+                      style: TextStyle(color: Color(0xffeee4cc)),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx, 'exit'),
+                    child: const Text(
+                      '退出本局',
+                      style: TextStyle(color: Color(0xffffbba5)),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('退出游戏'),
-          ),
-        ],
+        ),
       ),
     );
-    if (ok != true || !mounted) return;
+    choosingExit = false;
+    if (!mounted || !s.active) return;
+    if (choice == 'minimize') {
+      Navigator.popUntil(context, (r) => r.isFirst);
+      return;
+    }
+    s.runtime?.setVisible(true);
+    if (choice != 'exit') return;
     if (s.online &&
         {'playing', 'waiting'}.contains(s.room!.phase) &&
         !await s.command('leave')) {
@@ -202,88 +266,130 @@ class _SessionPageState extends State<_SessionPage>
       if (game == null) return const SizedBox.shrink();
       final waiting = room?.phase == 'waiting',
           closed = room?.phase == 'closed';
-      return Scaffold(
-        appBar: AppBar(
-          title: Text(game.name),
-          leading: IconButton(
-            tooltip: '收起游戏',
-            icon: const Icon(Icons.keyboard_arrow_down),
-            onPressed: () => Navigator.popUntil(context, (r) => r.isFirst),
-          ),
-          actions: [
-            if (room != null)
-              IconButton(
-                onPressed: chat,
-                tooltip: '房间聊天',
-                icon: const Icon(Icons.forum_outlined),
+      final board = !waiting && !closed && s.runtime?.controller != null;
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (popped, _) {
+          if (!popped) leave();
+        },
+        child: AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle.light,
+          child: Theme(
+            data: ThemeData.dark(useMaterial3: true).copyWith(
+              colorScheme: ColorScheme.fromSeed(
+                seedColor: const Color(0xffcfb27e),
+                brightness: Brightness.dark,
               ),
-            PopupMenuButton<String>(
-              onSelected: (choice) {
-                if (choice == 'exit') leave();
-                if (choice == 'local') {
-                  s.start(game, mode: 'local');
-                  s.setVisible(true);
-                }
-              },
-              itemBuilder: (_) => [
-                if (!s.online)
-                  const PopupMenuItem(value: 'local', child: Text('同机双人开局')),
-                const PopupMenuItem(value: 'exit', child: Text('退出游戏')),
-              ],
             ),
-          ],
-        ),
-        body: SafeArea(
-          child: Column(
-            children: [
-              if (s.notice.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: Text(s.notice),
-                ),
-              if (waiting)
-                Expanded(
-                  child: _Lobby(room: room!, pick: pick),
-                )
-              else if (closed)
-                const Expanded(child: Center(child: Text('房间已结束')))
-              else ...[
-                if (room != null)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 5),
-                    child: Text(
-                      room.phase == 'finished'
-                          ? '本局已结束'
-                          : _seatLabel(game, room),
-                    ),
-                  ),
-                Expanded(
-                  child: s.loading
-                      ? const Center(child: CircularProgressIndicator())
-                      : s.runtime?.controller != null
-                      ? WebViewWidget(
-                          key: ObjectKey(s.runtime),
-                          controller: s.runtime!.controller!,
-                        )
-                      : Center(
-                          child: TextButton(
-                            onPressed: s.retryBoard,
-                            child: const Text('重新加载棋盘'),
-                          ),
+            child: Scaffold(
+              backgroundColor: const Color(0xff102921),
+              body: SafeArea(
+                child: Column(
+                  children: [
+                    if (s.notice.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Text(s.notice),
+                      ),
+                    if (waiting)
+                      Expanded(
+                        child: _Lobby(room: room!, pick: pick),
+                      )
+                    else if (closed)
+                      const Expanded(child: Center(child: Text('房间已结束')))
+                    else ...[
+                      Expanded(
+                        child: s.loading
+                            ? const Center(child: CircularProgressIndicator())
+                            : s.runtime?.controller != null
+                            ? WebViewWidget(
+                                key: ObjectKey(s.runtime),
+                                controller: s.runtime!.controller!,
+                              )
+                            : Center(
+                                child: TextButton(
+                                  onPressed: s.retryBoard,
+                                  child: const Text('重新加载棋盘'),
+                                ),
+                              ),
+                      ),
+                    ],
+                    DecoratedBox(
+                      decoration: const BoxDecoration(
+                        color: Color(0xff19372d),
+                        border: Border(
+                          top: BorderSide(color: Color(0xff526750)),
                         ),
+                      ),
+                      child: Row(
+                        children: [
+                          if (board) ...[
+                            _DockAction(
+                              '悔棋',
+                              Icons.undo_rounded,
+                              () => s.runtime?.control('undo'),
+                            ),
+                            _DockAction(
+                              '棋谱',
+                              Icons.format_list_numbered,
+                              () => s.runtime?.control('records'),
+                            ),
+                            _DockAction(
+                              '设置',
+                              Icons.tune_rounded,
+                              () => s.runtime?.control('settings'),
+                            ),
+                          ],
+                          if (room != null)
+                            _DockAction('聊天', Icons.forum_outlined, chat),
+                          _DockAction(
+                            '离场',
+                            Icons.logout_rounded,
+                            leave,
+                            tooltip: '收起游戏',
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ],
+              ),
+            ),
           ),
         ),
       );
     },
   );
-  String _seatLabel(BuiltInGame game, GameRoom room) {
-    final seat = room.players.indexWhere((p) => p['user'] == s.owner);
-    if (game.id == 'gomoku') return seat == 0 ? '你执黑棋' : '你执白棋';
-    return '你的座位 · ${seat + 1}';
-  }
+}
+
+class _DockAction extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final VoidCallback tap;
+  final String? tooltip;
+  const _DockAction(this.label, this.icon, this.tap, {this.tooltip});
+  @override
+  Widget build(BuildContext context) => Expanded(
+    child: Tooltip(
+      message: tooltip ?? label,
+      child: InkWell(
+        onTap: tap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: const Color(0xffe8d6ac), size: 21),
+              Text(
+                label,
+                style: const TextStyle(fontSize: 12, color: Color(0xfff1ead8)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class _Lobby extends StatelessWidget {
@@ -311,6 +417,31 @@ class _Lobby extends StatelessWidget {
           '玩家人数 ${invite.count}/${invite.capacity}',
           textAlign: TextAlign.center,
         ),
+        if (room.state['rulesVersion'] == 2)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Center(
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 6,
+                children: [
+                  for (final size in [13, 15, 19])
+                    ChoiceChip(
+                      label: Text('$size 路'),
+                      selected: room.state['size'] == size,
+                      onSelected:
+                          room.players.first['user'] == s.owner && !s.sending
+                          ? (selected) {
+                              if (selected) {
+                                s.command('boardSize', {'size': size});
+                              }
+                            }
+                          : null,
+                    ),
+                ],
+              ),
+            ),
+          ),
         const SizedBox(height: 24),
         for (final p in room.players)
           ListTile(
@@ -320,7 +451,9 @@ class _Lobby extends StatelessWidget {
           ),
         const SizedBox(height: 20),
         FilledButton(
-          onPressed: ready || s.sending ? null : () => s.command('ready'),
+          onPressed: ready || s.sending
+              ? null
+              : () => s.command('ready', {'rulesVersion': 2}),
           child: Text(ready ? '已准备' : '准备'),
         ),
         if (invite.count < invite.capacity)
