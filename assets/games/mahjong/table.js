@@ -16,11 +16,20 @@ const finished=()=>state.closed || state.winner!==-1;
 const canDiscard=()=>!finished() && state.turn===state.seat && state.source<0;
 const sort=arr=>arr.slice().sort((a,b)=>a-b);
 const tiles=arr=>arr.map(t=>tile(t)).join('');
+const landscape=matchMedia('(orientation: landscape)');
 function fit(){
-  const box=$('felt');
-  const scale=Math.min((box.clientWidth-6)/378,(box.clientHeight-6)/410);
-  $('stage').style.transform='translate(-50%,-50%) scale('+Math.max(.1,scale)+')';
+  const box=$('felt'), stage=$('stage');
+  // Preserve tile proportions and spread the seats across the felt.
+  const wide=landscape.matches;
+  const width=box.clientWidth-6, height=box.clientHeight-6;
+  const scale=Math.max(.1,Math.min(width/(wide?700:378),height/(wide?314:410)));
+  stage.style.width=wide?Math.min(1050,width/scale)+'px':'';
+  stage.style.transform='translate(-50%,-50%) scale('+scale+')';
 }
+landscape.addEventListener('change',()=>{
+  fit();
+  if(state)renderFelt();
+});
 window.addEventListener('resize',fit);
 new ResizeObserver(fit).observe($('felt'));
 function preferences(){
@@ -76,6 +85,16 @@ function animate(el,frames,duration,delay=0){
 function sets(i){
   return state.melds[i].map(m=>'<div class="group">'+tiles(Mahjong.meldTiles(m))+'</div>').join('');
 }
+function riverLayout(side,count){
+  const wide=landscape.matches;
+  // Reserve the center for the compass and keep the longest rivers inside their lanes.
+  const dense=count>(side?20:12);
+  const cols=wide ? (side?6:11) : side?(dense?6:5):(dense?8:6);
+  const rows=Math.max(1,Math.ceil(count/cols));
+  const height=wide?(side?204:78):(side?155:74);
+  const limit=wide?(side?17:18):side?(dense?14:17):(dense?16:18);
+  return {cols,width:Math.min(limit,Math.floor((height/rows-4)*.73))};
+}
 function renderFelt(){
   const {seat,turn,counts,rivers,last}=state;
   let faces='',discards='',wind='';
@@ -87,11 +106,8 @@ function renderFelt(){
     else faces+='<div class="wall '+(d%2?'side':'')+(d===1?' rightWall':'')+'">'+tile(-1).repeat(counts[i])+sets(i)+'</div>';
     const r=rivers[i];
     const recent=last?.kind==='discard' && last.seat===i;
-    const dense=d%2 ? r.length>20 : r.length>12;
-    const cols=d%2 ? (dense?6:5) : (dense?8:6);
-    const rows=Math.max(1,Math.ceil(r.length/cols));
-    const width=Math.min(d%2?(dense?14:17):(dense?16:18),Math.floor(((d%2?155:74)/rows-4)*.73));
-    discards+='<div class="river r'+d+(dense?' long':'')+'" style="--w:'+width+'px;grid-template-columns:repeat('+cols+',auto)">'+
+    const {width,cols}=riverLayout(d%2,r.length);
+    discards+='<div class="river r'+d+'" style="--w:'+width+'px;grid-template-columns:repeat('+cols+',auto)">'+
       r.map((t,j)=>tile(t,recent&&j===r.length-1?'latest':'')).join('')+'</div>';
     wind+='<span class="wind '+(active?'on':'')+'" style="--angle:'+((2-d)*90)+'deg">'+'<b>'+winds[i]+'</b></span>';
   }
@@ -220,10 +236,12 @@ function panel(kind){
     const r=state.result;
     body='<h1>'+(state.winner<0?'荒牌流局':state.winner===state.seat?'恭喜和牌':label(state.winner)+' 和牌')+'</h1>';
     if(r)body+='<div class="positive">'+r.tags.map(t=>tags[t]).join(' · ')+'　'+r.unit+' 分'+(r.from>=0?' · '+label(r.from)+'放铳':'')+'</div>';
+    body+='<div class="results">';
     for(const i of seats){
       const score=r?.scores[i]||0;
-      body+='<div class="line">'+hero(i)+label(i)+'<strong class="'+(score>0?'positive':'negative')+'">'+(score>0?'+':'')+score+'</strong></div><div class="row">'+sets(i)+tiles(sort(state.reveal[i]))+'</div>';
+      body+='<div><div class="line">'+hero(i)+label(i)+'<strong class="'+(score>0?'positive':'negative')+'">'+(score>0?'+':'')+score+'</strong></div><div class="row">'+sets(i)+tiles(sort(state.reveal[i]))+'</div></div>';
     }
+    body+='</div>';
     if(!online)body+='<button class="gold" data-new>再来一局</button>';
   }else if(kind==='settings'){
     body='<h1>牌桌设置</h1>';

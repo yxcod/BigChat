@@ -59,6 +59,13 @@ class OpponentStrip extends StatelessWidget {
     if (room.invite.game.id == 'mahjong') {
       final preview = s.preview;
       final left = room.departed;
+      final wide = MediaQuery.orientationOf(context) == Orientation.landscape;
+      Widget portrait(String user) => wide
+          ? SizedBox.square(
+              dimension: 26,
+              child: FittedBox(child: PlayerAvatar(user)),
+            )
+          : PlayerAvatar(user);
       return Material(
         color: _jade,
         child: InkWell(
@@ -68,7 +75,7 @@ class OpponentStrip extends StatelessWidget {
             child: Row(
               children: [
                 if (left != null || preview != null) ...[
-                  PlayerAvatar(left ?? preview!['user']),
+                  portrait(left ?? preview!['user']),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
@@ -86,12 +93,12 @@ class OpponentStrip extends StatelessWidget {
                       Expanded(
                         child: Row(
                           children: [
-                            PlayerAvatar(room.players[i]['user']),
+                            portrait(room.players[i]['user']),
                             const SizedBox(width: 5),
                             Expanded(
                               child: Text(
-                                '${"东南西北"[i]}家\n${s.profile(room.players[i]["user"]).name}',
-                                maxLines: 2,
+                                '${"东南西北"[i]}家${wide ? '  ·  ' : '\n'}${s.profile(room.players[i]["user"]).name}',
+                                maxLines: wide ? 1 : 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   fontSize: 12,
@@ -278,138 +285,157 @@ class _RoomChatState extends State<RoomChat> {
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-    child: SafeArea(
-      top: false,
-      child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * .64,
-        child: ListenableBuilder(
-          listenable: s,
-          builder: (_, _) {
-            final room = s.room;
-            if (room == null || room.id != widget.roomId) {
-              return const SizedBox.shrink();
-            }
-            return Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(left: 18, right: 6),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.forum_outlined, color: _cream, size: 19),
-                      const SizedBox(width: 8),
-                      Text(
-                        room.invite.game.id == 'mahjong' ? '牌桌聊天' : '棋局聊天',
-                        style: const TextStyle(
-                          color: _cream,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 17,
-                        ),
-                      ),
-                      const Spacer(),
-                      IconButton(
-                        tooltip: room.invite.game.id == 'mahjong'
-                            ? '返回牌桌'
-                            : '返回棋局',
-                        onPressed: () => Navigator.pop(context),
-                        icon: const Icon(Icons.close, color: _muted),
-                      ),
-                    ],
-                  ),
-                ),
-                const Divider(height: 1, color: Color(0xff436151)),
-                Expanded(
-                  child: room.chat.isEmpty
-                      ? const Center(
-                          child: Text(
-                            '还没有聊天消息',
-                            style: TextStyle(color: _muted),
+  Widget build(BuildContext context) {
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    final wide =
+        s.room?.invite.game.id == 'mahjong' &&
+        MediaQuery.orientationOf(context) == Orientation.landscape;
+    final composing = wide && keyboard > 0;
+    return Padding(
+      padding: EdgeInsets.only(bottom: keyboard),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: MediaQuery.sizeOf(context).height * (wide ? .92 : .64),
+          child: ListenableBuilder(
+            listenable: s,
+            builder: (_, _) {
+              final room = s.room;
+              if (room == null || room.id != widget.roomId) {
+                return const SizedBox.shrink();
+              }
+              return Column(
+                children: [
+                  if (!composing)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 18, right: 6),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.forum_outlined,
+                            color: _cream,
+                            size: 19,
                           ),
-                        )
-                      : ListView.builder(
-                          controller: scroll,
-                          reverse: true,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 8,
+                          const SizedBox(width: 8),
+                          Text(
+                            room.invite.game.id == 'mahjong' ? '牌桌聊天' : '棋局聊天',
+                            style: const TextStyle(
+                              color: _cream,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 17,
+                            ),
                           ),
-                          itemCount: room.chat.length,
-                          itemBuilder: (_, i) =>
-                              line(room.chat[room.chat.length - i - 1]),
-                        ),
-                ),
-                if (s.notice.isNotEmpty)
-                  Text(s.notice, style: const TextStyle(color: _cream)),
-                if (room.readOnly)
-                  Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Text(
-                      room.closed
-                          ? (room.invite.game.id == 'mahjong'
-                                ? '有玩家已离开牌桌'
-                                : '对方已离开棋局')
-                          : '本局已结束',
-                      style: const TextStyle(color: _muted),
+                          const Spacer(),
+                          IconButton(
+                            tooltip: room.invite.game.id == 'mahjong'
+                                ? '返回牌桌'
+                                : '返回棋局',
+                            onPressed: () => Navigator.pop(context),
+                            icon: const Icon(Icons.close, color: _muted),
+                          ),
+                        ],
+                      ),
                     ),
-                  )
-                else
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 8, 10, 12),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: input,
-                            maxLength: 240,
-                            maxLines: 2,
-                            minLines: 1,
-                            style: const TextStyle(color: _cream),
-                            cursorColor: _cream,
-                            textInputAction: TextInputAction.send,
-                            onSubmitted: (_) => send(),
-                            decoration: InputDecoration(
-                              filled: true,
-                              fillColor: _jade,
-                              hintText: '说点什么…',
-                              hintStyle: const TextStyle(color: _muted),
-                              counterText: '',
-                              border: OutlineInputBorder(
-                                borderSide: BorderSide.none,
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 10,
+                  const Divider(height: 1, color: Color(0xff436151)),
+                  Expanded(
+                    child: room.chat.isEmpty
+                        ? const Center(
+                            child: Text(
+                              '还没有聊天消息',
+                              style: TextStyle(color: _muted),
+                            ),
+                          )
+                        : ListView.builder(
+                            controller: scroll,
+                            reverse: true,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 8,
+                            ),
+                            itemCount: room.chat.length,
+                            itemBuilder: (_, i) =>
+                                line(room.chat[room.chat.length - i - 1]),
+                          ),
+                  ),
+                  if (s.notice.isNotEmpty)
+                    Text(
+                      s.notice,
+                      maxLines: composing ? 1 : null,
+                      overflow: composing ? TextOverflow.ellipsis : null,
+                      style: const TextStyle(color: _cream),
+                    ),
+                  if (room.readOnly)
+                    Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Text(
+                        room.closed
+                            ? (room.invite.game.id == 'mahjong'
+                                  ? '有玩家已离开牌桌'
+                                  : '对方已离开棋局')
+                            : '本局已结束',
+                        style: const TextStyle(color: _muted),
+                      ),
+                    )
+                  else
+                    Padding(
+                      padding: composing
+                          ? const EdgeInsets.symmetric(horizontal: 12)
+                          : const EdgeInsets.fromLTRB(14, 8, 10, 12),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: input,
+                              maxLength: 240,
+                              maxLines: composing ? 1 : 2,
+                              minLines: 1,
+                              style: const TextStyle(color: _cream),
+                              cursorColor: _cream,
+                              textInputAction: TextInputAction.send,
+                              onSubmitted: (_) => send(),
+                              decoration: InputDecoration(
+                                filled: true,
+                                fillColor: _jade,
+                                hintText: '说点什么…',
+                                hintStyle: const TextStyle(color: _muted),
+                                counterText: '',
+                                border: OutlineInputBorder(
+                                  borderSide: BorderSide.none,
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 10,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        ValueListenableBuilder(
-                          valueListenable: input,
-                          builder: (_, value, _) => IconButton.filled(
-                            tooltip: '发送',
-                            style: IconButton.styleFrom(
-                              backgroundColor: _cream,
-                              foregroundColor: _jade,
-                              disabledBackgroundColor: _jade,
-                              disabledForegroundColor: _muted,
+                          const SizedBox(width: 8),
+                          ValueListenableBuilder(
+                            valueListenable: input,
+                            builder: (_, value, _) => IconButton.filled(
+                              tooltip: '发送',
+                              style: IconButton.styleFrom(
+                                backgroundColor: _cream,
+                                foregroundColor: _jade,
+                                disabledBackgroundColor: _jade,
+                                disabledForegroundColor: _muted,
+                              ),
+                              onPressed: s.sending || value.text.trim().isEmpty
+                                  ? null
+                                  : send,
+                              icon: const Icon(Icons.send_rounded, size: 21),
                             ),
-                            onPressed: s.sending || value.text.trim().isEmpty
-                                ? null
-                                : send,
-                            icon: const Icon(Icons.send_rounded, size: 21),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-              ],
-            );
-          },
+                ],
+              );
+            },
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }

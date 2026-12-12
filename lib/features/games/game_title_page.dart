@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'game_room.dart';
 import 'game_icon.dart';
+import 'mahjong_landscape.dart';
 
 const _ink = Color(0xff17382f);
 const _ivory = Color(0xfffff3d5);
@@ -33,7 +34,9 @@ class _GameTitlePageState extends State<GameTitlePage> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.game.id == 'mahjong') return _mahjongTitle();
+    if (widget.game.id == 'mahjong') {
+      return MahjongLandscape(child: _mahjongTitle());
+    }
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
@@ -196,6 +199,7 @@ class _GameTitlePageState extends State<GameTitlePage> {
   }
 
   Widget _mahjongTitle() {
+    final wide = MediaQuery.orientationOf(context) == Orientation.landscape;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
@@ -206,15 +210,17 @@ class _GameTitlePageState extends State<GameTitlePage> {
             Image.asset(
               'assets/games/mahjong/moon.webp',
               fit: BoxFit.cover,
-              alignment: const Alignment(0, -.65),
+              alignment: wide
+                  ? const Alignment(0, -.48)
+                  : const Alignment(0, -.65),
             ),
-            const DecoratedBox(
+            DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  stops: [0, .36, .72, 1],
-                  colors: [
+                  begin: wide ? Alignment.centerLeft : Alignment.topCenter,
+                  end: wide ? Alignment.centerRight : Alignment.bottomCenter,
+                  stops: const [0, .36, .72, 1],
+                  colors: const [
                     Color(0x18001823),
                     Colors.transparent,
                     Color(0xde002725),
@@ -226,13 +232,13 @@ class _GameTitlePageState extends State<GameTitlePage> {
             SafeArea(
               child: LayoutBuilder(
                 builder: (context, box) {
-                  final wide = box.maxWidth > box.maxHeight;
+                  final compact = wide && box.maxHeight < 380;
                   return Align(
                     alignment: wide
                         ? Alignment.centerRight
                         : Alignment.bottomCenter,
                     child: ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: wide ? 340 : 420),
+                      constraints: BoxConstraints(maxWidth: wide ? 356 : 420),
                       child: SingleChildScrollView(
                         padding: const EdgeInsets.fromLTRB(26, 12, 26, 8),
                         child: Column(
@@ -243,13 +249,13 @@ class _GameTitlePageState extends State<GameTitlePage> {
                               fit: BoxFit.scaleDown,
                               child: Text(
                                 widget.game.name,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontFamily: 'Kaiti SC',
-                                  fontSize: 55,
+                                  fontSize: compact ? 38 : 55,
                                   letterSpacing: 7,
                                   fontWeight: FontWeight.w900,
                                   color: Color(0xffffe5a4),
-                                  shadows: [
+                                  shadows: const [
                                     Shadow(
                                       offset: Offset(0, 3),
                                       color: Color(0xff673507),
@@ -271,8 +277,9 @@ class _GameTitlePageState extends State<GameTitlePage> {
                                 ],
                               ),
                             ),
-                            const SizedBox(height: 22),
+                            SizedBox(height: compact ? 10 : 22),
                             _ModeButton(
+                              compact: compact,
                               title: '单人游戏',
                               subtitle: '三位牌友陪练，随时开局',
                               icon: Icons.person_outline_rounded,
@@ -282,8 +289,9 @@ class _GameTitlePageState extends State<GameTitlePage> {
                                   ? () => _play('solo')
                                   : null,
                             ),
-                            const SizedBox(height: 12),
+                            SizedBox(height: compact ? 8 : 12),
                             _ModeButton(
+                              compact: compact,
                               title: '多人游戏',
                               subtitle: '邀请好友，四人同桌',
                               icon: Icons.groups_2_outlined,
@@ -320,7 +328,9 @@ class _GameTitlePageState extends State<GameTitlePage> {
 }
 
 class _ModeButton extends StatelessWidget {
+  final bool compact;
   const _ModeButton({
+    this.compact = false,
     required this.title,
     required this.subtitle,
     required this.icon,
@@ -354,7 +364,10 @@ class _ModeButton extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
+            padding: EdgeInsets.symmetric(
+              horizontal: 18,
+              vertical: compact ? 6 : 15,
+            ),
             child: Row(
               children: [
                 DecoratedBox(

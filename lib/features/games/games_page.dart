@@ -9,6 +9,7 @@ import 'game_icon.dart';
 import 'game_title_page.dart';
 import 'game_session.dart';
 import 'invite_picker.dart';
+import 'mahjong_landscape.dart';
 import 'room_chat.dart';
 
 bool _openingGame = false;
@@ -61,9 +62,17 @@ void presentGame({bool pick = false}) {
   final session = GameSession.current, nav = GlobalNavigatorKey.navigatorState;
   if (nav == null || !session.active || session.visible) return;
   final runtimeOwner = session.owner;
+  final mahjong = session.game?.id == 'mahjong';
   session.setVisible(true);
   nav
-      .push(MaterialPageRoute<void>(builder: (_) => _SessionPage(pick: pick)))
+      .push(
+        MaterialPageRoute<void>(
+          builder: (_) {
+            final page = _SessionPage(pick: pick);
+            return mahjong ? MahjongLandscape(child: page) : page;
+          },
+        ),
+      )
       .whenComplete(() {
         if (session.active && session.owner == runtimeOwner) {
           session.setVisible(false);
@@ -179,24 +188,27 @@ class _SessionPageState extends State<_SessionPage>
           borderRadius: BorderRadius.circular(20),
           side: const BorderSide(color: Color(0xffa59069)),
         ),
-        child: Padding(
-          padding: const EdgeInsets.all(24),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Align(
-                alignment: Alignment.centerLeft,
-                child: GameIcon(game, size: 42),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                game.id == 'mahjong' ? '离开牌桌？' : '离开棋桌？',
-                style: const TextStyle(
-                  fontSize: 25,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xfffff1d3),
-                ),
+              Row(
+                children: [
+                  GameIcon(game, size: 42),
+                  const SizedBox(width: 12),
+                  Flexible(
+                    child: Text(
+                      game.id == 'mahjong' ? '离开牌桌？' : '离开棋桌？',
+                      style: const TextStyle(
+                        fontSize: 25,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xfffff1d3),
+                      ),
+                    ),
+                  ),
+                ],
               ),
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 14),
@@ -288,6 +300,10 @@ class _SessionPageState extends State<_SessionPage>
       if (game == null) return const SizedBox.shrink();
       final waiting = room?.phase == 'waiting',
           closed = room?.phase == 'closed';
+      final sideDock =
+          game.id == 'mahjong' &&
+          MediaQuery.orientationOf(context) == Orientation.landscape;
+      final axis = sideDock ? Axis.vertical : Axis.horizontal;
       final board =
           (room == null || room.hasBoard) && s.runtime?.controller != null;
       return PopScope(
@@ -306,94 +322,121 @@ class _SessionPageState extends State<_SessionPage>
             ),
             child: Scaffold(
               backgroundColor: const Color(0xff102921),
+              resizeToAvoidBottomInset: !sideDock,
               body: SafeArea(
-                child: Column(
+                child: Flex(
+                  direction: flipAxis(axis),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (s.notice.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.all(8),
-                        child: Text(s.notice),
-                      ),
-                    if (room != null && room.hasBoard)
-                      OpponentStrip(room: room, onChat: chat),
-                    if (waiting)
-                      Expanded(
-                        child: _Lobby(room: room!, pick: pick),
-                      )
-                    else if (closed && !room!.hasBoard)
-                      Expanded(
-                        child: Center(
-                          child: Text(
-                            game.id == 'mahjong' ? '房主已离开房间' : '对方已离开棋局',
-                          ),
-                        ),
-                      )
-                    else ...[
-                      Expanded(
-                        child: s.loading
-                            ? const Center(child: CircularProgressIndicator())
-                            : s.runtime?.controller != null
-                            ? WebViewWidget(
-                                key: ObjectKey(s.runtime),
-                                controller: s.runtime!.controller!,
-                              )
-                            : Center(
-                                child: TextButton(
-                                  onPressed: s.retryBoard,
-                                  child: Text(
-                                    game.id == 'mahjong' ? '重新加载牌桌' : '重新加载棋盘',
-                                  ),
+                    Expanded(
+                      child: Column(
+                        children: [
+                          if (s.notice.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.all(8),
+                              child: Text(s.notice),
+                            ),
+                          if (room != null && room.hasBoard)
+                            OpponentStrip(room: room, onChat: chat),
+                          if (waiting)
+                            Expanded(
+                              child: _Lobby(room: room!, pick: pick),
+                            )
+                          else if (closed && !room!.hasBoard)
+                            Expanded(
+                              child: Center(
+                                child: Text(
+                                  game.id == 'mahjong' ? '房主已离开房间' : '对方已离开棋局',
                                 ),
                               ),
-                      ),
-                    ],
-                    DecoratedBox(
-                      decoration: const BoxDecoration(
-                        color: Color(0xff19372d),
-                        border: Border(
-                          top: BorderSide(color: Color(0xff526750)),
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          if (board) ...[
-                            if (game.id != 'mahjong' && room?.readOnly != true)
-                              _DockAction(
-                                '悔棋',
-                                Icons.undo_rounded,
-                                () => s.runtime?.control('undo'),
-                              ),
-                            _DockAction(
-                              game.id == 'mahjong' ? '牌河' : '棋谱',
-                              Icons.format_list_numbered,
-                              () => s.runtime?.control('records'),
-                            ),
-                            if (game.id == 'mahjong' && room == null)
-                              _DockAction(
-                                '提示',
-                                Icons.lightbulb_outline_rounded,
-                                () => s.runtime?.control('hint'),
-                              ),
-                            _DockAction(
-                              '设置',
-                              Icons.tune_rounded,
-                              () => s.runtime?.control('settings'),
+                            )
+                          else ...[
+                            Expanded(
+                              child: s.loading
+                                  ? const Center(
+                                      child: CircularProgressIndicator(),
+                                    )
+                                  : s.runtime?.controller != null
+                                  ? WebViewWidget(
+                                      key: ObjectKey(s.runtime),
+                                      controller: s.runtime!.controller!,
+                                    )
+                                  : Center(
+                                      child: TextButton(
+                                        onPressed: s.retryBoard,
+                                        child: Text(
+                                          game.id == 'mahjong'
+                                              ? '重新加载牌桌'
+                                              : '重新加载棋盘',
+                                        ),
+                                      ),
+                                    ),
                             ),
                           ],
-                          if (room != null)
-                            _DockAction(
-                              '聊天',
-                              Icons.forum_outlined,
-                              chat,
-                              unread: s.unread,
-                            ),
-                          _DockAction(
-                            '离场',
-                            Icons.logout_rounded,
-                            leave,
-                            tooltip: '收起游戏',
-                          ),
                         ],
+                      ),
+                    ),
+                    SizedBox(
+                      width: sideDock ? 54 : null,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: sideDock
+                              ? const Color(0xff073332)
+                              : const Color(0xff19372d),
+                          border: sideDock
+                              ? const Border(
+                                  left: BorderSide(color: Color(0xff89714b)),
+                                )
+                              : const Border(
+                                  top: BorderSide(color: Color(0xff526750)),
+                                ),
+                        ),
+                        child: Flex(
+                          direction: axis,
+                          crossAxisAlignment: sideDock
+                              ? CrossAxisAlignment.stretch
+                              : CrossAxisAlignment.center,
+                          children: [
+                            if (board) ...[
+                              if (game.id != 'mahjong' &&
+                                  room?.readOnly != true)
+                                _DockAction(
+                                  '悔棋',
+                                  Icons.undo_rounded,
+                                  () => s.runtime?.control('undo'),
+                                ),
+                              _DockAction(
+                                game.id == 'mahjong' ? '牌河' : '棋谱',
+                                Icons.format_list_numbered,
+                                () => s.runtime?.control('records'),
+                              ),
+                              if (game.id == 'mahjong' && room == null)
+                                _DockAction(
+                                  '提示',
+                                  Icons.lightbulb_outline_rounded,
+                                  () => s.runtime?.control('hint'),
+                                ),
+                              _DockAction(
+                                '设置',
+                                Icons.tune_rounded,
+                                () => s.runtime?.control('settings'),
+                              ),
+                            ],
+                            if (room != null)
+                              _DockAction(
+                                '聊天',
+                                Icons.forum_outlined,
+                                chat,
+                                unread: s.unread,
+                              ),
+                            _DockAction(
+                              '离场',
+                              Icons.logout_rounded,
+                              leave,
+                              tooltip: '收起游戏',
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ],
@@ -426,20 +469,29 @@ class _DockAction extends StatelessWidget {
       message: tooltip ?? label,
       child: InkWell(
         onTap: tap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Badge(
-                isLabelVisible: unread,
-                child: Icon(icon, color: const Color(0xffe8d6ac), size: 21),
+        child: Center(
+          heightFactor: 1,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Badge(
+                    isLabelVisible: unread,
+                    child: Icon(icon, color: const Color(0xffe8d6ac), size: 21),
+                  ),
+                  Text(
+                    label,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Color(0xfff1ead8),
+                    ),
+                  ),
+                ],
               ),
-              Text(
-                label,
-                style: const TextStyle(fontSize: 12, color: Color(0xfff1ead8)),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -457,66 +509,95 @@ class _Lobby extends StatelessWidget {
     final ready = room.players.any(
       (p) => p['user'] == s.owner && p['ready'] == true,
     );
+    final heading = <Widget>[
+      Center(child: GameIcon(invite.game, size: 54)),
+      const SizedBox(height: 12),
+      Text(
+        invite.count < invite.capacity ? '等待玩家进入' : '等待玩家准备',
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.titleLarge,
+      ),
+      const SizedBox(height: 8),
+      Text(
+        '玩家人数 ${invite.count}/${invite.capacity}',
+        textAlign: TextAlign.center,
+      ),
+      if (invite.game.id == 'gomoku' && room.state['rulesVersion'] == 2)
+        Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Center(
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 6,
+              children: [
+                for (final size in [13, 15, 19])
+                  ChoiceChip(
+                    label: Text('$size 路'),
+                    selected: room.state['size'] == size,
+                    onSelected:
+                        room.players.first['user'] == s.owner && !s.sending
+                        ? (selected) {
+                            if (selected) {
+                              s.command('boardSize', {'size': size});
+                            }
+                          }
+                        : null,
+                  ),
+              ],
+            ),
+          ),
+        ),
+    ];
+    final actions = <Widget>[
+      const SizedBox(height: 20),
+      FilledButton(
+        onPressed: ready || s.sending
+            ? null
+            : () => s.command('ready', {'rulesVersion': 2}),
+        child: Text(ready ? '已准备' : '准备'),
+      ),
+      if (invite.count < invite.capacity)
+        TextButton(onPressed: pick, child: const Text('邀请好友或群聊')),
+    ];
+    final players = <Widget>[
+      for (final p in room.players)
+        ListTile(
+          leading: PlayerAvatar(p['user']),
+          title: Text(
+            p['user'] == s.owner ? '我' : s.profile(p['user']).name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          trailing: Text(p['ready'] == true ? '已准备' : '未准备'),
+        ),
+    ];
+    if (invite.game.id == 'mahjong' &&
+        MediaQuery.orientationOf(context) == Orientation.landscape) {
+      return Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(
+            children: [
+              Expanded(child: Column(children: players)),
+              const SizedBox(width: 18),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [...heading, ...actions],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
-        Center(child: GameIcon(invite.game, size: 54)),
-        const SizedBox(height: 12),
-        Text(
-          invite.count < invite.capacity ? '等待玩家进入' : '等待玩家准备',
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.titleLarge,
-        ),
-        const SizedBox(height: 8),
-        Text(
-          '玩家人数 ${invite.count}/${invite.capacity}',
-          textAlign: TextAlign.center,
-        ),
-        if (invite.game.id == 'gomoku' && room.state['rulesVersion'] == 2)
-          Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: Center(
-              child: Wrap(
-                alignment: WrapAlignment.center,
-                spacing: 6,
-                children: [
-                  for (final size in [13, 15, 19])
-                    ChoiceChip(
-                      label: Text('$size 路'),
-                      selected: room.state['size'] == size,
-                      onSelected:
-                          room.players.first['user'] == s.owner && !s.sending
-                          ? (selected) {
-                              if (selected) {
-                                s.command('boardSize', {'size': size});
-                              }
-                            }
-                          : null,
-                    ),
-                ],
-              ),
-            ),
-          ),
+        ...heading,
         const SizedBox(height: 24),
-        for (final p in room.players)
-          ListTile(
-            leading: PlayerAvatar(p['user']),
-            title: Text(
-              p['user'] == s.owner ? '我' : s.profile(p['user']).name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            trailing: Text(p['ready'] == true ? '已准备' : '未准备'),
-          ),
-        const SizedBox(height: 20),
-        FilledButton(
-          onPressed: ready || s.sending
-              ? null
-              : () => s.command('ready', {'rulesVersion': 2}),
-          child: Text(ready ? '已准备' : '准备'),
-        ),
-        if (invite.count < invite.capacity)
-          TextButton(onPressed: pick, child: const Text('邀请好友或群聊')),
+        ...players,
+        ...actions,
       ],
     );
   }
