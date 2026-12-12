@@ -1,29 +1,103 @@
+'use strict';
 // Mirrors Arena.cpp. The local simulation is only used for solo play.
 const Arena = (() => {
-  const L=1, R=2, BLOCK=4, JUMP=8, HIT=16, SKILL=32, UP=64, LOW=128;
-  const IDLE=0, WALK=1, GUARD=2, AIR=3, PUNCH=4, KICK=5, SPECIAL=6, HURT=7, DOWN=8, RISING=9, SWEEP=10;
-  const rate=60, countdown=rate*2, endTick=countdown+60*rate, intermission=90;
-  const durations=[0,0,0,0,16,21,34,11,0,26,23];
+  const L=1, R=2, BLOCK=4, JUMP=8, HIT=16, SKILL=32, UP=64, LOW=128, ALT=256, ULT=512;
+  const IDLE=0, WALK=1, GUARD=2, AIR=3, PUNCH=4, KICK=5, SPECIAL=6, HURT=7, DOWN=8,
+    RISING=9, SWEEP=10, BURST=11, SECRET=12, FINISHER=13, LAUNCHED=14, STUNNED=15;
+  const rate=60, countdown=rate*2, endTick=countdown+90*rate, intermission=90;
+  const Dash=1, Bolt=2, Wave=3, Armor=4, Haste=5, Fury=6, Regen=7;
+  const casts=[SPECIAL,BURST,SECRET,FINISHER];
+  // Power is speed, wave radius or buff duration. Control is stun ticks or negative launch speed.
+  const moveSpec=(name,kind,damage,power,control,cooldown)=>({name,kind,damage,power,control,cooldown});
+  const heroes=[
+    {file:'blaze',name:'赤霄',role:'强攻',style:'突进爆发高，远程牵制弱',color:'#ff7744',hp:265,speed:5,punch:11,tempo:16,
+      moves:[moveSpec('炎突',Dash,22,15,0,180),
+             moveSpec('焰轮',Wave,18,170,30,270),
+             moveSpec('赤焰波',Bolt,18,12,0,360),
+             moveSpec('天火燎原',Dash,53,26,-13,0)],
+      ultimate:'长距离突进击飞'},
+    {file:'frost',name:'凌霜',role:'控场',style:'冰弹远攻，近身普攻偏弱',color:'#4fdcff',hp:280,speed:5,punch:9,tempo:16,
+      moves:[moveSpec('冰魄',Bolt,18,11,0,180),
+             moveSpec('霜环',Wave,16,182,-10,240),
+             moveSpec('凝冰刺',Dash,16,12,38,360),
+             moveSpec('极寒封界',Bolt,32,17,96,0)],
+      ultimate:'冰弹冻结 1.6 秒'},
+    {file:'crag',name:'玄岳',role:'重装',style:'血厚重拳，移动与出拳慢',color:'#ffba45',hp:295,speed:4,punch:12,tempo:24,
+      moves:[moveSpec('崩山',Wave,18,160,-12,300),
+             moveSpec('撼地',Dash,16,11,34,360),
+             moveSpec('裂岩震',Wave,15,242,0,440),
+             moveSpec('金刚不坏',Armor,0,360,0,0)],
+      ultimate:'6 秒霸体，伤害减半'},
+    {file:'jade',name:'飞岚',role:'疾速',style:'快步连拳，血少单击轻',color:'#48edac',hp:260,speed:7,punch:10,tempo:12,
+      moves:[moveSpec('穿风',Dash,22,19,0,132),
+             moveSpec('风刃',Bolt,18,16,0,195),
+             moveSpec('回旋岚',Wave,23,165,-11,270),
+             moveSpec('风行无影',Haste,0,420,0,0)],
+      ultimate:'7 秒加速与快速连拳'},
+    {file:'volt',name:'紫电',role:'爆发',style:'攻击凶猛，身板最脆',color:'#c081ff',hp:250,speed:6,punch:12,tempo:17,
+      moves:[moveSpec('雷闪',Dash,21,17,24,186),
+             moveSpec('电弧',Bolt,19,18,0,252),
+             moveSpec('轰雷阵',Wave,23,195,-12,330),
+             moveSpec('超载雷暴',Fury,0,390,0,0)],
+      ultimate:'6.5 秒伤害提高一半'},
+    {file:'tide',name:'逐浪',role:'续航',style:'攻守平衡，追击速度慢',color:'#35dbdc',hp:275,speed:4,punch:10,tempo:17,
+      moves:[moveSpec('潮汐',Bolt,17,9,-10,195),
+             moveSpec('逐流',Dash,20,14,0,216),
+             moveSpec('镇海印',Wave,19,192,42,360),
+             moveSpec('沧海归元',Regen,0,360,0,0)],
+      ultimate:'6 秒内回复最多 60 生命'},
+    {file:'petal',name:'绯音',role:'牵制',style:'擅长中距控制，拳力较弱',color:'#ff82b7',hp:270,speed:6,punch:9,tempo:15,
+      moves:[moveSpec('落樱',Wave,17,215,28,204),
+             moveSpec('飞花',Bolt,16,13,0,198),
+             moveSpec('蝶舞步',Dash,18,17,-10,324),
+             moveSpec('花雨迷阵',Wave,37,354,78,0)],
+      ultimate:'大范围眩晕 1.3 秒'}
+  ];
+  const durations=[0,0,0,0,0,21,30,8,0,26,23,30,30,38];
+  function duration(f){
+    if(f.pose===PUNCH)return f.buff===Haste?10:heroes[f.id].tempo;
+    return durations[f.pose]??f.lock;
+  }
+  function canUlt(f){
+    return f.rage===100&&!f.y&&(!duration(f)||(f.pose===PUNCH&&f.connected))&&
+      (heroes[f.id].moves[3].kind!==Bolt||f.orb<0);
+  }
   const clamp=x=>Math.max(48,Math.min(952,x));
+  const boost=(f,damage)=>f.buff===Fury?Math.floor(damage*1.5):damage;
   function fighter(id,x,dir){
-    return {id,x,dir,y:0,vy:0,hp:100,pose:IDLE,age:0,cool:0,orb:-1,orbDir:1,
+    const hp=heroes[id].hp;
+    return {id,x,dir,y:0,vy:0,hp,maxHp:hp,pose:IDLE,age:0,cool:0,orb:-1,orbDir:1,
+      rage:0,altCool:0,secretCool:0,orbSlot:0,orbDamage:0,buff:0,buffLeft:0,lock:0,resist:0,canUlt:false,
       held:0,pressed:0,lastInput:0,hit:-1,damage:0,connected:false,buffered:0,expires:0};
   }
   function pose(p,value){
     if(p.pose!==value){p.pose=value;p.age=0;p.connected=false;}
   }
   function move(f,dir,tick){
+    const hero=heroes[f.id];
     f.age++;
     if(f.cool)f.cool--;
+    if(f.altCool)f.altCool--;
+    if(f.secretCool)f.secretCool--;
+    if(f.resist)f.resist--;
+    if(f.buffLeft){
+      f.buffLeft--;
+      if(f.buff===Regen&&f.buffLeft%30===0)f.hp=Math.min(f.maxHp,f.hp+5);
+      if(!f.buffLeft)f.buff=0;
+    }
     if(tick-f.lastInput>24)f.held=0;
-    let keys=f.held|f.pressed;
+    let keys=(f.held&~ULT)|f.pressed;
     f.pressed=0;
     if(f.orb>=0){
-      f.orb+=11*f.orbDir;
+      f.orb+=hero.moves[f.orbSlot].power*f.orbDir;
       if(f.orb<0||f.orb>1000)f.orb=-1;
     }
-    if(durations[f.pose]&&f.age>=durations[f.pose])pose(f,IDLE);
-    if(!durations[f.pose]){
+    if(duration(f)&&f.age>=duration(f))pose(f,IDLE);
+    if((keys&ULT)&&canUlt(f)){
+      f.dir=dir;f.buffered=f.rage=0;pose(f,FINISHER);
+      const ult=hero.moves[3];
+      if(ult.kind>=Armor){f.buff=ult.kind;f.buffLeft=ult.power;}
+    }else if(!duration(f)){
       if(f.buffered&&tick<=f.expires)keys=(keys&~(UP|LOW))|f.buffered;
       f.buffered=0;
       f.dir=dir;
@@ -32,15 +106,24 @@ const Arena = (() => {
         if(!f.y&&(keys&JUMP))f.vy=16;
         const air=f.y||f.vy;
         const dx=Number(!!(keys&R))-Number(!!(keys&L));
-        f.x+=5*dx;
-        if(!air&&(keys&SKILL)&&!f.cool){pose(f,SPECIAL);f.cool=3*rate;}
-        else if(keys&HIT)pose(f,air?KICK:keys&UP?RISING:keys&LOW?SWEEP:PUNCH);
+        f.x+=(hero.speed+(f.buff===Haste?3:0))*dx;
+        const action=keys&SKILL?(keys&LOW?2:0):keys&ALT?1:-1;
+        const cool=action===2?'secretCool':action===1?'altCool':'cool';
+        const skill=hero.moves[action];
+        if(!air&&skill&&!f[cool]&&(skill.kind!==Bolt||f.orb<0)){
+          pose(f,casts[action]);f[cool]=skill.cooldown;
+        }else if(keys&HIT)pose(f,air?KICK:keys&UP?RISING:keys&LOW?SWEEP:PUNCH);
         else pose(f,air?AIR:dx?WALK:IDLE);
       }
     }else if(f.pose===KICK)f.x+=4*f.dir;
-    else if(f.pose===SPECIAL){
-      if(f.id===0&&f.age>=4&&f.age<=17&&!f.connected)f.x+=15*f.dir;
-      if(f.id===1&&f.age===9){f.orbDir=f.dir;f.orb=f.x+50*f.dir;}
+    else if(f.pose===LAUNCHED&&f.age<12)f.x-=5*f.dir;
+    else if(casts.includes(f.pose)){
+      const skill=hero.moves[casts.indexOf(f.pose)];
+      if(skill.kind===Dash&&f.age>=4&&f.age<=17&&!f.connected)f.x+=skill.power*f.dir;
+      if(skill.kind===Bolt&&f.age===9){
+        f.orbSlot=casts.indexOf(f.pose);f.orbDir=f.dir;f.orb=f.x+50*f.dir;
+        f.orbDamage=boost(f,skill.damage);
+      }
     }
     f.x=clamp(f.x);
     if(f.vy||f.y){
@@ -49,17 +132,47 @@ const Arena = (() => {
     }
   }
   function contact(f,o){
-    const dx=(o.x-f.x)*f.dir,dy=o.y-f.y;
-    if(f.orb>=0&&Math.abs(f.orb-o.x)<42&&o.y<80){f.orb=-1;return 18;}
-    if(f.connected||dx<0)return 0;
-    let damage=0;
-    if(f.pose===PUNCH&&f.age>=3&&f.age<=7&&dx<=108&&Math.abs(dy)<80)damage=10;
-    if(f.pose===KICK&&f.age>=2&&f.age<=16&&dx<=125&&dy>=-145&&dy<=70)damage=14;
-    if(f.pose===SPECIAL&&f.id===0&&f.age>=6&&f.age<=18&&dx<=124&&o.y<91)damage=22;
-    if(f.pose===RISING&&f.age>=4&&f.age<=13&&dx<=105&&dy<=150)damage=16;
-    if(f.pose===SWEEP&&f.age>=5&&f.age<=12&&dx<=139&&o.y<28)damage=13;
-    if(damage)f.connected=true;
-    return damage;
+    const dx=(o.x-f.x)*f.dir,dy=o.y-f.y,hero=heroes[f.id];
+    if(f.orb>=0&&Math.abs(f.orb-o.x)<42&&o.y<80){
+      f.orb=-1;
+      return {damage:f.orbDamage,control:hero.moves[f.orbSlot].control};
+    }
+    if(f.connected)return;
+    let damage=0,control=0;
+    const skill=hero.moves[casts.indexOf(f.pose)];
+    if(skill){
+      if(f.age<6||f.age>18)return;
+      if(skill.kind===Dash&&dx>=0&&dx<=124&&o.y<100)damage=skill.damage;
+      if(skill.kind===Wave&&Math.abs(dx)<=skill.power&&o.y<125)damage=skill.damage;
+      control=skill.control;
+    }else if(dx>=0){
+      if(f.pose===PUNCH&&f.age>=3&&f.age<=7&&dx<=108&&Math.abs(dy)<80)damage=hero.punch;
+      if(f.pose===KICK&&f.age>=2&&f.age<=16&&dx<=125&&dy>=-145&&dy<=70)damage=14;
+      if(f.pose===RISING&&f.age>=4&&f.age<=13&&dx<=105&&dy<=150){damage=16;control=-11;}
+      if(f.pose===SWEEP&&f.age>=5&&f.age<=12&&dx<=139&&o.y<28)damage=13;
+    }
+    if(!damage)return;
+    f.connected=true;
+    return {damage:boost(f,damage),control,normal:f.pose===PUNCH};
+  }
+  function takeHit(f,hit,away,tick){
+    if(!hit)return;
+    f.hit=tick;
+    f.damage=f.pose===GUARD?0:f.buff===Armor?Math.ceil(hit.damage/2):hit.damage;
+    if(f.buff!==Armor)f.x=clamp(f.x+away*(f.damage?20:8));
+    if(!f.damage)return;
+    f.hp=Math.max(0,f.hp-f.damage);
+    if(!f.hp){pose(f,DOWN);return;}
+    if(f.buff===Armor||f.pose===FINISHER||f.pose===LAUNCHED||f.pose===STUNNED)return;
+    if(hit.control&&!f.resist){
+      f.rage=Math.max(0,f.rage-15);
+      if(hit.control<0){
+        f.dir=-away;f.vy=-hit.control;f.lock=2*f.vy+3;pose(f,LAUNCHED);
+      }else{f.lock=hit.control;pose(f,STUNNED);}
+      f.resist=f.lock+60;
+    }else if(f.resist<=48){
+      pose(f,HURT);f.age=0;
+    }
   }
   class Match {
     constructor(first,second){
@@ -75,9 +188,9 @@ const Arena = (() => {
     input(i,keys){
       if(this.winnerSeat!==-2||this.roundWinner!==-2)return;
       const f=this.fighters[i],tapped=keys&~f.held;
-      f.pressed|=tapped;
-      if(tapped&(JUMP|HIT|SKILL)){
-        f.buffered=keys&(JUMP|HIT|SKILL|UP|LOW);
+      f.pressed|=canUlt(f)?tapped:tapped&~ULT;
+      if(tapped&(JUMP|HIT|SKILL|ALT)){
+        f.buffered=keys&(JUMP|HIT|SKILL|ALT|UP|LOW);
         f.expires=this.tick+7;
       }
       f.held=keys;
@@ -102,19 +215,16 @@ const Arena = (() => {
         a.x=mid-d*32;b.x=mid+d*32;
       }
       const hits=[contact(b,a),contact(a,b)];
-      const launch=[b.pose===RISING,a.pose===RISING];
-      this.fighters.forEach((f,i)=>{
-        if(!hits[i])return;
-        f.hit=this.tick;f.damage=f.pose===GUARD?0:hits[i];
-        f.x=clamp(f.x+(i?d:-d)*(f.damage?24:8));
-        if(f.damage){
-          f.hp=Math.max(0,f.hp-f.damage);
-          if(launch[i])f.vy=10;
-          pose(f,f.hp?HURT:DOWN);f.age=0;
-        }
-      });
-      if(a.hp&&b.hp&&this.roundTick<endTick)return;
-      this.roundWinner=a.hp===b.hp?-1:a.hp>b.hp?0:1;
+      for(let i=0;i<2;i++){
+        const attacker=this.fighters[1-i];
+        if(hits[i]?.normal&&this.fighters[i].pose!==GUARD)attacker.rage=Math.min(100,attacker.rage+20);
+      }
+      takeHit(a,hits[0],-d,this.tick);takeHit(b,hits[1],d,this.tick);
+      const active=a.hp&&b.hp&&this.roundTick<endTick;
+      a.canUlt=!!active&&canUlt(a);b.canUlt=!!active&&canUlt(b);
+      if(active)return;
+      const balance=a.hp*b.maxHp-b.hp*a.maxHp;
+      this.roundWinner=!balance?-1:balance>0?0:1;
       if(this.roundWinner===-1){
         if(++this.draws===3)this.winnerSeat=-1;
       }else{
@@ -128,21 +238,24 @@ const Arena = (() => {
     const [you,ai]=match.fighters;
     const dist=Math.abs(you.x-ai.x),forward=you.x<ai.x?L:R;
     const danger=(you.orb>=0&&Math.abs(you.orb-ai.x)<210)||
-      (dist<165&&[PUNCH,KICK,SPECIAL,RISING,SWEEP].includes(you.pose));
+      (dist<165&&[PUNCH,KICK,RISING,SWEEP,...casts].includes(you.pose));
+    const inRange=skill=>skill.kind===Bolt?dist<710:skill.kind===Dash?dist<skill.power*12+90:
+      skill.kind===Wave?dist<skill.power-10:true;
+    const moves=heroes[ai.id].moves;
+    if(ai.canUlt&&inRange(moves[3])&&(moves[3].kind!==Regen||ai.hp<ai.maxHp-32))return ULT;
     if(danger&&Math.random()<[.15,.46,.76][level])return BLOCK;
     if(Math.random()<[.32,.15,.04][level])return 0;
-    if(!ai.cool&&dist<(ai.id?650:305)&&Math.random()<.66)return SKILL;
-    if(dist<105){
-      if(you.y>0)return UP|HIT;
-      const choice=Math.random();
-      return choice<.18?BLOCK:choice<.45?UP|HIT:choice<.6?LOW|HIT:HIT;
-    }
     if(ai.y&&dist<215)return forward|HIT;
+    if(dist<=108&&Math.random()<.62)return HIT;
+    if(!ai.secretCool&&inRange(moves[2])&&Math.random()<[.17,.35,.6][level])return LOW|SKILL;
+    if(!ai.altCool&&inRange(moves[1])&&Math.random()<.55)return ALT;
+    if(!ai.cool&&inRange(moves[0])&&Math.random()<.66)return SKILL;
+    if(dist<=108)return you.y||Math.random()<.52?UP|HIT:LOW|HIT;
     if(dist<138&&Math.random()<.33)return LOW|HIT;
-    if(ai.id&&dist<235&&ai.cool<45&&ai.x>160&&ai.x<840)return forward===L?R:L;
+    if(moves[0].kind===Bolt&&dist<235&&ai.cool<45&&ai.x>160&&ai.x<840)return forward===L?R:L;
     if(dist<260&&Math.random()<.23)return forward|JUMP;
     return forward;
   }
-  return {Match,bot,rate,countdown,endTick,intermission};
+  return {Match,bot,rate,countdown,endTick,intermission,heroes,casts,Dash,Bolt,Wave};
 })();
 if(typeof module!=='undefined')module.exports=Arena;

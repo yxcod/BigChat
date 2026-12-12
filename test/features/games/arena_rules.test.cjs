@@ -1,9 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {Match, bot, countdown, endTick, intermission, rate} =
+const {Match, bot, heroes, countdown, endTick, intermission, rate} =
   require('../../../assets/games/arena/rules.js');
 
-const LEFT = 1, RIGHT = 2, GUARD = 4, JUMP = 8, HIT = 16, SKILL = 32, UP = 64, LOW = 128;
+const LEFT = 1, RIGHT = 2, GUARD = 4, JUMP = 8, HIT = 16, SKILL = 32, UP = 64, LOW = 128, ALT = 256, ULT = 512;
 function advance(m, ticks, a = 0, b = 0) {
   for (let i = 0; i < ticks && m.winnerSeat === -2; i++) {
     m.input(0, a);
@@ -16,17 +16,17 @@ test('countdown, a brief jump attack between ticks, and guard', () => {
   const m = new Match(0, 1);
   const [a, b] = m.fighters;
   advance(m, countdown, HIT, SKILL);
-  assert.deepEqual([a.hp, b.hp, a.x, b.x], [100, 100, 265, 735]);
+  assert.deepEqual([a.hp, b.hp, a.x, b.x], [265, 280, 265, 735]);
   advance(m, 40, RIGHT, LEFT);
   m.input(0, JUMP | HIT);
   m.input(0, 0);
   advance(m, 4);
   assert.ok(a.y > 0);
   assert.equal(a.pose, 5);
-  assert.equal(b.hp, 86);
+  assert.equal(b.hp, 266);
   advance(m, 35);
   advance(m, 200, RIGHT | HIT, GUARD);
-  assert.equal(b.hp, 86);
+  assert.equal(b.hp, 266);
 });
 
 test('stick directions modify attacks, including a tap near the end of recovery', () => {
@@ -41,13 +41,18 @@ test('stick directions modify attacks, including a tap near the end of recovery'
     m.input(0, 0);
     advance(m, 6);
     assert.equal(a.pose, 9);
-    assert.equal(b.hp, 84);
+    assert.equal(b.hp, b.maxHp-16);
     assert.ok(b.y > 0);
+    assert.equal(b.pose, 14);
     advance(m, 16);
     advance(m, 1, LOW | HIT);
     advance(m, 10);
     assert.equal(a.pose, 10);
-    assert.equal(b.hp, 71);
+    assert.equal(b.hp,b.maxHp-16); // The launch carried the target out of range.
+    advance(m, 21);
+    advance(m, 10, RIGHT);
+    advance(m, 10, LOW | HIT);
+    assert.equal(b.hp, b.maxHp-29);
   }
 });
 
@@ -56,10 +61,10 @@ test('a sweep misses an airborne opponent, block stops a rising attack', () => {
   advance(m, countdown);
   advance(m, 39, RIGHT, LEFT);
   advance(m, 13, LOW | HIT, JUMP);
-  assert.equal(m.fighters[1].hp, 100);
+  assert.equal(m.fighters[1].hp, 280);
   advance(m, 32);
   advance(m, 14, UP | HIT, GUARD);
-  assert.equal(m.fighters[1].hp, 100);
+  assert.equal(m.fighters[1].hp, 280);
 });
 
 test('ice projectile and dash have distinct ranges, time wins one round only', () => {
@@ -67,11 +72,11 @@ test('ice projectile and dash have distinct ranges, time wins one round only', (
   const [a, b] = m.fighters;
   advance(m, countdown);
   advance(m, 48, 0, SKILL);
-  assert.equal(a.hp, 82);
+  assert.equal(a.hp, 247);
   assert.equal(b.cool, 3*rate-47);
   advance(m, 55, RIGHT);
   advance(m, 23, SKILL);
-  assert.equal(b.hp, 78);
+  assert.equal(b.hp, 258);
   advance(m, endTick-m.tick);
   assert.deepEqual([m.roundWinner, m.winnerSeat], [0, -2]);
 });
@@ -83,7 +88,7 @@ test('best of three keeps score, resets combat and freezes only after two wins',
       assert.equal(m.round, index + 1);
       assert.equal(m.roundTick, 0);
       assert.equal(m.winnerSeat, -2);
-      assert.deepEqual(m.fighters.map(p => [p.id,p.hp,p.cool,p.held]), [[0,100,0,0],[1,100,0,0]]);
+      assert.deepEqual(m.fighters.map(p => [p.id,p.hp,p.cool,p.held]), [[0,265,0,0],[1,280,0,0]]);
       advance(m, countdown);
       for (let i=0; i<700 && m.roundWinner === -2; i++) {
         const dx=m.fighters[1-win].x-m.fighters[win].x;
@@ -108,7 +113,7 @@ test('best of three keeps score, resets combat and freezes only after two wins',
 });
 
 test('stale input stops, simultaneous KO replays and unattended matches end', () => {
-  const m = new Match(0, 1);
+  const m = new Match(0, 0);
   advance(m, countdown);
   for (let i=0; i<1100 && m.roundWinner === -2; i++) {
     const close=m.fighters[1].x-m.fighters[0].x<=100;
@@ -126,16 +131,135 @@ test('stale input stops, simultaneous KO replays and unattended matches end', ()
   assert.equal(m.winnerSeat, -1);
 });
 
-test('both CPU fighters can play a full match at each difficulty', () => {
-  for (const hero of [0, 1]) {
+test('all CPU fighters can play a full match at each difficulty', () => {
+  for (const hero of heroes.keys()) {
     for (const level of [0, 1, 2]) {
-      const m = new Match(1-hero, hero);
+      const m = new Match((hero+1)%heroes.length, hero);
       const reaction = [25, 15, 8][level];
       while (m.winnerSeat === -2 && m.tick < 3*(endTick+intermission)) {
         advance(m, reaction, 0, bot(m, level));
       }
       assert.ok([-1, 1].includes(m.winnerSeat));
-      assert.ok(m.fighters.every(p => p.hp >= 0 && p.hp <= 100));
+      assert.ok(m.fighters.every(p => p.hp >= 0 && p.hp <= p.maxHp));
     }
   }
+});
+
+function closeRange(id=0, rival=0) {
+  const m = new Match(id,rival);
+  advance(m,countdown);
+  m.fighters[0].x=430;
+  m.fighters[1].x=505;
+  return m;
+}
+
+test('only damaging grounded normals build rage, independent of projectile landing pose', () => {
+  for (const key of [HIT|UP,HIT|LOW,JUMP|HIT,SKILL,ALT,SKILL|LOW]) {
+    const m=closeRange();
+    advance(m,15,key);
+    assert.ok(m.fighters[1].hp<m.fighters[1].maxHp);
+    assert.equal(m.fighters[0].rage,0);
+  }
+  const guard=closeRange();
+  advance(guard,9,HIT,GUARD);
+  assert.equal(guard.fighters[0].rage,0);
+  const miss=new Match(1,0);
+  advance(miss,countdown+15,HIT);
+  assert.equal(miss.fighters[0].rage,0);
+  advance(miss,20);
+  advance(miss,30,SKILL);
+  advance(miss,20,HIT);
+  assert.equal(miss.fighters[1].hp,247);
+  assert.equal(miss.fighters[0].rage,0);
+});
+
+test('rage caps at five normals and a held premature ultimate cannot auto-fire', () => {
+  const m=closeRange();
+  const [a,b]=m.fighters;
+  for(let n=1;n<=6;n++){
+    a.x=b.x-76;
+    advance(m,16,HIT|ULT);
+    assert.equal(a.rage,Math.min(100,n*20));
+    assert.equal(a.canUlt,n>=5);
+  }
+  advance(m,1);
+  m.input(0,ULT);m.input(0,0);
+  advance(m,1);
+  assert.deepEqual([a.rage,a.canUlt,a.pose],[0,false,13]);
+  advance(m,40,ULT);
+  assert.equal(b.hp,265-6*11-53);
+  assert.equal(a.rage,0);
+});
+
+test('control costs 15 rage, interrupts input and never chains through recovery protection', () => {
+  for(const [key,pose] of [[ALT,15],[UP|HIT,14]]){
+    const m=closeRange();
+    const [a,b]=m.fighters;
+    a.rage=100;
+    advance(m,8,0,key);
+    assert.deepEqual([a.rage,a.pose,a.canUlt],[85,pose,false]);
+    advance(m,8,JUMP|ULT|HIT);
+    assert.equal(a.pose,pose);
+    advance(m,24);
+    b.x=a.x+70;
+    advance(m,8,0,ALT===key?UP|HIT:ALT);
+    assert.ok(a.resist>0);
+    assert.equal(a.rage,85);
+    assert.ok(![14,15].includes(a.pose));
+  }
+});
+
+test('all seven heroes have two direct casts and a separate secret cooldown', () => {
+  assert.equal(heroes.length,7);
+  for(const hero of heroes.keys()){
+    const m=closeRange(hero);
+    const f=m.fighters[0];
+    for(const [key,pose,cd] of [[SKILL,6,'cool'],[ALT,11,'altCool'],[LOW|SKILL,12,'secretCool']]){
+      advance(m,1,key);
+      assert.ok(f[cd]>0);
+      assert.equal(f.pose,pose);
+      advance(m,35);
+    }
+    assert.ok(f.cool&&f.altCool&&f.secretCool);
+    assert.equal(f.rage,0);
+  }
+});
+
+test('ultimates apply damage, long control, armor, speed, burst or capped healing', () => {
+  for(const id of heroes.keys()){
+    const m=closeRange(id);
+    const [a,b]=m.fighters;
+    a.hp-=35;a.rage=100;
+    advance(m,1,ULT);
+    assert.deepEqual([a.rage,a.pose],[0,13]);
+    advance(m,11);
+    if(id===0)assert.deepEqual([b.hp,b.pose],[212,14]);
+    if(id===1||id===6)assert.ok(b.pose===15&&b.lock>=78);
+    if(id===2){
+      advance(m,30);advance(m,8,0,UP|HIT);
+      assert.deepEqual([a.pose,a.hp],[0,a.maxHp-35-8]);
+    }
+    if(id===3){
+      advance(m,30);
+      const x=a.x;
+      advance(m,1,LEFT);
+      assert.equal(a.x,x-10);
+    }
+    if(id===4){
+      advance(m,30);advance(m,5,HIT);
+      assert.equal(b.damage,18);
+    }
+    advance(m,450);
+    if(id===5)assert.equal(a.hp,a.maxHp);
+    assert.equal(a.buffLeft,0);
+    assert.equal(a.buff,0);
+  }
+});
+
+test('timeout compares health percentages, even between the heaviest and lightest',()=>{
+  const m=new Match(2,4);
+  m.fighters[0].hp-=90;m.fighters[1].hp-=20;
+  advance(m,endTick);
+  assert.equal(m.roundWinner,1);
+  assert.equal(endTick-countdown,90*rate);
 });

@@ -3,12 +3,13 @@ const $=id=>document.getElementById(id);
 const params=new URLSearchParams(location.search);
 const online=params.get('mode')==='online';
 const host=msg=>window.GameHost?.postMessage(JSON.stringify(msg));
-const titles=['赤霄','凌霜'], skills=['炎突','冰魄'];
 const sides=[$('one'),$('two')];
 const vitals=sides.map(el=>({
   avatar:el.querySelector('i'),label:el.querySelector('b'),hp:el.querySelector('span'),
-  bar:el.querySelector('em'),wins:el.querySelectorAll('u')
+  bar:el.querySelector('em'),rage:el.querySelector('s'),energy:el.querySelector('output'),
+  status:el.querySelector('.status'),wins:el.querySelectorAll('u')
 }));
+let legacy=false;
 let sound=params.get('sound')!=='off',level=Number(params.get('level')??1);
 let match,view,previous,seat=0,held=0,clock=0,ai=0,last=0,arrived=0,lastSent=0;
 let visible=true,menu='',audio,finishAt=0,names=[],ready=false,raf;
@@ -27,7 +28,7 @@ document.addEventListener('pointerdown',()=>{
   }catch(_){}
 },true);
 function send(keys){
-  if(online) host({type:'arenaInput',keys});
+  if(online) host({type:'arenaInput',keys:legacy?keys&255:keys});
   else match?.input(0,keys);
   lastSent=performance.now();
 }
@@ -47,19 +48,47 @@ function show(kind,html){
   $('panel').innerHTML=html;
   $('panel').scrollTop=0;
 }
-function selectFighter(){
-  show('select','<h1>选择出战角色</h1><p>三局两胜 · 每局 60 秒</p>'+
-    '<button class="pick" data-hero="0">赤霄<small>炎突 · 近身突进</small></button>'+
-    '<button class="pick blue" data-hero="1">凌霜<small>冰魄 · 远程冰波</small></button>');
+let pick=0,opponent=-1;
+function selectionDetail(){
+  const hero=Arena.heroes[pick];
+  for(const button of document.querySelectorAll('[data-hero]'))
+    button.setAttribute('aria-pressed',String(+button.dataset.hero===pick));
+  $('brief').style.setProperty('--accent',hero.color);
+  $('brief').innerHTML='<div class="stats"><b>'+hero.role+'</b>　生命 '+hero.hp+'　拳力 '+hero.punch+
+    '　移速 '+hero.speed+'　<span>'+hero.style+'</span></div>'+
+    '<div class="tech">技能　'+hero.moves[0].name+' / '+hero.moves[1].name+
+    '　　秘技　↓＋'+hero.moves[0].name+' · '+hero.moves[2].name+'</div>'+
+    '<strong>'+hero.moves[3].name+'</strong>　'+hero.ultimate;
+  text($('cpu'),'对手 · '+(Arena.heroes[opponent]?.name??'随机')+'  ↻');
 }
-function start(id){
-  match=new Arena.Match(id,1-id);
+function selectFighter(){
+  view=match=previous=null;
+  show('select','<header><h1>选择斗士</h1><span>三局两胜　/　每局 90 秒</span></header>'+
+    '<div class="roster">'+Arena.heroes.map((hero,id)=>
+      '<button class="pick" data-hero="'+id+'" style="--accent:'+hero.color+';--art:url('+hero.file+'.webp)">'+
+      '<i></i><b>'+hero.name+'</b><small>'+hero.role+'</small></button>').join('')+'</div>'+
+    '<div class="versus"><div id="brief"></div><div class="launch">'+
+    '<button id="cpu" data-cpu></button><button class="primary" data-play>出　战</button></div></div>');
+  selectionDetail();
+}
+function start(id,rival=opponent){
+  if(rival<0)rival=(id+1+Math.floor(Math.random()*(Arena.heroes.length-1)))%Arena.heroes.length;
+  match=new Arena.Match(id,rival);
   lastHud=-1;seat=0;clock=0;ai=0;finishAt=0;
   ArenaArt.reset();show('','');view=match;previous=null;
   last=performance.now();tone(260,680,.21);
 }
 function settings(){
-  show('settings','<h1>对战设置</h1><p>上推＋攻击：赤霄上勾拳，凌霜上踢腿<br>下推＋攻击：下扫腿　跳跃＋攻击：飞踢<br>每局 60 秒，击倒或血量领先获胜，先赢两局。</p>'+
+  const hero=Arena.heroes[view?.fighters[seat]?.id??pick];
+  const [first,second,secret,ultimate]=hero.moves;
+  const describe=move=>({1:'突进',2:'飞弹',3:'震波'}[move.kind])+(move.control>0?'眩晕':move.control<0?'击飞':'')+' · '+move.damage+' 伤害';
+  const guide=legacy?'旧版房间 · 每局 60 秒<br>上推＋攻击出上段，下推＋攻击扫腿，跳跃＋攻击飞踢。<br>服务器更新后开放七名斗士、双技能和大招。':
+    '<b>'+hero.name+'</b>　上推＋攻击击飞　下推＋攻击扫腿　跳跃＋攻击飞踢<br>'+
+    '<b>'+first.name+'</b> '+describe(first)+'　<b>'+second.name+'</b> '+describe(second)+'<br>'+
+    '<b>秘技 '+secret.name+'</b>　下推＋'+first.name+'　'+describe(secret)+'<br>'+
+    '<b>大招 '+ultimate.name+'</b>　'+hero.ultimate+'<br>'+
+    '地面普攻打出伤害怒气 +20，击飞或眩晕时 −15。满怒后点击攻击上方的金色大招键。超时按剩余生命比例判胜。';
+  show('settings','<h1>对战设置</h1><p class="moves">'+guide+'</p>'+
     (online?'<p>联网对局继续计时</p>':['轻松','标准','挑战'].map((l,i)=>'<button data-level="'+i+'" class="'+(level===i?'primary':'')+'">'+l+'</button>').join(''))+
     '<button data-sound>音效 '+(sound?'开':'关')+'</button><br><button data-layout>自定义按键</button>'+
     (!online&&match?'<button data-select>重选角色</button>':'')+
@@ -77,9 +106,11 @@ function result(){
 $('panel').onclick=e=>{
   const btn=e.target.closest('button');if(!btn)return;
   const d=btn.dataset;
-  if('hero'in d)start(+d.hero);
+  if('hero'in d){pick=+d.hero;selectionDetail();tone(320,500,.06);}
+  else if('cpu'in d){opponent=(opponent+2)%(Arena.heroes.length+1)-1;selectionDetail();}
+  else if('play'in d)start(pick);
   else if('select'in d)selectFighter();
-  else if('again'in d)start(match.fighters[0].id);
+  else if('again'in d)start(match.fighters[0].id,match.fighters[1].id);
   else if('layout'in d){show('','');menu='layout';ArenaPad.edit();}
   else if('back'in d){
     if(menu==='settings'&&view&&view.winnerSeat!==-2)result();
@@ -111,9 +142,15 @@ window.arenaProfiles=(players,preview)=>{
 window.setGameState=next=>{
   if(!online||!next?.fighters||next.fighters.length!==2||![0,1].includes(next.seat))return;
   if(view&&(next.tick<view.tick||view.winnerSeat!==-2))return;
-  if(!next.score){
-    if(menu!=='error')show('error','请更新游戏服务器以支持三局两胜');
+  if(!next.score||next.fighters.some(p=>!Arena.heroes[p.id])){
+    if(menu!=='error')show('error','对战版本不一致，请更新游戏服务器和客户端');
     return;
+  }
+  // During a rolling upgrade the original two-character server can still
+  // arbitrate its own rules. Never invent meter or skills on that connection.
+  if(!view){
+    legacy=next.fighters.every(p=>p.maxHp==null&&p.id<=1);
+    document.body.classList.toggle('legacy',legacy);
   }
   if(view&&next.roundTick<view.roundTick){
     previous=null;
@@ -121,6 +158,7 @@ window.setGameState=next=>{
   }else previous=view;
   view=next;seat=next.seat;arrived=performance.now();
   if(menu==='loading'&&ready)show('','');
+  if(next.winnerSeat!==-2)lastHud=-1;
 };
 function text(el,str){if(el.textContent!==str)el.textContent=str;}
 let lastHud=-1,roundPaused=false;
@@ -130,19 +168,44 @@ function hud(t){
   if(lastHud!==view.tick){
     lastHud=view.tick;
     view.fighters.forEach((p,i)=>{
-      const v=vitals[i];
-      v.avatar.classList.toggle('frost',p.id===1);
-      text(v.label,(i===seat?'我 · ':'')+titles[p.id]+(names[i]?'  '+names[i]:''));
+      const v=vitals[i],hero=Arena.heroes[p.id];
+      if(v.avatar.dataset.id!==String(p.id)){
+        v.avatar.dataset.id=String(p.id);
+        v.avatar.style.backgroundImage='url('+hero.file+'.webp)';
+        v.avatar.style.backgroundColor=hero.color+'44';
+      }
+      text(v.label,(i===seat?'我 · ':'')+hero.name+(names[i]?'  '+names[i]:''));
       text(v.hp,String(p.hp));
-      if(v.bar.style.width!==p.hp+'%')v.bar.style.width=p.hp+'%';
+      const percent=(100*p.hp/(legacy?100:p.maxHp)).toFixed(2)+'%';
+      if(v.bar.style.width!==percent)v.bar.style.width=percent;
+      if(!legacy){
+        v.rage.style.width=p.rage+'%';
+        v.rage.classList.toggle('full',p.rage===100);
+        text(v.energy,String(p.rage));
+      }
+      const status=p.pose===14?'击飞':p.pose===15?'眩晕 '+((p.lock-p.age)/60).toFixed(1)+'s':
+        p.buffLeft?['','','','','霸体','疾速','增伤','回复'][p.buff]+' '+Math.ceil(p.buffLeft/60)+'s':
+        p.resist?'抗控':'';
+      text(v.status,ended||pause?'':status);
       v.wins.forEach((pip,n)=>pip.classList.toggle('won',n<view.score[i]));
     });
-    text($('clock'),String(Math.min(60,Math.ceil((Arena.endTick-view.roundTick)/Arena.rate))).padStart(2,'0'));
+    const seconds=legacy?60:90;
+    const elapsed=Math.max(0,view.roundTick-Arena.countdown);
+    text($('clock'),String(Math.max(0,seconds-Math.floor(elapsed/Arena.rate))).padStart(2,'0'));
     text($('round'),'第 '+view.round+' 局');
-    const p=view.fighters[seat];
+    const p=view.fighters[seat],hero=Arena.heroes[p.id],low=!legacy&&!!(held&128);
+    if($('power').dataset.hero!==String(p.id)){
+      $('power').dataset.hero=String(p.id);
+      $('power').style.setProperty('--heroColor',hero.color);
+    }
     $('power').classList.toggle('ice',p.id===1);
-    $('power').classList.toggle('cool',p.cool>0);
-    text($('skill'),p.cool?(p.cool/Arena.rate).toFixed(1):skills[p.id]);
+    $('power').classList.toggle('hiddenMove',low);
+    function cooldown(id,label,remaining,move){
+      $(id).classList.toggle('cool',remaining>0);
+      text($(label),remaining?(Math.ceil(remaining/6)/10).toFixed(1):move.name);
+    }
+    cooldown('power','skill',low?p.secretCool:p.cool,hero.moves[low?2:0]);
+    cooldown('alt','skill2',p.altCool,hero.moves[1]);
     ArenaPad.update(view,seat);
   }
   if(pause!==roundPaused){
@@ -160,7 +223,7 @@ function hud(t){
       if(menu==='layout')ArenaPad.close(false);
       show('','');finishAt=t+1050;tone(350,view.winnerSeat===seat?970:140,.55);
     }
-    prompt=t<finishAt?(view.closed?'离场':view.roundTick>=Arena.endTick?'时间到':'K.O.'):'';
+    prompt=t<finishAt?(view.closed?'离场':view.roundTick>=(legacy?Arena.countdown+60*Arena.rate:Arena.endTick)?'时间到':'K.O.'):'';
     if(t>=finishAt&&finishAt>0){finishAt=-1;result();}
   }
   text($('prompt'),prompt);

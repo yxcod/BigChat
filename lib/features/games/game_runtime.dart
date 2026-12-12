@@ -38,6 +38,11 @@ class GameRuntime {
     'cover.webp': 'image/webp',
     'blaze.webp': 'image/webp',
     'frost.webp': 'image/webp',
+    'crag.webp': 'image/webp',
+    'jade.webp': 'image/webp',
+    'volt.webp': 'image/webp',
+    'tide.webp': 'image/webp',
+    'petal.webp': 'image/webp',
     'stage.webp': 'image/webp',
   };
   static const _mahjongFiles = {
@@ -165,7 +170,7 @@ class GameRuntime {
             event['layout'] is GameData) {
           // The loopback WebView port changes on each launch. Save outside its origin.
           final layout = event['layout'] as GameData;
-          const buttons = {'stick', 'punch', 'guard', 'jump', 'power'};
+          const buttons = {'stick', 'punch', 'guard', 'jump', 'power', 'alt'};
           if (layout.entries.every((entry) {
             final v = entry.value;
             return buttons.contains(entry.key) &&

@@ -27,6 +27,11 @@ void main() {
       'arena.css',
       'blaze.webp',
       'frost.webp',
+      'crag.webp',
+      'jade.webp',
+      'volt.webp',
+      'tide.webp',
+      'petal.webp',
       'stage.webp',
       'cover.webp',
     ]) {
@@ -85,7 +90,7 @@ void main() {
       'capacity': 2,
       'players': [
         {'user': 'host', 'ready': true, 'fighter': 0},
-        {'user': 'guest', 'ready': false, 'fighter': 1},
+        {'user': 'guest', 'ready': false, 'fighter': 6},
       ],
     });
     presentGame();
@@ -93,7 +98,10 @@ void main() {
     expect(find.text('等待玩家准备'), findsOneWidget);
     expect(find.text('赤霄 · 近身突进'), findsOneWidget);
     final chips = tester.widgetList<ChoiceChip>(find.byType(ChoiceChip));
-    expect(chips.map((c) => c.selected), [false, true]);
+    expect(chips.length, 7);
+    expect(chips.last.selected, isTrue);
+    expect(chips.take(6).every((c) => !c.selected), isTrue);
+    expect(find.text('绯音 · 范围控制'), findsOneWidget);
     expect(find.text('准备').hitTestable(), findsOneWidget);
     expect(find.text('聊天').hitTestable(), findsOneWidget);
     expect(find.text('悔棋'), findsNothing);

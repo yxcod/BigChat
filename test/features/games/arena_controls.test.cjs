@@ -14,9 +14,9 @@ function pad() {
       classList: {toggle() {}, add() {}, remove() {}},
     };
   }
-  const buttons = ['stick', 'guard', 'jump', 'punch', 'power'].map((name, i) => {
+  const buttons = ['stick', 'guard', 'jump', 'punch', 'power', 'alt', 'ultimate'].map((name, i) => {
     const el=element(name);
-    el.dataset.key = [0, 4, 8, 16, 32][i];
+    el.dataset.key = [0, 4, 8, 16, 32, 256, 512][i];
     return el;
   });
   const document = {
@@ -36,7 +36,7 @@ function pad() {
   function fire(name, type, pointerId, x, y) {
     element(name)['on'+type]({pointerId,clientX:x,clientY:y,preventDefault() {}});
   }
-  return {fire, messages, window, style:element('stick').style};
+  return {fire, messages, window, controls, elements, style:element('stick').style};
 }
 
 test('floating origin follows a long drag and allows reversing before the initial contact', () => {
@@ -80,4 +80,27 @@ test('capture loss and blur clear the stick without retriggering an old finger',
   fire('stickZone','pointermove',2,290,240);
   assert.deepEqual(messages,[64,0,128,0]);
   assert.equal(style.transform,'');
+});
+
+test('second skill is independent and ultimate follows eligibility and punch position', () => {
+  const {controls,elements,fire,messages} = pad();
+  const view = {roundWinner:-2,winnerSeat:-2,fighters:[{id:3,x:500,canUlt:false}]};
+  controls.update(view,0);
+  const ult=elements.ultimate;
+  assert.ok(ult.hidden);
+  fire('ultimate','pointerdown',3);
+  fire('alt','pointerdown',1);
+  fire('alt','pointerup',1);
+  assert.deepEqual(messages,[256,0]);
+  view.fighters[0].canUlt=true;
+  controls.update(view,0);
+  assert.equal(ult.hidden,false);
+  assert.equal(ult.style.left,elements.punch.style.left);
+  assert.ok(parseFloat(ult.style.top)<parseFloat(elements.punch.style.top));
+  fire('ultimate','pointerdown',2);
+  assert.equal(messages.at(-1),512);
+  view.winnerSeat=1;
+  controls.update(view,0);
+  assert.ok(ult.hidden);
+  assert.equal(messages.at(-1),0);
 });

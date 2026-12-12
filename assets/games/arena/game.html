@@ -10,9 +10,9 @@
 <main>
   <canvas id="stage"></canvas>
   <section id="hud">
-    <div class="side" id="one"><i></i><div class="vitals"><b></b><span></span><div class="bar"><em></em></div><div class="wins"><u></u><u></u></div></div></div>
-    <div class="timer"><div id="clock">60</div><small id="round">第 1 局</small></div>
-    <div class="side" id="two"><i></i><div class="vitals"><b></b><span></span><div class="bar"><em></em></div><div class="wins"><u></u><u></u></div></div></div>
+    <div class="side" id="one"><i></i><div class="vitals"><b></b><span></span><div class="bar"><em></em></div><div class="meter"><strong>怒</strong><div><s></s></div><output></output></div><div class="status"></div><div class="wins"><u></u><u></u></div></div></div>
+    <div class="timer"><div id="clock">90</div><small id="round">第 1 局</small></div>
+    <div class="side" id="two"><i></i><div class="vitals"><b></b><span></span><div class="bar"><em></em></div><div class="meter"><strong>怒</strong><div><s></s></div><output></output></div><div class="status"></div><div class="wins"><u></u><u></u></div></div></div>
   </section>
   <div id="prompt"></div>
   <div id="message" hidden></div>
@@ -34,12 +34,25 @@
       <svg viewBox="0 0 48 48"><g transform="rotate(22 24 24)"><path d="M8 15V9Q8 6 11 6H15V17H8ZM17 16V5H24V16ZM26 16V5H33V16ZM35 17V7H39Q42 7 42 10V17ZM7 19H21V22L14 26L18 32L20 30L18 27L24 23V19H42V27L36 34H13L7 27ZM13 36H36V43H13Z"/></g></svg>
       <small>攻击</small>
     </button>
-    <button data-key="32" id="power" aria-label="技能">
+    <button data-key="32" id="power" aria-label="技能一">
       <svg viewBox="0 0 48 48">
         <path class="flame" d="M21 45Q-2 36 12 14L14 24Q26 14 22 2Q36 10 33 24L39 17Q48 38 27 45Q34 35 25 23Q23 31 19 33Q16 39 21 45"/>
+        <path class="emblem rock" d="M1 39 16 12 21 20 28 6 47 39H34L26 23 21 32 16 25 9 39Z"/>
+        <path class="emblem wind" d="M3 25Q19 0 43 8Q23 9 3 25M4 33Q24 10 46 16Q30 17 4 33M7 40Q26 20 44 24Q24 28 7 40"/>
+        <path class="emblem flash" d="M27 2 5 25H20L12 46 43 18H28L37 2Z"/>
+        <path class="emblem water" d="M24 2Q33 15 39 23A17 17 0 1 1 9 23Q16 14 24 2M13 30Q15 41 27 40Q19 37 18 30Z" fill-rule="evenodd"/>
+        <path class="emblem flower" d="M24 24Q9 1 24 2Q39 1 24 24Q47 8 46 24Q47 39 24 24Q39 47 24 46Q9 47 24 24Q1 39 2 24Q1 9 24 24"/>
         <path class="snow" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" d="M24 4V44M7 14L41 34M7 34L41 14M18 6L24 12L30 6M18 42L24 36L30 42M6 21L14 18L13 10M35 38L34 30L42 27M6 27L14 30L13 38M35 10L34 18L42 21"/>
       </svg>
       <small id="skill">炎突</small>
+    </button>
+    <button data-key="256" id="alt" aria-label="技能二">
+      <svg viewBox="0 0 48 48"><path d="M29 2 7 28h14l-4 18L42 18H27Z"/></svg>
+      <small id="skill2">焰轮</small>
+    </button>
+    <button data-key="512" id="ultimate" aria-label="释放大招" hidden>
+      <svg viewBox="0 0 48 48"><path d="M4 9 16 20 24 4 32 20 44 9 38 35H10ZM11 38H37V43H11Z"/></svg>
+      <small>大招</small>
     </button>
   </section>
   <section id="editor" hidden>

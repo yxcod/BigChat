@@ -559,6 +559,19 @@ class _DockAction extends StatelessWidget {
 }
 
 class _Lobby extends StatelessWidget {
+  // Index is the arena protocol's fighter ID.
+  static const _fighters = [
+    '赤霄 · 近身突进',
+    '凌霜 · 远程冰波',
+    '玄岳 · 重装霸体',
+    '飞岚 · 疾速连拳',
+    '紫电 · 爆发增伤',
+    '逐浪 · 自我恢复',
+    '绯音 · 范围控制',
+  ];
+  String _fighterLabel(Object? id) =>
+      id is int && id >= 0 && id < _fighters.length ? _fighters[id] : '等待选角';
+
   final GameRoom room;
   final VoidCallback pick;
   const _Lobby({required this.room, required this.pick});
@@ -586,11 +599,16 @@ class _Lobby extends StatelessWidget {
         const SizedBox(height: 10),
         Wrap(
           alignment: WrapAlignment.center,
-          spacing: 8,
+          spacing: 5,
+          runSpacing: 4,
           children: [
-            for (final (id, label) in ['赤霄 · 炎突', '凌霜 · 冰魄'].indexed)
+            for (final (id, label) in _fighters.indexed)
               ChoiceChip(
-                label: Text(label),
+                label: Text(label.split(' · ').first),
+                showCheckmark: false,
+                tooltip: label,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.compact,
                 selected: room.players.any(
                   (p) => p['user'] == s.owner && p['fighter'] == id,
                 ),
@@ -602,6 +620,7 @@ class _Lobby extends StatelessWidget {
               ),
           ],
         ),
+        const SizedBox(height: 6),
         const Text('准备后锁定角色', textAlign: TextAlign.center),
       ],
       if (invite.game.id == 'gomoku' && room.state['rulesVersion'] == 2)
@@ -652,9 +671,7 @@ class _Lobby extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
-          subtitle: arena
-              ? Text(p['fighter'] == 1 ? '凌霜 · 远程冰波' : '赤霄 · 近身突进')
-              : null,
+          subtitle: arena ? Text(_fighterLabel(p['fighter'])) : null,
           trailing: Text(p['ready'] == true ? '已准备' : '未准备'),
         ),
     ];

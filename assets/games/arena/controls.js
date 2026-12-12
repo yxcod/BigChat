@@ -3,15 +3,15 @@
 const ArenaPad=(()=>{
   const byId=id=>document.getElementById(id);
   const stick=byId('stick'),knob=byId('knob'),intent=byId('intent');
-  const zone=byId('stickZone');
-  const buttons=Array.from(document.querySelectorAll('#controls button'));
+  const zone=byId('stickZone'),ultimate=byId('ultimate');
+  const buttons=Array.from(document.querySelectorAll('#controls button')).filter(el=>el!==ultimate);
   const toolbar=document.querySelector('.tools'),slider=byId('size');
   const fingers=new Map(), keyboard=new Map();
   const bindings={ArrowLeft:1,KeyA:1,ArrowRight:2,KeyD:2,KeyS:128,ArrowDown:128,
-    KeyW:64,ArrowUp:64,Space:8,KeyL:4,KeyJ:16,KeyK:32};
+    KeyW:64,ArrowUp:64,Space:8,KeyL:4,KeyJ:16,KeyK:32,KeyI:256,KeyU:512};
   const defaults={
-    stick:[.237,.223,.353],guard:[-.408,.124,.161],jump:[-.123,.392,.161],
-    punch:[-.164,.163,.224],power:[-.338,.316,.166]
+    stick:[.237,.223,.353],guard:[-.395,.113,.157],jump:[-.313,.506,.154],
+    punch:[-.164,.153,.222],power:[-.354,.312,.161],alt:[-.538,.239,.16]
   };
   const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
   let options,saved={},draft=null,selected=stick,drag=null,steering=null,keys=0;
@@ -21,6 +21,7 @@ const ArenaPad=(()=>{
     for(const n of fingers.values())next|=n;
     for(const n of keyboard.values())next|=n;
     if((next&192)===192)next&=~192;
+    if(ultimate.hidden)next&=~512;
     if(next===keys)return;
     keys=next;
     for(const el of buttons)el.classList.toggle('down',!!(keys&Number(el.dataset.key)));
@@ -58,6 +59,25 @@ const ArenaPad=(()=>{
       if(Math.abs(dy)>length*.52)bits|=dy<0?64:128;
     }
     fingers.set(e.pointerId,bits);publish();
+  }
+  // The ultimate follows a relocated punch button. Try the space above it
+  // first, then scan nearby free positions clear of all pads and native menus.
+  function placeUltimate(unit,menuEdge,menuY){
+    const attack=geometry[buttons.indexOf(byId('punch'))];
+    const d=Math.max(40,unit*.166),r=d/2+4,reach=attack.d/2+r+4;
+    function place(x,y){
+      if(x<r||x>width-r||y<r+height*.16||y>height-r)return false;
+      if(Math.abs(Math.min(x,width-x)-menuEdge)<22+r&&Math.abs(y-menuY)<22+r)return false;
+      if(geometry.some(p=>Math.hypot(p.x-x,p.y-y)<p.d/2+r))return false;
+      Object.assign(ultimate.style,{left:x+'px',top:y+'px',width:d+'px',height:d+'px',fontSize:d+'px'});
+      return true;
+    }
+    for(let radius=reach;radius<Math.hypot(width,height);radius+=r*.75){
+      for(let i=0;i<24;i++){
+        const angle=Math.ceil(i/2)*Math.PI/12*(i%2?-1:1);
+        if(place(attack.x+radius*Math.sin(angle),attack.y-radius*Math.cos(angle)))return;
+      }
+    }
   }
   function layout(useDefaults=false){
     const w=innerWidth,h=innerHeight,unit=Math.min(h,w*.60,580);
@@ -103,7 +123,7 @@ const ArenaPad=(()=>{
     if(!draft){
       if(overlap&&Object.keys(config).length){
         layout(true);
-      }
+      }else placeUltimate(unit,menuEdge,menuY);
       return;
     }
     byId('save').disabled=overlap;
@@ -117,7 +137,7 @@ const ArenaPad=(()=>{
     byId('scale').textContent=slider.value+'%';
   }
   function edit(){
-    release();draft={...saved};byId('editor').hidden=false;
+    release();ultimate.hidden=true;draft={...saved};byId('editor').hidden=false;
     document.body.classList.add('editing');
     toolbarHeight=toolbar.offsetHeight;
     byId('controls').hidden=false;
@@ -150,9 +170,10 @@ const ArenaPad=(()=>{
       layout();
     });
     // Action buttons sit above the zone and always keep their own pointer.
-    for(const [index,el] of [...buttons,zone].entries()){
+    for(const [index,el] of [...buttons,zone,ultimate].entries()){
       const joystick=el===stick||el===zone;
       el.onpointerdown=e=>{
+        if(el===ultimate&&(draft||ultimate.hidden))return;
         if(draft){
           if(drag||el===zone)return;
         }else if(!options.playable()||(joystick&&steering))return;
@@ -183,7 +204,8 @@ const ArenaPad=(()=>{
       };
     }
     window.onkeydown=e=>{
-      if(!options.playable()||!bindings[e.code])return;
+      if(!options.playable()||!bindings[e.code]||
+        (e.code==='KeyU'&&(e.repeat||ultimate.hidden)))return;
       e.preventDefault();keyboard.set(e.code,bindings[e.code]);publish();
     };
     window.onkeyup=e=>{keyboard.delete(e.code);publish();};
@@ -202,6 +224,13 @@ const ArenaPad=(()=>{
   function update(view,seat){
     hero=view.fighters[seat].id;
     if(draft)return;
+    const usable=view.winnerSeat===-2&&view.roundWinner===-2&&view.fighters[seat].canUlt;
+    ultimate.hidden=!usable;
+    if(!usable&&(keys&512)){
+      for(const [id,key] of fingers)if(key===512)fingers.delete(id);
+      keyboard.delete('KeyU');
+      publish();
+    }
     // Keep edge fights legible behind the transparent thumb controls.
     geometry.forEach((home,i)=>{
       const {x,y,d}=i===0&&steering?steering.base:home;
