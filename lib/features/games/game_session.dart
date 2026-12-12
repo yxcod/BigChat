@@ -41,7 +41,13 @@ class GameSession extends ChangeNotifier {
         (mine ? global.userInfoModel.avatar : friend.avatar) ??
         '';
     return (
-      name: name.trim().isEmpty ? (mine ? '我' : '棋友') : name.trim(),
+      name: name.trim().isEmpty
+          ? (mine
+                ? '我'
+                : game?.id == 'mahjong'
+                ? '牌友'
+                : '棋友')
+          : name.trim(),
       avatar: avatar.trim(),
     );
   }
@@ -105,11 +111,16 @@ class GameSession extends ChangeNotifier {
         if (s == WebSocketStatus.connected) {
           unawaited(sync());
         } else if (active && room?.readOnly != true) {
-          notice = '连接中断，重连后会恢复棋局';
+          notice = '连接中断，重连后会恢复对局';
           notifyListeners();
         }
       });
-      _refresh = Timer.periodic(const Duration(seconds: 20), (_) => sync());
+      _refresh = Timer.periodic(
+        Duration(seconds: chosen.id == 'mahjong' ? 3 : 20),
+        (_) {
+          if (room?.readOnly != true) unawaited(sync());
+        },
+      );
       _accept(joined, force: true);
       unawaited(sync());
     } else {
@@ -141,7 +152,7 @@ class GameSession extends ChangeNotifier {
       await engine.open();
     } catch (_) {
       if (runtime == engine) {
-        notice = '棋盘加载失败，请重试';
+        notice = '游戏加载失败，请重试';
         engine.dispose();
         runtime = null;
       }

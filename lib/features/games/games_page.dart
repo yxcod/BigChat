@@ -190,19 +190,21 @@ class _SessionPageState extends State<_SessionPage>
                 child: GameIcon(game, size: 42),
               ),
               const SizedBox(height: 14),
-              const Text(
-                '离开棋桌？',
-                style: TextStyle(
+              Text(
+                game.id == 'mahjong' ? '离开牌桌？' : '离开棋桌？',
+                style: const TextStyle(
                   fontSize: 25,
                   fontWeight: FontWeight.bold,
                   color: Color(0xfffff1d3),
                 ),
               ),
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 14),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 14),
                 child: Text(
-                  '收起后可通过悬浮棋子回到本局。退出将结束当前游戏。',
-                  style: TextStyle(color: Color(0xffdedcca), height: 1.5),
+                  game.id == 'mahjong' && s.online
+                      ? '收起后牌桌继续计时，超时会自动出牌或过牌。退出将结束本局。'
+                      : '收起后可通过悬浮窗回到本局。退出将结束当前游戏。',
+                  style: const TextStyle(color: Color(0xffdedcca), height: 1.5),
                 ),
               ),
               FilledButton(
@@ -319,7 +321,13 @@ class _SessionPageState extends State<_SessionPage>
                         child: _Lobby(room: room!, pick: pick),
                       )
                     else if (closed && !room!.hasBoard)
-                      const Expanded(child: Center(child: Text('对方已离开棋局')))
+                      Expanded(
+                        child: Center(
+                          child: Text(
+                            game.id == 'mahjong' ? '房主已离开房间' : '对方已离开棋局',
+                          ),
+                        ),
+                      )
                     else ...[
                       Expanded(
                         child: s.loading
@@ -332,7 +340,9 @@ class _SessionPageState extends State<_SessionPage>
                             : Center(
                                 child: TextButton(
                                   onPressed: s.retryBoard,
-                                  child: const Text('重新加载棋盘'),
+                                  child: Text(
+                                    game.id == 'mahjong' ? '重新加载牌桌' : '重新加载棋盘',
+                                  ),
                                 ),
                               ),
                       ),
@@ -347,17 +357,23 @@ class _SessionPageState extends State<_SessionPage>
                       child: Row(
                         children: [
                           if (board) ...[
-                            if (room?.readOnly != true)
+                            if (game.id != 'mahjong' && room?.readOnly != true)
                               _DockAction(
                                 '悔棋',
                                 Icons.undo_rounded,
                                 () => s.runtime?.control('undo'),
                               ),
                             _DockAction(
-                              '棋谱',
+                              game.id == 'mahjong' ? '牌河' : '棋谱',
                               Icons.format_list_numbered,
                               () => s.runtime?.control('records'),
                             ),
+                            if (game.id == 'mahjong' && room == null)
+                              _DockAction(
+                                '提示',
+                                Icons.lightbulb_outline_rounded,
+                                () => s.runtime?.control('hint'),
+                              ),
                             _DockAction(
                               '设置',
                               Icons.tune_rounded,

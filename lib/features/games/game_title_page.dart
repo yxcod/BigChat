@@ -33,6 +33,7 @@ class _GameTitlePageState extends State<GameTitlePage> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.game.id == 'mahjong') return _mahjongTitle();
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
@@ -189,6 +190,129 @@ class _GameTitlePageState extends State<GameTitlePage> {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _mahjongTitle() {
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: const Color(0xff002928),
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            Image.asset(
+              'assets/games/mahjong/moon.webp',
+              fit: BoxFit.cover,
+              alignment: const Alignment(0, -.65),
+            ),
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: [0, .36, .72, 1],
+                  colors: [
+                    Color(0x18001823),
+                    Colors.transparent,
+                    Color(0xde002725),
+                    Color(0xfa001b1c),
+                  ],
+                ),
+              ),
+            ),
+            SafeArea(
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  final wide = box.maxWidth > box.maxHeight;
+                  return Align(
+                    alignment: wide
+                        ? Alignment.centerRight
+                        : Alignment.bottomCenter,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: wide ? 340 : 420),
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(26, 12, 26, 8),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                widget.game.name,
+                                style: const TextStyle(
+                                  fontFamily: 'Kaiti SC',
+                                  fontSize: 55,
+                                  letterSpacing: 7,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xffffe5a4),
+                                  shadows: [
+                                    Shadow(
+                                      offset: Offset(0, 3),
+                                      color: Color(0xff673507),
+                                    ),
+                                    Shadow(blurRadius: 14, color: Colors.black),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 5),
+                            const Text(
+                              '四人一桌  ·  经典无花  ·  136 张',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: _ivory,
+                                letterSpacing: 1,
+                                shadows: [
+                                  Shadow(blurRadius: 4, color: Colors.black),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 22),
+                            _ModeButton(
+                              title: '单人游戏',
+                              subtitle: '三位牌友陪练，随时开局',
+                              icon: Icons.person_outline_rounded,
+                              light: true,
+                              busy: _opening == 'solo',
+                              onTap: _opening == null
+                                  ? () => _play('solo')
+                                  : null,
+                            ),
+                            const SizedBox(height: 12),
+                            _ModeButton(
+                              title: '多人游戏',
+                              subtitle: '邀请好友，四人同桌',
+                              icon: Icons.groups_2_outlined,
+                              light: false,
+                              busy: _opening == 'online',
+                              onTap: _opening == null
+                                  ? () => _play('online')
+                                  : null,
+                            ),
+                            TextButton.icon(
+                              onPressed: () => Navigator.maybePop(context),
+                              icon: const Icon(
+                                Icons.arrow_back_rounded,
+                                size: 18,
+                              ),
+                              label: const Text('返回游戏列表'),
+                              style: TextButton.styleFrom(
+                                foregroundColor: _ivory,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
         ),
       ),
     );

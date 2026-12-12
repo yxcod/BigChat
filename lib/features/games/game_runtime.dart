@@ -17,6 +17,15 @@ class GameRuntime {
   WebViewController? controller;
   bool _closed = false, _ready = false;
   GameData? _state;
+  static const _mahjongFiles = {
+    'game.html': 'text/html; charset=utf-8',
+    'rules.js': 'application/javascript',
+    'tiles.js': 'application/javascript',
+    'table.js': 'application/javascript',
+    'table.css': 'text/css',
+    'moon.webp': 'image/webp',
+    'players.webp': 'image/webp',
+  };
   static const _chessScripts = {
     'rules.js',
     'table.js',
@@ -46,7 +55,9 @@ class GameRuntime {
     final res = req.response;
     try {
       final name = req.uri.pathSegments.join('/');
-      final type = game.id == 'xiangqi' && _chessScripts.contains(name)
+      final type = game.id == 'mahjong'
+          ? _mahjongFiles[name]
+          : game.id == 'xiangqi' && _chessScripts.contains(name)
           ? 'application/javascript'
           : _shared[name] ?? _files[name];
       if (req.method != 'GET' || type == null) {
@@ -123,7 +134,8 @@ class GameRuntime {
             if (prefix == 'gomoku' && [13, 15, 19].contains(event['size'])) {
               StorageUtil.setString('${prefix}_size', "${event['size']}");
             }
-            if (prefix == 'xiangqi' && event['hints'] is bool) {
+            if ((prefix == 'xiangqi' || prefix == 'mahjong') &&
+                event['hints'] is bool) {
               StorageUtil.setString(
                 '${prefix}_hints',
                 event['hints'] ? 'on' : 'off',

@@ -56,6 +56,58 @@ class OpponentStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = GameSession.current;
+    if (room.invite.game.id == 'mahjong') {
+      final preview = s.preview;
+      final left = room.departed;
+      return Material(
+        color: _jade,
+        child: InkWell(
+          onTap: onChat,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 8),
+            child: Row(
+              children: [
+                if (left != null || preview != null) ...[
+                  PlayerAvatar(left ?? preview!['user']),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      left != null
+                          ? '${s.profile(left).name} 已离开牌桌'
+                          : '${s.profile(preview!["user"]).name}　${preview["text"]}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: _cream),
+                    ),
+                  ),
+                ] else
+                  for (var i = 0; i < room.players.length; i++)
+                    if (room.players[i]['user'] != s.owner)
+                      Expanded(
+                        child: Row(
+                          children: [
+                            PlayerAvatar(room.players[i]['user']),
+                            const SizedBox(width: 5),
+                            Expanded(
+                              child: Text(
+                                '${"东南西北"[i]}家\n${s.profile(room.players[i]["user"]).name}',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: _cream,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     final seat = room.players.indexWhere((p) => p['user'] != s.owner);
     if (seat < 0) return const SizedBox.shrink();
     final user = room.players[seat]['user'] as String;
@@ -247,9 +299,9 @@ class _RoomChatState extends State<RoomChat> {
                     children: [
                       const Icon(Icons.forum_outlined, color: _cream, size: 19),
                       const SizedBox(width: 8),
-                      const Text(
-                        '棋局聊天',
-                        style: TextStyle(
+                      Text(
+                        room.invite.game.id == 'mahjong' ? '牌桌聊天' : '棋局聊天',
+                        style: const TextStyle(
                           color: _cream,
                           fontWeight: FontWeight.w600,
                           fontSize: 17,
@@ -257,7 +309,9 @@ class _RoomChatState extends State<RoomChat> {
                       ),
                       const Spacer(),
                       IconButton(
-                        tooltip: '返回棋局',
+                        tooltip: room.invite.game.id == 'mahjong'
+                            ? '返回牌桌'
+                            : '返回棋局',
                         onPressed: () => Navigator.pop(context),
                         icon: const Icon(Icons.close, color: _muted),
                       ),
@@ -291,7 +345,11 @@ class _RoomChatState extends State<RoomChat> {
                   Padding(
                     padding: const EdgeInsets.all(14),
                     child: Text(
-                      room.closed ? '对方已离开棋局' : '本局已结束',
+                      room.closed
+                          ? (room.invite.game.id == 'mahjong'
+                                ? '有玩家已离开牌桌'
+                                : '对方已离开棋局')
+                          : '本局已结束',
                       style: const TextStyle(color: _muted),
                     ),
                   )

@@ -6,7 +6,19 @@ class GameIcon extends StatelessWidget {
   final BuiltInGame game;
   final double size;
   @override
-  Widget build(BuildContext context) => game.id == 'gomoku'
+  Widget build(BuildContext context) => game.id == 'mahjong'
+      ? ClipRRect(
+          borderRadius: BorderRadius.circular(size * .26),
+          child: Image.asset(
+            'assets/games/mahjong/moon.webp',
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            alignment: const Alignment(0, -.82),
+            cacheWidth: 192,
+          ),
+        )
+      : game.id == 'gomoku'
       ? SizedBox.square(
           dimension: size,
           child: const CustomPaint(painter: _GomokuIcon()),

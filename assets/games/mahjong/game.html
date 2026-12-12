@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>云月麻将</title><link rel="stylesheet" href="table.css"></head>
+<body>
+<main>
+  <header><b>云月麻将</b><span id="mode"></span><button id="sound" aria-label="音效"></button><button id="help">玩法</button></header>
+  <section id="felt">
+    <div id="stage">
+      <div class="seal"></div>
+      <div id="faces"></div>
+      <div id="discards"></div>
+      <div id="dial"></div>
+    </div>
+  </section>
+  <section id="tray">
+    <div id="info"></div>
+    <div id="actions"></div>
+    <div id="hand"></div>
+  </section>
+</main>
+<div id="effects"></div>
+<div id="shade" hidden><article role="dialog" aria-modal="true"><div id="panel"></div></article></div>
+<script src="rules.js"></script><script src="tiles.js"></script><script src="table.js"></script>
+</body></html>
