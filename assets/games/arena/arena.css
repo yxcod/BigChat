@@ -29,6 +29,8 @@ button{color:inherit;border:none;font:inherit;cursor:pointer}
 .wins .won{background:linear-gradient(#fffde5,#ffa926);box-shadow:0 0 9px #ff9d23}
 #prompt{font-size:min(9vw,17vh)}
 #controls{pointer-events:none;background:linear-gradient(transparent 66%,#050a2185)}
+#stickZone{position:absolute;bottom:0;width:50%;pointer-events:auto}
+.editing #stickZone{display:none}
 #controls button{
   --edge:#cddbf6;--inner:#51668bc9;--outer:#101a37df;
   position:absolute;pointer-events:auto;border:1.5px solid var(--edge);border-radius:50%;
@@ -42,6 +44,8 @@ button{color:inherit;border:none;font:inherit;cursor:pointer}
 #controls svg{width:48%;height:48%;fill:currentColor;pointer-events:none;filter:drop-shadow(0 1px 2px #1515316f)}
 #controls small{font-weight:800;font-size:clamp(10px,.18em,17px);line-height:1.1;text-shadow:0 1px 2px #15122c;pointer-events:none}
 #controls #stick{border-color:#f8edcd8c;color:#ffeec9;box-shadow:inset 0 0 0 4px #09112c40,0 4px 10px #080c216b;background:radial-gradient(#19244255,#0d163398)}
+#controls #stick.tracking{border-color:#ffdc98;box-shadow:inset 0 0 0 4px #09112c40,0 0 12px #ffb84855}
+#stick.tracking #knob{border-color:#ffe2a0}
 #stick::before{inset:15%!important;border-color:#ffebc85c!important}
 #controls #stick svg{height:100%;width:100%}
 #knob{position:absolute;width:43%;height:43%;border:1.5px solid #fff2d8;border-radius:50%;background:radial-gradient(at 36% 20%,#a8b9d5,#50668cf5 48%,#1a2847);box-shadow:0 3px 8px #0009,inset 0 0 0 3px #ffffff21;pointer-events:none}

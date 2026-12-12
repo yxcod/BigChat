@@ -3,6 +3,7 @@
 const ArenaPad=(()=>{
   const byId=id=>document.getElementById(id);
   const stick=byId('stick'),knob=byId('knob'),intent=byId('intent');
+  const zone=byId('stickZone');
   const buttons=Array.from(document.querySelectorAll('#controls button'));
   const toolbar=document.querySelector('.tools'),slider=byId('size');
   const fingers=new Map(), keyboard=new Map();
@@ -14,7 +15,7 @@ const ArenaPad=(()=>{
   };
   const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
   let options,saved={},draft=null,selected=stick,drag=null,steering=null,keys=0;
-  let hero=0,geometry=[],toolbarHeight=0,width=0,height=0;
+  let bounds,hero=0,geometry=[],toolbarHeight=0,width=0,height=0;
   function publish(){
     let next=0;
     for(const n of fingers.values())next|=n;
@@ -29,16 +30,28 @@ const ArenaPad=(()=>{
   }
   function centre(){
     steering=null;
+    stick.classList.remove('tracking');
+    stick.style.transform='';
     knob.style.transform='';
   }
   function release(){
     centre();fingers.clear();keyboard.clear();drag=null;publish();
   }
-  // Track the full angle; only the horizontal component moves the fighter.
+  // Only the excess drag beyond the rim moves the temporary origin.
+  // Clamp the artwork separately so a touch near an edge starts neutral.
   function steer(e){
-    const {x,y,d}=geometry[0],dx=e.clientX-x,dy=e.clientY-y;
+    const home=geometry[0],d=home.d;
+    const dx=e.clientX-steering.x,dy=e.clientY-steering.y;
     const length=Math.hypot(dx,dy),scale=Math.min(1,d*.29/(length||1));
-    knob.style.transform='translate('+dx*scale+'px,'+dy*scale+'px)';
+    const offsetX=dx*scale,offsetY=dy*scale;
+    steering.x=e.clientX-offsetX;
+    steering.y=e.clientY-offsetY;
+    const x=clamp(steering.x,bounds.left,bounds.right);
+    const nearMenu=Math.min(x,width-x)<bounds.corner;
+    const y=clamp(steering.y,nearMenu?bounds.top:Math.min(home.y,bounds.top),bounds.bottom);
+    steering.base={x,y,d};
+    stick.style.transform='translate(-50%,-50%) translate3d('+(x-home.x)+'px,'+(y-home.y)+'px,0)';
+    knob.style.transform='translate3d('+offsetX+'px,'+offsetY+'px,0)';
     let bits=0;
     if(length>d*.075){
       if(Math.abs(dx)>length*.38)bits|=dx<0?1:2;
@@ -64,6 +77,17 @@ const ArenaPad=(()=>{
     const portrait=Math.min(w*.068,h*.13);
     const menuEdge=Math.max(22,w*.025+portrait/2);
     const menuY=Math.max(50,h*.014+portrait)+22;
+    // The activation area follows the hand chosen in the layout editor.
+    const home=geometry[0],radius=home.d/2+3,right=home.x>w/2;
+    zone.style.top=(menuY+22)+'px';
+    zone.style.left=right?'50%':'0';
+    bounds={
+      left:right?Math.min(home.x,w/2+radius):radius,
+      right:right?w-radius:Math.max(home.x,w/2-radius),
+      corner:menuEdge+22+radius,
+      top:menuY+22+radius,
+      bottom:h-radius
+    };
     let overlap=false,menuOverlap=false;
     geometry.forEach(({x,y,d},i)=>{
       const collision=geometry.some((p,j)=>i!==j&&Math.hypot(p.x-x,p.y-y)<(p.d+d)/2+1);
@@ -125,15 +149,21 @@ const ArenaPad=(()=>{
       release();if(draft)toolbarHeight=toolbar.offsetHeight;
       layout();
     });
-    for(const [index,el] of buttons.entries()){
+    // Action buttons sit above the zone and always keep their own pointer.
+    for(const [index,el] of [...buttons,zone].entries()){
+      const joystick=el===stick||el===zone;
       el.onpointerdown=e=>{
-        if(draft?drag:!options.playable()||(el===stick&&steering!==null))return;
+        if(draft){
+          if(drag||el===zone)return;
+        }else if(!options.playable()||(joystick&&steering))return;
         e.preventDefault();el.setPointerCapture(e.pointerId);
         if(draft){
           select(el);
           drag={id:e.pointerId,x:e.clientX-geometry[index].x,y:e.clientY-geometry[index].y};
-        }else if(el===stick){
-          steering=e.pointerId;steer(e);
+        }else if(joystick){
+          steering={id:e.pointerId,x:e.clientX,y:e.clientY};
+          stick.classList.add('tracking');
+          steer(e);
         }else{
           fingers.set(e.pointerId,Number(el.dataset.key));publish();
         }
@@ -144,11 +174,11 @@ const ArenaPad=(()=>{
           draft[el.id]=[clamp(e.clientX-drag.x,r,innerWidth-r)/innerWidth,
             clamp(e.clientY-drag.y,r+toolbarHeight,innerHeight-r)/innerHeight,+slider.value];
           layout();
-        }else if(steering===e.pointerId)steer(e);
+        }else if(steering?.id===e.pointerId)steer(e);
       };
       el.onpointerup=el.onpointercancel=el.onlostpointercapture=e=>{
         if(drag?.id===e.pointerId)drag=null;
-        if(steering===e.pointerId)centre();
+        if(steering?.id===e.pointerId)centre();
         fingers.delete(e.pointerId);publish();
       };
     }
@@ -173,7 +203,8 @@ const ArenaPad=(()=>{
     hero=view.fighters[seat].id;
     if(draft)return;
     // Keep edge fights legible behind the transparent thumb controls.
-    geometry.forEach(({x,y,d},i)=>{
+    geometry.forEach((home,i)=>{
+      const {x,y,d}=i===0&&steering?steering.base:home;
       const near=view.fighters.some(p=>Math.abs(x-p.x*width/1000)<d*.5+width*.053&&
         y-d*.5<height*.69&&y+d*.5>height*.34);
       buttons[i].classList.toggle('near',near);

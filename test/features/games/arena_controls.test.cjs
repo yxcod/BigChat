@@ -1,0 +1,83 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const source = fs.readFileSync(require.resolve('../../../assets/games/arena/controls.js'), 'utf8');
+
+// Exercise the same pointer handlers used by both solo and online matches.
+function pad() {
+  const elements = {};
+  function element(id) {
+    return elements[id] ??= {
+      id, style: {}, dataset: {}, setPointerCapture() {},
+      classList: {toggle() {}, add() {}, remove() {}},
+    };
+  }
+  const buttons = ['stick', 'guard', 'jump', 'punch', 'power'].map((name, i) => {
+    const el=element(name);
+    el.dataset.key = [0, 4, 8, 16, 32][i];
+    return el;
+  });
+  const document = {
+    getElementById: element, querySelector: element, querySelectorAll: () => buttons,
+    addEventListener() {},
+  };
+  const window = {addEventListener() {}};
+  const controls = vm.runInNewContext(source+'\nArenaPad', {
+    document, window, innerWidth: 780, innerHeight: 366,
+  });
+  const messages = [];
+  controls.init({
+    playable: () => true,
+    layout: JSON.stringify({stick:[.22,.72,100]}),
+    input: keys => messages.push(keys),
+  });
+  function fire(name, type, pointerId, x, y) {
+    element(name)['on'+type]({pointerId,clientX:x,clientY:y,preventDefault() {}});
+  }
+  return {fire, messages, window, style:element('stick').style};
+}
+
+test('floating origin follows a long drag and allows reversing before the initial contact', () => {
+  const {fire,messages,style} = pad();
+  const home = [style.left,style.top];
+  fire('stickZone','pointerdown',1,190,235);
+  const initial = style.transform;
+  assert.equal(messages.length,0);
+  fire('stickZone','pointermove',1,210,235);
+  assert.equal(style.transform,initial);
+  fire('stickZone','pointermove',1,340,235);
+  assert.notEqual(style.transform,initial);
+  fire('stickZone','pointermove',1,255,235);
+  fire('stickZone','pointerup',1);
+  assert.deepEqual(messages,[2,1,0]);
+  assert.equal(style.transform,'');
+  assert.deepEqual([style.left,style.top],home);
+});
+
+test('edge travel stays horizontal and cancellation keeps the attack finger active', () => {
+  const {fire,messages,style} = pad();
+  fire('stickZone','pointerdown',1,4,365);
+  fire('stickZone','pointermove',1,145,365);
+  fire('punch','pointerdown',2,700,305);
+  fire('stickZone','pointerdown',3,200,220);
+  fire('stickZone','pointermove',3,200,110);
+  fire('stickZone','pointercancel',1);
+  assert.equal(style.transform,'');
+  fire('punch','pointerup',2);
+  assert.deepEqual(messages,[2,18,16,0]);
+});
+
+test('capture loss and blur clear the stick without retriggering an old finger', () => {
+  const {fire,messages,style,window} = pad();
+  fire('stick','pointerdown',1,172,264);
+  fire('stick','pointermove',1,172,160);
+  fire('stick','lostpointercapture',1);
+  fire('stickZone','pointerdown',2,230,180);
+  fire('stickZone','pointermove',2,230,245);
+  window.onblur();
+  fire('stickZone','pointermove',2,290,240);
+  assert.deepEqual(messages,[64,0,128,0]);
+  assert.equal(style.transform,'');
+});
