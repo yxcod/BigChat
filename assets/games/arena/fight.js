@@ -11,7 +11,7 @@ const vitals=sides.map(el=>({
 }));
 let legacy=false,oldGuard=false;
 let sound=params.get('sound')!=='off',level=Number(params.get('level')??1);
-let match,view,previous,seat=0,held=0,clock=0,ai=0,last=0,arrived=0,lastSent=0;
+let matchNumber=0,match,view,previous,seat=0,held=0,clock=0,ai=0,last=0,arrived=0,lastSent=0;
 let visible=true,menu='',audio,finishAt=0,names=[],ready=false,raf;
 function tone(a,b,length){
   if(!audio||!sound||!visible)return;
@@ -77,6 +77,7 @@ function selectFighter(){
 }
 function start(id,rival=opponent){
   if(rival<0)rival=(id+1+Math.floor(Math.random()*(Arena.heroes.length-1)))%Arena.heroes.length;
+  matchNumber++;
   match=new Arena.Match(id,rival);
   lastHud=-1;seat=0;clock=0;ai=0;finishAt=0;
   ArenaArt.reset();show('','');view=match;previous=null;
@@ -231,6 +232,11 @@ function hud(t){
   if(online&&t-arrived>1500)prompt='同步中';
   if(ended){
     if(!finishAt){
+      if(!online)host({
+        type:'matchEnded',matchNumber,mode:'solo',level,
+        winnerSeat:view.winnerSeat,score:view.score,tick:view.tick,
+        fighters:view.fighters.map(p=>p.id)
+      });
       if(menu==='layout')ArenaPad.close(false);
       show('','');finishAt=t+1050;tone(350,view.winnerSeat===seat?970:140,.55);
     }

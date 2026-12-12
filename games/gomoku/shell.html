@@ -49,7 +49,7 @@ const validSize=n=>[13,15,19].includes(n)?n:15;
 const prefs={size:validSize(Number(args.get('size'))), level:[0,1,2].includes(Number(args.get('level')??1))?Number(args.get('level')??1):1,sound:args.get('sound')!=='off'};
 window.boardSize=online?15:prefs.size;
 window.aiLevel=prefs.level;
-let historyMoves=[],remaining=3,remote={},ready=false,finished=false,replaying=false;
+let matchNumber=1,historyMoves=[],remaining=3,remote={},ready=false,finished=false,replaying=false;
 let started=performance.now(),banked=0,paused=false,visible=true,lastResult=0,shownRequest=0;
 let audio, currentPanel='';
 const host=(type,data={})=>window.GameHost?.postMessage(JSON.stringify({type,...data}));
@@ -106,6 +106,10 @@ window.showWin=(x1,y1,x2,y2)=>stones.append(svg('line',{x1,y1,x2,y2,stroke:'#ca7
 function settle(){
   const winner=$('turn').textContent;
   const draw=winner==='和棋';
+  if(!online)host('matchEnded',{
+    matchNumber,mode:gameMode,level:prefs.level,size:boardSize,
+    winnerSeat:draw?-1:(historyMoves.length-1)%2,moveCount:historyMoves.length
+  });
   const won=!draw && (gameMode==='local' || winner.startsWith(remote.seat===1?'白':'黑'));
   const title=draw||gameMode==='local'?winner:won?'胜利':'惜败';
   const reason=draw?'棋盘已满':winner.slice(0,2)+'连成五子';
@@ -201,6 +205,7 @@ function takeBack(){
     closePanel();
     const keep=solo?2*Math.floor((historyMoves.length-1)/2):historyMoves.length-1;
     const moves=historyMoves.slice(0,keep);
+    if(finished)host('matchReopened',{matchNumber});
     restore(moves,boardSize);if(solo)remaining--;resetClock();$('result').textContent='已悔棋';refresh();
   },true);
 }
@@ -242,7 +247,7 @@ function settings(){
   button('保存设置',()=>!online && Number(size.value)!==boardSize && historyMoves.length?
     ask('更换棋盘？','更改棋盘大小会开始一局新棋。','更换并开局',save):save(),true);
 }
-function newRound(){remaining=3;$('result').textContent='';window.restartGame();resetClock();refresh()}
+function newRound(){matchNumber++;remaining=3;$('result').textContent='';window.restartGame();resetClock();refresh()}
 window.gameControl=key=>{if(!ready)return;roundResult.clear();if(key==='undo')takeBack();if(key==='records')records();if(key==='settings')settings()};
 const engine=new Engine($GODOT_CONFIG);
 function resize(){const r=canvas.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);canvas.width=Math.max(1,Math.round(r.width*d));canvas.height=Math.max(1,Math.round(r.height*d))}

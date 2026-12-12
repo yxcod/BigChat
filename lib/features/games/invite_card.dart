@@ -7,7 +7,8 @@ import 'games_page.dart';
 
 class GameInviteCard extends StatefulWidget {
   final GameInvite invite;
-  const GameInviteCard(this.invite, {super.key});
+  final bool privateInvite;
+  const GameInviteCard(this.invite, {this.privateInvite = false, super.key});
   @override
   State<GameInviteCard> createState() => _GameInviteCardState();
 }
@@ -93,7 +94,12 @@ class _GameInviteCardState extends State<GameInviteCard> {
                       }
                       setState(() => opening = true);
                       try {
-                        await openGame(context, invite.game, invite: invite);
+                        await openGame(
+                          context,
+                          invite.game,
+                          invite: invite,
+                          privateInvite: widget.privateInvite,
+                        );
                       } finally {
                         if (mounted) setState(() => opening = false);
                       }

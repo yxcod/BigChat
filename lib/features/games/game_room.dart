@@ -8,6 +8,7 @@ class BuiltInGame {
   final IconData icon;
   final String description;
   const BuiltInGame(this.id, this.name, this.icon, {required this.description});
+  bool get supportsHistory => const {'arena', 'gomoku', 'xiangqi'}.contains(id);
   bool get landscape => id == 'mahjong' || id == 'arena';
   String get venue => switch (id) {
     'arena' => '擂台',
@@ -40,6 +41,24 @@ class BuiltInGame {
       description: '双人对弈 · 五子连珠',
     ),
   };
+}
+
+// This order is the fighter ID in the room protocol and the WebView.
+enum ArenaFighter {
+  blaze('赤霄', '近身突进'),
+  frost('凌霜', '远程冰波'),
+  crag('玄岳', '重装霸体'),
+  jade('飞岚', '疾速连拳'),
+  volt('紫电', '爆发增伤'),
+  tide('逐浪', '自我恢复'),
+  petal('绯音', '范围控制');
+
+  const ArenaFighter(this.title, this.style);
+  final String title, style;
+  String get label => '$title · $style';
+
+  static ArenaFighter? byId(Object? id) =>
+      id is int && id >= 0 && id < values.length ? values[id] : null;
 }
 
 class GameInvite {

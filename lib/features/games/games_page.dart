@@ -11,6 +11,7 @@ import 'arena_menu.dart';
 import 'game_catalog_view.dart';
 import 'game_room.dart';
 import 'game_icon.dart';
+import 'game_history_dialog.dart';
 import 'game_title_page.dart';
 import 'game_session.dart';
 import 'invite_picker.dart';
@@ -24,6 +25,7 @@ Future<void> openGame(
   BuiltInGame game, {
   String mode = 'solo',
   GameInvite? invite,
+  bool privateInvite = false,
 }) async {
   final session = GameSession.current;
   if (session.active) {
@@ -52,7 +54,14 @@ Future<void> openGame(
         (room.phase == 'closed' || room.invite.game.id != game.id)) {
       throw const GameError('ended');
     }
-    if (!session.active) session.start(game, joined: room, mode: mode);
+    if (!session.active) {
+      session.start(
+        game,
+        joined: room,
+        mode: mode,
+        privateInvite: privateInvite,
+      );
+    }
     presentGame(pick: online && invite == null && room?.phase == 'waiting');
   } on GameError catch (e) {
     if (context.mounted) {
@@ -128,7 +137,7 @@ class _SessionPage extends StatefulWidget {
 class _SessionPageState extends State<_SessionPage>
     with WidgetsBindingObserver {
   final s = GameSession.current;
-  bool picking = false;
+  bool picking = false, viewingHistory = false;
   @override
   void initState() {
     super.initState();
@@ -148,7 +157,11 @@ class _SessionPageState extends State<_SessionPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    s.runtime?.setVisible(state == AppLifecycleState.resumed && s.visible);
+    s.runtime?.setVisible(
+      state == AppLifecycleState.resumed &&
+          s.visible &&
+          (!viewingHistory || s.online),
+    );
     if (state == AppLifecycleState.resumed && s.online) unawaited(s.sync());
   }
 
@@ -275,6 +288,25 @@ class _SessionPageState extends State<_SessionPage>
     Navigator.pop(context);
   }
 
+  Future<void> history() async {
+    final game = s.game, runtime = s.runtime;
+    if (game == null || viewingHistory) return;
+    viewingHistory = true;
+    if (!s.online) runtime?.setVisible(false);
+    try {
+      await showGameHistory(context, game);
+    } finally {
+      viewingHistory = false;
+      if (mounted &&
+          s.visible &&
+          !s.online &&
+          s.runtime == runtime &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        runtime?.setVisible(true);
+      }
+    }
+  }
+
   Future<void> chat() async {
     final id = s.room?.id;
     if (id == null) return;
@@ -337,6 +369,7 @@ class _SessionPageState extends State<_SessionPage>
             if (!s.online && s.visible) runtime.setVisible(true);
           },
           onSettings: () => runtime.control('settings'),
+          onHistory: history,
           onChat: s.online ? chat : null,
           onLeave: leave,
         ),
@@ -399,6 +432,11 @@ class _SessionPageState extends State<_SessionPage>
                             Row(
                               mainAxisAlignment: MainAxisAlignment.end,
                               children: [
+                                TextButton.icon(
+                                  onPressed: history,
+                                  icon: const Icon(Icons.history_rounded),
+                                  label: const Text('战绩'),
+                                ),
                                 if (room != null)
                                   TextButton.icon(
                                     onPressed: chat,
@@ -475,6 +513,13 @@ class _SessionPageState extends State<_SessionPage>
                                     () => s.runtime?.control('hint'),
                                   ),
                               ],
+                              if (game.supportsHistory)
+                                _DockAction(
+                                  '战绩',
+                                  Icons.history_rounded,
+                                  history,
+                                  tooltip: '对战记录',
+                                ),
                               if (board)
                                 _DockAction(
                                   '设置',
@@ -559,18 +604,7 @@ class _DockAction extends StatelessWidget {
 }
 
 class _Lobby extends StatelessWidget {
-  // Index is the arena protocol's fighter ID.
-  static const _fighters = [
-    '赤霄 · 近身突进',
-    '凌霜 · 远程冰波',
-    '玄岳 · 重装霸体',
-    '飞岚 · 疾速连拳',
-    '紫电 · 爆发增伤',
-    '逐浪 · 自我恢复',
-    '绯音 · 范围控制',
-  ];
-  String _fighterLabel(Object? id) =>
-      id is int && id >= 0 && id < _fighters.length ? _fighters[id] : '等待选角';
+  String _fighterLabel(Object? id) => ArenaFighter.byId(id)?.label ?? '等待选角';
 
   final GameRoom room;
   final VoidCallback pick;
@@ -602,11 +636,11 @@ class _Lobby extends StatelessWidget {
           spacing: 5,
           runSpacing: 4,
           children: [
-            for (final (id, label) in _fighters.indexed)
+            for (final (id, fighter) in ArenaFighter.values.indexed)
               ChoiceChip(
-                label: Text(label.split(' · ').first),
+                label: Text(fighter.title),
                 showCheckmark: false,
-                tooltip: label,
+                tooltip: fighter.label,
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 visualDensity: VisualDensity.compact,
                 selected: room.players.any(

@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
-enum _Action { settings, chat, leave }
+enum _Action { settings, history, chat, leave }
 
 /// Overlay just the local portrait's menu. The rest of the arena passes touches
 /// directly to the WebView, including multi-finger input on the control pad.
@@ -13,12 +13,13 @@ class ArenaMenu extends StatelessWidget {
     required this.onOpen,
     required this.onClose,
     required this.onSettings,
+    required this.onHistory,
     required this.onLeave,
     this.onChat,
   });
 
   final bool onRight, unread;
-  final VoidCallback onOpen, onClose, onSettings, onLeave;
+  final VoidCallback onOpen, onClose, onSettings, onHistory, onLeave;
   final VoidCallback? onChat;
 
   static const _gold = Color(0xffffda92);
@@ -77,6 +78,8 @@ class ArenaMenu extends StatelessWidget {
                 switch (action) {
                   case _Action.settings:
                     onSettings();
+                  case _Action.history:
+                    onHistory();
                   case _Action.chat:
                     onChat?.call();
                   case _Action.leave:
@@ -85,6 +88,7 @@ class ArenaMenu extends StatelessWidget {
               },
               itemBuilder: (_) => [
                 _item(_Action.settings, Icons.tune_rounded, '设置'),
+                _item(_Action.history, Icons.history_rounded, '对战记录'),
                 if (onChat != null)
                   _item(_Action.chat, Icons.forum_outlined, '聊天'),
                 const PopupMenuDivider(height: 5),

@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart';
 import '../../utils/WebSocketManager.dart';
 import '../../utils/gloabl.dart';
 import '../../api/getInfoAPI.dart';
+import '../privacy/application/privacy_settings_service.dart';
+import 'game_history.dart';
 import 'game_room.dart';
 import 'game_runtime.dart';
 
@@ -101,9 +103,43 @@ class GameSession extends ChangeNotifier {
     });
   }
 
-  void start(BuiltInGame chosen, {GameRoom? joined, String mode = 'solo'}) {
+  bool _private = false;
+
+  bool get _canRecord =>
+      !_private &&
+      !PrivacySettingsService.instance.enabled &&
+      owner.isNotEmpty &&
+      owner == GlobalUtil().userName &&
+      game?.supportsHistory == true;
+
+  Future<void> _saveRecord(GameRecord? record) async {
+    if (record == null) return;
+    final generation = _generation;
+    final saved = await GameHistory.instance.add(owner, game!, record);
+    if (!saved && _generation == generation) {
+      notice = '本机战绩保存失败';
+      notifyListeners();
+    }
+  }
+
+  void _localResult(String id, GameData event) {
+    if (online || !_canRecord) return;
+    if (event['type'] == 'matchReopened') {
+      unawaited(GameHistory.instance.reopen(owner, game!, id));
+    } else {
+      unawaited(_saveRecord(GameRecord.offline(game!, id, event)));
+    }
+  }
+
+  void start(
+    BuiltInGame chosen, {
+    GameRoom? joined,
+    String mode = 'solo',
+    bool privateInvite = false,
+  }) {
     clear();
     owner = GlobalUtil().userName ?? '';
+    _private = privateInvite || PrivacySettingsService.instance.enabled;
     game = chosen;
     room = joined;
     if (joined != null) {
@@ -152,21 +188,27 @@ class GameSession extends ChangeNotifier {
 
   Future<void> _open(String mode) async {
     if (runtime != null || game == null) return;
-    final engine = GameRuntime(game!, mode, (action) {
-      if (game?.id == 'arena') {
-        if (room?.phase == 'playing' && WebSocketManager().isConnected) {
-          WebSocketManager().send({
-            'type': 'arenaInput',
-            'roomId': room!.id,
-            'keys': action['keys'],
-          });
+    final engine = GameRuntime(
+      game!,
+      mode,
+      (action) {
+        if (game?.id == 'arena') {
+          if (room?.phase == 'playing' && WebSocketManager().isConnected) {
+            WebSocketManager().send({
+              'type': 'arenaInput',
+              'roomId': room!.id,
+              'keys': action['keys'],
+            });
+          }
+          return;
         }
-        return;
-      }
-      unawaited(
-        command('action', {'action': action, 'revision': room?.revision}),
-      );
-    }, (op, fields) => command(op, {...fields, 'revision': room?.revision}));
+        unawaited(
+          command('action', {'action': action, 'revision': room?.revision}),
+        );
+      },
+      (op, fields) => command(op, {...fields, 'revision': room?.revision}),
+      onLocalResult: _localResult,
+    );
     runtime = engine;
     if (game?.id == 'arena') engine.setVisible(visible);
     _updatePlayers();
@@ -231,6 +273,17 @@ class GameSession extends ChangeNotifier {
     notice = '';
     for (final player in next.players) {
       unawaited(_loadProfile(player['user']));
+    }
+    // A sync of a previously finished room must not create a new result.
+    if (!previous.readOnly &&
+        next.readOnly &&
+        _canRecord &&
+        next.data['game'] == game?.id) {
+      unawaited(
+        _saveRecord(
+          GameRecord.online(next, owner, (user) => profile(user).name),
+        ),
+      );
     }
     if (next.hasBoard) {
       if (runtime == null) unawaited(_open('online'));

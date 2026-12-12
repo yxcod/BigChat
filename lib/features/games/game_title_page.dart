@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'game_room.dart';
 import 'game_icon.dart';
+import 'game_history_dialog.dart';
 import 'game_landscape.dart';
 
 const _ink = Color(0xff17382f);
@@ -186,12 +187,7 @@ class _GameTitlePageState extends State<GameTitlePage> {
                 ),
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
-                  child: TextButton.icon(
-                    onPressed: () => Navigator.maybePop(context),
-                    icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                    label: const Text('返回游戏列表'),
-                    style: TextButton.styleFrom(foregroundColor: _ivory),
-                  ),
+                  child: _titleActions(),
                 ),
               ],
             ),
@@ -200,6 +196,27 @@ class _GameTitlePageState extends State<GameTitlePage> {
       ),
     );
   }
+
+  Widget _titleActions() => Wrap(
+    alignment: WrapAlignment.center,
+    spacing: 10,
+    children: [
+      TextButton.icon(
+        onPressed: () => Navigator.maybePop(context),
+        icon: const Icon(Icons.arrow_back_rounded, size: 18),
+        label: const Text('返回游戏列表'),
+        style: TextButton.styleFrom(foregroundColor: _ivory),
+      ),
+      TextButton.icon(
+        onPressed: _opening == null
+            ? () => showGameHistory(context, widget.game)
+            : null,
+        icon: const Icon(Icons.history_rounded, size: 19),
+        label: const Text('对战记录'),
+        style: TextButton.styleFrom(foregroundColor: _brass),
+      ),
+    ],
+  );
 
   Widget _arenaTitle() {
     Widget mode(String key, String title, Color color) => FilledButton(
@@ -271,14 +288,7 @@ class _GameTitlePageState extends State<GameTitlePage> {
                       mode('solo', '人机对战', const Color(0xffba351d)),
                       const SizedBox(height: 10),
                       mode('online', '联网对战', const Color(0xff175690)),
-                      TextButton.icon(
-                        style: TextButton.styleFrom(
-                          foregroundColor: Colors.white,
-                        ),
-                        icon: const Icon(Icons.arrow_back_rounded, size: 17),
-                        onPressed: () => Navigator.maybePop(context),
-                        label: const Text('返回游戏列表'),
-                      ),
+                      _titleActions(),
                     ],
                   ),
                 ),

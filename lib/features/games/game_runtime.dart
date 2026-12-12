@@ -8,7 +8,15 @@ import '../../utils/storageUtil.dart';
 
 // The session owns the controller so minimizing a game preserves its running engine.
 class GameRuntime {
-  GameRuntime(this.game, this.mode, this.onAction, this.onUndo);
+  GameRuntime(
+    this.game,
+    this.mode,
+    this.onAction,
+    this.onUndo, {
+    required this.onLocalResult,
+  });
+  final void Function(String, GameData) onLocalResult;
+  final _sessionId = DateTime.now().microsecondsSinceEpoch;
   final void Function(String, GameData) onUndo;
   bool _visible = true;
   final BuiltInGame game;
@@ -162,6 +170,12 @@ class GameRuntime {
           _sendProfiles();
           update(_state);
           setVisible(_visible);
+        } else if (mode != 'online' &&
+            game.supportsHistory &&
+            (event['type'] == 'matchEnded' ||
+                event['type'] == 'matchReopened') &&
+            event['matchNumber'] is int) {
+          onLocalResult("local-$_sessionId-${event['matchNumber']}", event);
         } else if (event['type'] == 'arenaInput' &&
             game.id == 'arena' &&
             event['keys'] is int) {

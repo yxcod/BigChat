@@ -2907,7 +2907,9 @@ class GroupMessageBubble extends StatelessWidget {
   // 构建文本气泡
   Widget _buildTextBubble(BuildContext context) {
     final invite = GameInvite.parse(message.content);
-    if (invite != null) return GameInviteCard(invite);
+    if (invite != null) {
+      return GameInviteCard(invite, privateInvite: message.isPrivacy);
+    }
     final normalBubbleColor = message.isMe
         ? AppColors.primary
         : context.appSurface;

@@ -27,6 +27,7 @@ void main() {
                       onOpen: () => events.add('open'),
                       onClose: () => events.add('close'),
                       onSettings: () => events.add('settings'),
+                      onHistory: () => events.add('history'),
                       onChat: online ? () => events.add('chat') : null,
                       onLeave: () => events.add('leave'),
                     ),
@@ -55,6 +56,7 @@ void main() {
           events.clear();
           for (final entry in {
             '设置': 'settings',
+            '对战记录': 'history',
             if (online) '聊天': 'chat',
             '离场': 'leave',
             '': 'cancel',

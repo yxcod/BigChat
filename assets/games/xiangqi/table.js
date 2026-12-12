@@ -5,7 +5,7 @@ let mode=args.get('mode')||'solo';
 const online=mode==='online';
 let level=Number(args.get('level')??1),sound=args.get('sound')!=='off',hints=args.get('hints')!=='off';
 let board=XQ.initial(),moveHistory=[],outcome=null,remaining=3,selected=-1,targets=[],room={};
-let replayPly=null;
+let matchNumber=1,replayPly=null;
 let visible=true,ready=false,computer=null,audio,shownUndo=0,seenResult=0,panelKey='';
 let since=performance.now(),credit=0,paused=false;
 const panel=$('panel'),squares=[];
@@ -78,6 +78,10 @@ function presentMove(){
 }
 function settle(){
   const winner=outcome.winner;
+  if(!online)host('matchEnded',{
+    matchNumber,mode,level,ending:outcome.ending,
+    winnerSeat:!winner?-1:winner===1?0:1,moveCount:moveHistory.length
+  });
   const won=winner && (mode==='local'||winner===mySide());
   const title=!winner?'和棋':mode==='local'?team(winner)+'胜':won?'胜利':'惜败';
   const reason=(winner?team(winner)+'胜 · ':'')+endText();
@@ -177,6 +181,7 @@ function undo(){
   button(mode==='solo'?'取消':'拒绝',()=>{close();if(mode==='local')note('对方拒绝了您的悔棋申请')});
   button(mode==='solo'?'确认悔棋':'同意',()=>{
     const keep=mode==='solo'?2*Math.floor((moveHistory.length-1)/2):moveHistory.length-1;
+    if(outcome)host('matchReopened',{matchNumber});
     if(mode==='solo')remaining--;rebuild(moveHistory.slice(0,keep));outcome=null;resetClock();close();draw();note('已悔棋');
   },true);
 }
@@ -207,7 +212,7 @@ function choice(label,values,selected){
 }
 function newGame(next){
   clearEffects();
-  stopComputer();mode=next;rebuild([]);remaining=3;outcome=null;resetClock();note('');draw();
+  matchNumber++;stopComputer();mode=next;rebuild([]);remaining=3;outcome=null;resetClock();note('');draw();
 }
 function settings(){
   dialog('settings','棋桌设置');

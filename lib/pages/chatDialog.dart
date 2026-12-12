@@ -2659,7 +2659,7 @@ class MessageBubble extends StatelessWidget {
                           ),
                         )
                       : invite != null
-                      ? GameInviteCard(invite)
+                      ? GameInviteCard(invite, privateInvite: message.isPrivacy)
                       : message.quote != null
                       ? QuotedTextMessageBubble(
                           quote: message.quote!,
