@@ -174,7 +174,8 @@ class _ChatDialogPageState extends State<ChatDialogPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    GlobalUtil().privacyMessagesRevision.addListener(_refreshPrivacyMessages);
+    CallCoordinator.instance.recordRevision.addListener(_refreshMessages);
+    GlobalUtil().privacyMessagesRevision.addListener(_refreshMessages);
     GlobalUtil().friendshipRevision.addListener(_handleFriendshipChanged);
     _textFieldFocusNode.addListener(_handleComposerFocusChanged);
 
@@ -206,7 +207,7 @@ class _ChatDialogPageState extends State<ChatDialogPage>
     }
   }
 
-  void _refreshPrivacyMessages() {
+  void _refreshMessages() {
     if (mounted) setState(() {});
   }
 
@@ -820,6 +821,9 @@ class _ChatDialogPageState extends State<ChatDialogPage>
 
     final extensions = MessageExtensions.fromExtendInfo(
       messageData['extendInfo'],
+      sender: sender,
+      receiver: globalUtil.userName,
+      messageId: msgId,
     );
 
     // 创建新消息对象
@@ -921,6 +925,9 @@ class _ChatDialogPageState extends State<ChatDialogPage>
       msgId = int.tryParse(msgIdValue);
     }
 
+    if (msgId != null && CallCoordinator.instance.isPendingRecord(msgId)) {
+      return;
+    }
     final isNotFriends = PrivateDeliveryFailure.isNotFriends(messageData);
     if (msgId != null && id != null) {
       // 使用全局聊天记录管理功能更新消息状态
@@ -1845,9 +1852,8 @@ class _ChatDialogPageState extends State<ChatDialogPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     appRouteObserver.unsubscribe(this);
-    GlobalUtil().privacyMessagesRevision.removeListener(
-      _refreshPrivacyMessages,
-    );
+    CallCoordinator.instance.recordRevision.removeListener(_refreshMessages);
+    GlobalUtil().privacyMessagesRevision.removeListener(_refreshMessages);
     GlobalUtil().friendshipRevision.removeListener(_handleFriendshipChanged);
     _imageUploadCancelToken?.cancel('聊天页面已关闭');
     _videoUploadCancelToken?.cancel('聊天页面已关闭');
@@ -2734,6 +2740,10 @@ class MessageBubble extends StatelessWidget {
                       Text(
                         message.status == MessageStatus.failed
                             ? '发送失败'
+                            : message.videoCallRecord != null &&
+                                  message.status == MessageStatus.sending &&
+                                  !message.isRead
+                            ? '发送中'
                             : (message.isRead ? '已读' : '未读'),
                         style: TextStyle(
                           color: message.status == MessageStatus.failed

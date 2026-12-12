@@ -9,7 +9,9 @@ import '../../../model/messageModel.dart';
 import '../../../utils/GlobalNavigatorKey.dart';
 import '../../../utils/WebSocketManager.dart';
 import '../../../utils/gloabl.dart';
+import '../../privacy/application/privacy_settings_service.dart';
 import '../domain/call_signal.dart';
+import 'private_call_delivery.dart';
 
 class CallCoordinator {
   CallCoordinator._();
@@ -19,6 +21,31 @@ class CallCoordinator {
   final ValueNotifier<AppCallSession?> activeSession =
       ValueNotifier<AppCallSession?>(null);
   WebSocketMessageSubscription? _subscription;
+  WebSocketStatusSubscription? _connectionSubscription;
+  final recordRevision = ValueNotifier<int>(0);
+  late final _delivery = PrivateCallDelivery(
+    send: WebSocketManager().send,
+    isCurrent: (message) {
+      final call = message.videoCallRecord!;
+      return _currentUser == call.callerId &&
+          GlobalUtil()
+              .getChatRecords(call.peerId)
+              .any(
+                (item) =>
+                    item.msgId == message.msgId &&
+                    item.isMe &&
+                    item.status == MessageStatus.sending &&
+                    !item.isRead,
+              );
+    },
+    onStatus: (id, status) {
+      GlobalUtil().updateOutgoingMessageStatus(id, status);
+      recordRevision.value++;
+    },
+  );
+
+  bool isPendingRecord(int id) => _delivery.isPending(id);
+
   Timer? _ringTimeout;
   bool _initialized = false;
   final Set<String> _recordedCallIds = <String>{};
@@ -27,6 +54,9 @@ class CallCoordinator {
     if (_initialized) return;
     _initialized = true;
     _subscription = WebSocketManager().addMessageListener(_handleMessage);
+    _connectionSubscription = WebSocketManager().addStatusListener((status) {
+      if (status == WebSocketStatus.connected) _delivery.onConnected();
+    });
   }
 
   void handleExternalInvite(Map<String, dynamic> extras) {
@@ -49,6 +79,9 @@ class CallCoordinator {
   void dispose() {
     _subscription?.cancel();
     _subscription = null;
+    _connectionSubscription?.cancel();
+    _connectionSubscription = null;
+    _delivery.dispose();
     _ringTimeout?.cancel();
     _initialized = false;
   }
@@ -154,7 +187,7 @@ class CallCoordinator {
 
   Future<void> hangup() async {
     final session = activeSession.value;
-    if (session == null) return;
+    if (session == null || session.phase == AppCallPhase.ended) return;
     final action = session.signal.isGroup && session.isCaller
         ? AppCallAction.end
         : AppCallAction.hangup;
@@ -184,7 +217,7 @@ class CallCoordinator {
 
   void markConnected() {
     final session = activeSession.value;
-    if (session == null || session.phase == AppCallPhase.connected) return;
+    if (session == null || session.phase != AppCallPhase.connecting) return;
     activeSession.value = session.copyWith(
       phase: AppCallPhase.connected,
       connectedAt: DateTime.now().millisecondsSinceEpoch,
@@ -222,6 +255,10 @@ class CallCoordinator {
   }
 
   void _handleMessage(dynamic raw) {
+    if (raw is Map && raw['type'] == 'delivery_ack') {
+      _delivery.acknowledge(raw);
+      return;
+    }
     final signal = AppCallSignal.tryParse(raw);
     if (signal == null || signal.senderId == _currentUser) return;
     final current = activeSession.value;
@@ -248,12 +285,22 @@ class CallCoordinator {
       _openLobby();
       return;
     }
-    if (current == null || current.signal.callId != signal.callId) return;
+    if (current == null ||
+        current.phase == AppCallPhase.ended ||
+        current.signal.callId != signal.callId) {
+      return;
+    }
     switch (signal.action) {
       case AppCallAction.accept:
+        if (!current.signal.isGroup &&
+            current.phase != AppCallPhase.outgoingRinging) {
+          return;
+        }
         final accepted = {...current.acceptedParticipants, signal.senderId};
         activeSession.value = current.copyWith(
-          phase: AppCallPhase.connecting,
+          phase: current.connectedAt == null
+              ? AppCallPhase.connecting
+              : AppCallPhase.connected,
           acceptedParticipants: accepted,
         );
         _ringTimeout?.cancel();
@@ -409,7 +456,7 @@ class CallCoordinator {
 
     final me = _currentUser;
     final peer = session.signal.receiverId.trim();
-    if (me.isEmpty || peer.isEmpty) return;
+    if (me.isEmpty || me != session.signal.senderId || peer.isEmpty) return;
     final now = DateTime.now().millisecondsSinceEpoch;
     final record = VideoCallRecord(
       callId: session.signal.callId,
@@ -418,37 +465,24 @@ class CallCoordinator {
       peerId: peer,
       durationSeconds: session.durationSecondsAt(now),
     );
-    final content = record.displayText(isMe: true);
-    final conversationId = GlobalUtil.generateSessionId(me, peer);
-    final queued = WebSocketManager().send({
-      'type': 'chat',
-      'msgType': 1,
-      'msgId': now,
-      'msgContent': content,
-      'sendUserId': me,
-      'receiveId': peer,
-      'sendTime': now,
-      'readTime': 0,
-      'sessionId': conversationId,
-      'receiveType': 1,
-      'extendInfo': MessageExtensions(videoCallRecord: record).encode(),
-      'msgStatus': 1,
-    });
-    GlobalUtil().addMessage(
-      peer,
-      Message(
-        msgId: now,
-        content: content,
-        isMe: true,
-        time: GlobalUtil.formatChatTimestamp(now),
-        isRead: false,
-        conversationId: conversationId,
-        status: queued ? MessageStatus.sending : MessageStatus.failed,
-        senderId: me,
-        timestamp: now,
-        videoCallRecord: record,
-      ),
+    final privacy = PrivacySettingsService.instance.settings;
+    final message = Message(
+      msgId: now,
+      content: record.displayText(isMe: true),
+      isMe: true,
+      time: GlobalUtil.formatChatTimestamp(now),
+      isRead: false,
+      conversationId: GlobalUtil.generateSessionId(me, peer),
+      status: MessageStatus.sending,
+      senderId: me,
+      timestamp: now,
+      videoCallRecord: record,
+      isPrivacy: privacy.enabled,
+      privacyReadDelaySeconds: privacy.readDestroySeconds,
+      privacyUnreadDelaySeconds: privacy.unreadDestroySeconds,
     );
+    GlobalUtil().addMessage(peer, message);
+    _delivery.enqueue(message);
   }
 
   String get _currentUser => GlobalUtil().userName?.trim() ?? '';

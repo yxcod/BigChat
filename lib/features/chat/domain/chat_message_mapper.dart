@@ -9,11 +9,20 @@ class ChatMessageMapper {
     MessageModel record, {
     required String currentUserId,
   }) {
-    final extensions = MessageExtensions.fromExtendInfo(record.extendInfo);
+    final extensions = MessageExtensions.fromExtendInfo(
+      record.extendInfo,
+      sender: record.senderName,
+      receiver: record.receiverName,
+      messageId: record.msgId,
+    );
+    final isMe = record.senderName == currentUserId;
     return Message(
       msgId: record.msgId ?? 0,
-      content: record.content ?? '',
-      isMe: record.senderName == currentUserId,
+      content:
+          extensions.videoCallRecord?.displayText(isMe: isMe) ??
+          record.content ??
+          '',
+      isMe: isMe,
       time: record.timestamp == null
           ? ''
           : ChatTimeFormatter.format(record.timestamp!),

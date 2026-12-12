@@ -1,3 +1,4 @@
+import '../../features/calls/application/call_coordinator.dart';
 import '../../features/games/game_room.dart';
 import 'package:flutter/material.dart';
 import 'dart:async';
@@ -324,6 +325,7 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
         if (conversationId != null) {
           _unhideConversation('private:$conversationId');
         }
+        if (CallCoordinator.instance.isPendingRecord(event.messageId)) break;
         globalUtil.updateOutgoingMessageStatus(
           event.messageId,
           event.deliveryStatus == 'failed'
@@ -462,6 +464,9 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
     if (isOpenChat) return;
     final extensions = MessageExtensions.fromExtendInfo(
       event.data['extendInfo'],
+      sender: event.senderId,
+      receiver: globalUtil.userName,
+      messageId: event.messageId,
     );
 
     globalUtil.addMessage(

@@ -216,7 +216,12 @@ class MessageExtensions {
   final GroupSystemEvent? groupSystemEvent;
   final VideoCallRecord? videoCallRecord;
 
-  static MessageExtensions fromExtendInfo(dynamic value) {
+  static MessageExtensions fromExtendInfo(
+    dynamic value, {
+    String? sender,
+    String? receiver,
+    int? messageId,
+  }) {
     try {
       dynamic decoded = value;
       if (decoded is String) {
@@ -228,6 +233,35 @@ class MessageExtensions {
       }
       if (decoded is! Map) return const MessageExtensions();
       final root = Map<String, dynamic>.from(decoded);
+      // A legacy server can store the compact fallback without a schema change.
+      // Bind it to the private chat envelope, never to a user-provided redial ID.
+      if (root.length == 1 &&
+          root.containsKey('call') &&
+          sender != null &&
+          receiver != null &&
+          messageId != null) {
+        final value = root['call'];
+        final outcome = value is int && value >= 0
+            ? VideoCallOutcome.completed
+            : VideoCallOutcome.values
+                  .where(
+                    (item) =>
+                        item != VideoCallOutcome.completed &&
+                        item.name == value,
+                  )
+                  .firstOrNull;
+        if (outcome != null) {
+          return MessageExtensions(
+            videoCallRecord: VideoCallRecord(
+              callId: 'private_${sender}_$messageId',
+              callerId: sender,
+              peerId: receiver,
+              outcome: outcome,
+              durationSeconds: value is int ? value : 0,
+            ),
+          );
+        }
+      }
       final quote = root['quote'] is Map
           ? MessageQuote.fromJson(Map<String, dynamic>.from(root['quote']))
           : null;

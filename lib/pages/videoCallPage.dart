@@ -21,7 +21,6 @@ class _VideoCallPageState extends State<VideoCallPage> {
   final CallCoordinator _coordinator = CallCoordinator.instance;
   final RtcTokenRepository _tokens = RtcTokenRepository();
   Timer? _durationTimer;
-  Duration _duration = Duration.zero;
   bool _ending = false;
 
   AppCallSession? get _session => _coordinator.activeSession.value;
@@ -29,7 +28,23 @@ class _VideoCallPageState extends State<VideoCallPage> {
   @override
   void initState() {
     super.initState();
+    _agora.addListener(_trackConnection);
     unawaited(_initializeCall());
+  }
+
+  void _trackConnection() {
+    final session = _session;
+    if (_ending ||
+        session == null ||
+        session.signal.channelName != _agora.channelName ||
+        _agora.connectionState != AgoraCallConnectionState.joined) {
+      return;
+    }
+    // Joining our own channel is not yet a two-party call. Audio-only
+    // participants also appear in remoteUids, independently of camera state.
+    if (session.signal.isGroup || _agora.remoteUids.isNotEmpty) {
+      _coordinator.markConnected();
+    }
   }
 
   Future<void> _initializeCall() async {
@@ -60,12 +75,13 @@ class _VideoCallPageState extends State<VideoCallPage> {
         uid: credential.uid,
         onRenewToken: () => _renewToken(session),
       );
+      if (!mounted || _ending) return;
       _durationTimer = Timer.periodic(const Duration(seconds: 1), (_) {
         if (!mounted ||
             _agora.connectionState != AgoraCallConnectionState.joined) {
           return;
         }
-        setState(() => _duration += const Duration(seconds: 1));
+        setState(() {});
       });
     } catch (error) {
       if (mounted) {
@@ -92,6 +108,7 @@ class _VideoCallPageState extends State<VideoCallPage> {
 
   @override
   void dispose() {
+    _agora.removeListener(_trackConnection);
     _durationTimer?.cancel();
     if (!_ending && _session != null && _session!.phase != AppCallPhase.ended) {
       unawaited(_coordinator.hangup());
@@ -109,9 +126,6 @@ class _VideoCallPageState extends State<VideoCallPage> {
         builder: (context, _) {
           final session = _session;
           if (session == null) return const SizedBox.shrink();
-          if (_agora.connectionState == AgoraCallConnectionState.joined) {
-            _coordinator.markConnected();
-          }
           return Stack(
             fit: StackFit.expand,
             children: [
@@ -215,7 +229,16 @@ class _VideoCallPageState extends State<VideoCallPage> {
     final stateText = switch (_agora.connectionState) {
       AgoraCallConnectionState.initializing => '正在初始化…',
       AgoraCallConnectionState.joining => '正在连接…',
-      AgoraCallConnectionState.joined => _formatDuration(_duration),
+      AgoraCallConnectionState.joined =>
+        session.connectedAt == null
+            ? '等待对方加入…'
+            : _formatDuration(
+                Duration(
+                  seconds: session.durationSecondsAt(
+                    DateTime.now().millisecondsSinceEpoch,
+                  ),
+                ),
+              ),
       AgoraCallConnectionState.failed => _agora.errorMessage,
       AgoraCallConnectionState.idle => '准备通话…',
     };
