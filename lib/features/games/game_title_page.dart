@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'game_room.dart';
 import 'game_icon.dart';
-import 'mahjong_landscape.dart';
+import 'game_landscape.dart';
 
 const _ink = Color(0xff17382f);
 const _ivory = Color(0xfffff3d5);
@@ -34,8 +34,11 @@ class _GameTitlePageState extends State<GameTitlePage> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.game.id == 'arena') {
+      return GameLandscape(child: _arenaTitle());
+    }
     if (widget.game.id == 'mahjong') {
-      return MahjongLandscape(child: _mahjongTitle());
+      return GameLandscape(child: _mahjongTitle());
     }
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
@@ -193,6 +196,95 @@ class _GameTitlePageState extends State<GameTitlePage> {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _arenaTitle() {
+    Widget mode(String key, String title, Color color) => FilledButton(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(184, 46),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: const BorderSide(color: Colors.white54),
+        ),
+        backgroundColor: color,
+        foregroundColor: Colors.white,
+      ),
+      onPressed: _opening == null ? () => _play(key) : null,
+      child: _opening == key
+          ? const SizedBox.square(
+              dimension: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Text(
+              title,
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+            ),
+    );
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: const Color(0xff080d21),
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            Image.asset('assets/games/arena/cover.webp', fit: BoxFit.cover),
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [
+                    Colors.transparent,
+                    Color(0x8804081b),
+                    Color(0x8804081b),
+                    Colors.transparent,
+                  ],
+                  stops: [0, .34, .66, 1],
+                ),
+              ),
+            ),
+            SafeArea(
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        widget.game.name,
+                        style: const TextStyle(
+                          color: Color(0xffffefbd),
+                          fontSize: 39,
+                          letterSpacing: 3,
+                          fontStyle: FontStyle.italic,
+                          fontWeight: FontWeight.w900,
+                          shadows: [
+                            Shadow(
+                              color: Color(0xffa3341e),
+                              offset: Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      mode('solo', '人机对战', const Color(0xffba351d)),
+                      const SizedBox(height: 10),
+                      mode('online', '联网对战', const Color(0xff175690)),
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          foregroundColor: Colors.white,
+                        ),
+                        icon: const Icon(Icons.arrow_back_rounded, size: 17),
+                        onPressed: () => Navigator.maybePop(context),
+                        label: const Text('返回游戏列表'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

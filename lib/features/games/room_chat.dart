@@ -284,7 +284,7 @@ class _RoomChatState extends State<RoomChat> {
   Widget build(BuildContext context) {
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final wide =
-        s.room?.invite.game.id == 'mahjong' &&
+        s.room?.invite.game.landscape == true &&
         MediaQuery.orientationOf(context) == Orientation.landscape;
     final composing = wide && keyboard > 0;
     return Padding(
@@ -314,7 +314,7 @@ class _RoomChatState extends State<RoomChat> {
                           ),
                           const SizedBox(width: 8),
                           Text(
-                            room.invite.game.id == 'mahjong' ? '牌桌聊天' : '棋局聊天',
+                            '${room.invite.game.venue}聊天',
                             style: const TextStyle(
                               color: _cream,
                               fontWeight: FontWeight.w600,
@@ -323,9 +323,7 @@ class _RoomChatState extends State<RoomChat> {
                           ),
                           const Spacer(),
                           IconButton(
-                            tooltip: room.invite.game.id == 'mahjong'
-                                ? '返回牌桌'
-                                : '返回棋局',
+                            tooltip: '返回${room.invite.game.venue}',
                             onPressed: () => Navigator.pop(context),
                             icon: const Icon(Icons.close, color: _muted),
                           ),
@@ -367,7 +365,7 @@ class _RoomChatState extends State<RoomChat> {
                         room.closed
                             ? (room.invite.game.id == 'mahjong'
                                   ? '有玩家已离开牌桌'
-                                  : '对方已离开棋局')
+                                  : '对方已离开${room.invite.game.venue}')
                             : '本局已结束',
                         style: const TextStyle(color: _muted),
                       ),

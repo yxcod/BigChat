@@ -28,6 +28,17 @@ class GameRuntime {
               .catchError((Object _) {});
         })
       : null;
+  static const _arenaFiles = {
+    'game.html': 'text/html; charset=utf-8',
+    'rules.js': 'application/javascript',
+    'paint.js': 'application/javascript',
+    'fight.js': 'application/javascript',
+    'arena.css': 'text/css',
+    'cover.webp': 'image/webp',
+    'blaze.webp': 'image/webp',
+    'frost.webp': 'image/webp',
+    'stage.webp': 'image/webp',
+  };
   static const _mahjongFiles = {
     'game.html': 'text/html; charset=utf-8',
     'rules.js': 'application/javascript',
@@ -66,7 +77,9 @@ class GameRuntime {
     final res = req.response;
     try {
       final name = req.uri.pathSegments.join('/');
-      final type = game.id == 'mahjong'
+      final type = game.id == 'arena'
+          ? _arenaFiles[name]
+          : game.id == 'mahjong'
           ? _mahjongFiles[name]
           : game.id == 'xiangqi' && _chessScripts.contains(name)
           ? 'application/javascript'
@@ -133,8 +146,13 @@ class GameRuntime {
         if (event['type'] == 'ready') {
           _ready = true;
           players?.replay();
+          _sendProfiles();
           update(_state);
           setVisible(_visible);
+        } else if (event['type'] == 'arenaInput' &&
+            game.id == 'arena' &&
+            event['keys'] is int) {
+          onAction({'keys': event['keys']});
         } else if (event['type'] == 'preferences') {
           if ([0, 1, 2].contains(event['level']) && event['sound'] is bool) {
             final prefix = game.id;
@@ -171,8 +189,31 @@ class GameRuntime {
     if (!_closed) await web.loadRequest(url);
   }
 
+  String? _profiles;
+  void arenaProfiles(List<String> names, String preview) {
+    final script =
+        'window.arenaProfiles(${jsonEncode(names)},${jsonEncode(preview)})';
+    if (_profiles == script) return;
+    _profiles = script;
+    _sendProfiles();
+  }
+
+  void _sendProfiles() {
+    if (_ready && !_closed && _profiles != null) {
+      controller?.runJavaScript(_profiles!).catchError((Object _) {});
+    }
+  }
+
   void update(GameData? state) {
+    if (game.id == 'arena' &&
+        state != null &&
+        state['closed'] != true &&
+        (state['tick'] ?? 0) < (_state?['tick'] ?? 0)) {
+      return;
+    }
     _state = state;
+    // While minimized keep the latest frame without queueing JS for a detached view.
+    if (game.id == 'arena' && !_visible) return;
     if (_ready && !_closed && state != null) {
       controller
           ?.runJavaScript('window.setGameState(${jsonEncode(state)})')
@@ -181,8 +222,10 @@ class GameRuntime {
   }
 
   void setVisible(bool visible) {
+    final resumeArena = game.id == 'arena' && visible && !_visible;
     _visible = visible;
     if (_ready && !_closed) {
+      if (resumeArena) update(_state);
       controller
           ?.runJavaScript('window.gameVisible?.($visible)')
           .catchError((Object _) {});

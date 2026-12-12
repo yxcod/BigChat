@@ -46,6 +46,8 @@ class GameSession extends ChangeNotifier {
                 ? '我'
                 : game?.id == 'mahjong'
                 ? '牌友'
+                : game?.id == 'arena'
+                ? '对手'
                 : '棋友')
           : name.trim(),
       avatar: avatar.trim(),
@@ -82,6 +84,7 @@ class GameSession extends ChangeNotifier {
     _reading = value;
     if (value) {
       preview = null;
+      _updatePlayers();
       unread = false;
       _previewTimer?.cancel();
       notifyListeners();
@@ -93,6 +96,7 @@ class GameSession extends ChangeNotifier {
     if (!visible || preview == null) return;
     _previewTimer = Timer(const Duration(seconds: 6), () {
       preview = null;
+      _updatePlayers();
       notifyListeners();
     });
   }
@@ -104,6 +108,15 @@ class GameSession extends ChangeNotifier {
     room = joined;
     if (joined != null) {
       _updates = WebSocketManager().addMessageListener((e) {
+        // A combat frame only updates the WebView, never the Flutter route tree.
+        if (e is Map &&
+            e['type'] == 'arenaFrame' &&
+            game?.id == 'arena' &&
+            e['roomId'] == room?.id &&
+            room?.phase == 'playing' &&
+            e['state'] is GameData) {
+          runtime?.update({...e['state'] as GameData, 'seat': _seat});
+        }
         if (e is Map && e['type'] == 'gameUpdate' && e['room'] is GameData) {
           _accept(GameRoom(e['room']));
         }
@@ -116,12 +129,11 @@ class GameSession extends ChangeNotifier {
           notifyListeners();
         }
       });
-      _refresh = Timer.periodic(
-        Duration(seconds: chosen.id == 'mahjong' ? 3 : 20),
-        (_) {
-          if (room?.readOnly != true) unawaited(sync());
-        },
-      );
+      _refresh = Timer.periodic(Duration(seconds: chosen.landscape ? 3 : 20), (
+        _,
+      ) {
+        if (room?.readOnly != true) unawaited(sync());
+      });
       _accept(joined, force: true);
       unawaited(sync());
     } else {
@@ -140,14 +152,23 @@ class GameSession extends ChangeNotifier {
 
   Future<void> _open(String mode) async {
     if (runtime != null || game == null) return;
-    final engine = GameRuntime(
-      game!,
-      mode,
-      (action) =>
-          command('action', {'action': action, 'revision': room?.revision}),
-      (op, fields) => command(op, {...fields, 'revision': room?.revision}),
-    );
+    final engine = GameRuntime(game!, mode, (action) {
+      if (game?.id == 'arena') {
+        if (room?.phase == 'playing' && WebSocketManager().isConnected) {
+          WebSocketManager().send({
+            'type': 'arenaInput',
+            'roomId': room!.id,
+            'keys': action['keys'],
+          });
+        }
+        return;
+      }
+      unawaited(
+        command('action', {'action': action, 'revision': room?.revision}),
+      );
+    }, (op, fields) => command(op, {...fields, 'revision': room?.revision}));
     runtime = engine;
+    if (game?.id == 'arena') engine.setVisible(visible);
     _updatePlayers();
     loading = true;
     engine.update(_boardState);
@@ -166,7 +187,15 @@ class GameSession extends ChangeNotifier {
     }
   }
 
+  int get _seat => room?.players.indexWhere((p) => p['user'] == owner) ?? 0;
+
   void _updatePlayers() {
+    if (game?.id == 'arena' && room != null) {
+      final line = preview;
+      runtime?.arenaProfiles([
+        for (final p in room!.players) profile(p['user']).name,
+      ], line == null ? '' : "${profile(line['user']).name}  ${line['text']}");
+    }
     runtime?.players?.update(owner, room, profile);
   }
 
@@ -181,7 +210,7 @@ class GameSession extends ChangeNotifier {
               'undo': null,
               'undoResult': null,
             },
-            'seat': activeRoom.players.indexWhere((p) => p['user'] == owner),
+            'seat': _seat,
           };
   }
 
@@ -206,6 +235,7 @@ class GameSession extends ChangeNotifier {
     if (next.hasBoard) {
       if (runtime == null) unawaited(_open('online'));
       runtime?.update(_boardState);
+      _updatePlayers();
     }
     notifyListeners();
   }

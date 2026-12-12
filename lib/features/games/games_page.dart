@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show Factory;
+import 'package:flutter/gestures.dart'
+    show EagerGestureRecognizer, OneSequenceGestureRecognizer;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -10,7 +13,7 @@ import 'game_icon.dart';
 import 'game_title_page.dart';
 import 'game_session.dart';
 import 'invite_picker.dart';
-import 'mahjong_landscape.dart';
+import 'game_landscape.dart';
 import 'room_chat.dart';
 
 bool _openingGame = false;
@@ -63,14 +66,14 @@ void presentGame({bool pick = false}) {
   final session = GameSession.current, nav = GlobalNavigatorKey.navigatorState;
   if (nav == null || !session.active || session.visible) return;
   final runtimeOwner = session.owner;
-  final mahjong = session.game?.id == 'mahjong';
+  final landscape = session.game?.landscape == true;
   session.setVisible(true);
   nav
       .push(
         MaterialPageRoute<void>(
           builder: (_) {
             final page = _SessionPage(pick: pick);
-            return mahjong ? MahjongLandscape(child: page) : page;
+            return landscape ? GameLandscape(child: page) : page;
           },
         ),
       )
@@ -176,7 +179,9 @@ class _SessionPageState extends State<_SessionPage>
       context: context,
       barrierColor: const Color(0xb3071812),
       builder: (ctx) => Dialog(
-        backgroundColor: const Color(0xff213d33),
+        backgroundColor: game.id == 'arena'
+            ? const Color(0xff192441)
+            : const Color(0xff213d33),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
           side: const BorderSide(color: Color(0xffa59069)),
@@ -193,7 +198,11 @@ class _SessionPageState extends State<_SessionPage>
                   const SizedBox(width: 12),
                   Flexible(
                     child: Text(
-                      game.id == 'mahjong' ? '离开牌桌？' : '离开棋桌？',
+                      game.id == 'arena'
+                          ? '离开擂台？'
+                          : game.id == 'mahjong'
+                          ? '离开牌桌？'
+                          : '离开棋桌？',
                       style: const TextStyle(
                         fontSize: 25,
                         fontWeight: FontWeight.bold,
@@ -206,7 +215,9 @@ class _SessionPageState extends State<_SessionPage>
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 child: Text(
-                  game.id == 'mahjong' && s.online
+                  game.id == 'arena' && s.room?.phase == 'playing'
+                      ? '收起后对战继续计时，退出本局将判负。'
+                      : game.id == 'mahjong' && s.online
                       ? '收起后牌桌继续计时，超时会自动出牌或过牌。退出将结束本局。'
                       : '收起后可通过悬浮窗回到本局。退出将结束当前游戏。',
                   style: const TextStyle(color: Color(0xffdedcca), height: 1.5),
@@ -266,6 +277,7 @@ class _SessionPageState extends State<_SessionPage>
   Future<void> chat() async {
     final id = s.room?.id;
     if (id == null) return;
+    if (s.game?.id == 'arena') s.runtime?.control('release');
     s.readingChat(true);
     try {
       await showModalBottomSheet<void>(
@@ -293,8 +305,9 @@ class _SessionPageState extends State<_SessionPage>
       if (game == null) return const SizedBox.shrink();
       final waiting = room?.phase == 'waiting',
           closed = room?.phase == 'closed';
+      final arena = game.id == 'arena';
       final sideDock =
-          game.id == 'mahjong' &&
+          game.landscape &&
           MediaQuery.orientationOf(context) == Orientation.landscape;
       final axis = sideDock ? Axis.vertical : Axis.horizontal;
       final board =
@@ -314,7 +327,9 @@ class _SessionPageState extends State<_SessionPage>
               ),
             ),
             child: Scaffold(
-              backgroundColor: const Color(0xff102921),
+              backgroundColor: arena
+                  ? const Color(0xff0b1228)
+                  : const Color(0xff102921),
               resizeToAvoidBottomInset: !sideDock,
               body: SafeArea(
                 child: Flex(
@@ -329,7 +344,7 @@ class _SessionPageState extends State<_SessionPage>
                               padding: const EdgeInsets.all(8),
                               child: Text(s.notice),
                             ),
-                          if (room != null && room.hasBoard)
+                          if (!arena && room != null && room.hasBoard)
                             OpponentStrip(room: room, onChat: chat),
                           if (waiting)
                             Expanded(
@@ -339,7 +354,7 @@ class _SessionPageState extends State<_SessionPage>
                             Expanded(
                               child: Center(
                                 child: Text(
-                                  game.id == 'mahjong' ? '房主已离开房间' : '对方已离开棋局',
+                                  game.landscape ? '房主已离开房间' : '对方已离开棋局',
                                 ),
                               ),
                             )
@@ -353,12 +368,21 @@ class _SessionPageState extends State<_SessionPage>
                                   ? WebViewWidget(
                                       key: ObjectKey(s.runtime),
                                       controller: s.runtime!.controller!,
+                                      gestureRecognizers: arena
+                                          ? {
+                                              Factory<
+                                                OneSequenceGestureRecognizer
+                                              >(EagerGestureRecognizer.new),
+                                            }
+                                          : const {},
                                     )
                                   : Center(
                                       child: TextButton(
                                         onPressed: s.retryBoard,
                                         child: Text(
-                                          game.id == 'mahjong'
+                                          arena
+                                              ? '重新加载擂台'
+                                              : game.id == 'mahjong'
                                               ? '重新加载牌桌'
                                               : '重新加载棋盘',
                                         ),
@@ -373,7 +397,9 @@ class _SessionPageState extends State<_SessionPage>
                       width: sideDock ? 54 : null,
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          color: sideDock
+                          color: arena
+                              ? const Color(0xff131d37)
+                              : sideDock
                               ? const Color(0xff073332)
                               : const Color(0xff19372d),
                           border: sideDock
@@ -390,7 +416,7 @@ class _SessionPageState extends State<_SessionPage>
                               ? CrossAxisAlignment.stretch
                               : CrossAxisAlignment.center,
                           children: [
-                            if (board) ...[
+                            if (board && !arena) ...[
                               if (game.id != 'mahjong' &&
                                   room?.readOnly != true)
                                 _DockAction(
@@ -409,12 +435,13 @@ class _SessionPageState extends State<_SessionPage>
                                   Icons.lightbulb_outline_rounded,
                                   () => s.runtime?.control('hint'),
                                 ),
+                            ],
+                            if (board)
                               _DockAction(
                                 '设置',
                                 Icons.tune_rounded,
                                 () => s.runtime?.control('settings'),
                               ),
-                            ],
                             if (room != null)
                               _DockAction(
                                 '聊天',
@@ -502,8 +529,9 @@ class _Lobby extends StatelessWidget {
     final ready = room.players.any(
       (p) => p['user'] == s.owner && p['ready'] == true,
     );
+    final arena = invite.game.id == 'arena';
     final heading = <Widget>[
-      Center(child: GameIcon(invite.game, size: 54)),
+      if (!arena) Center(child: GameIcon(invite.game, size: 54)),
       const SizedBox(height: 12),
       Text(
         invite.count < invite.capacity ? '等待玩家进入' : '等待玩家准备',
@@ -515,6 +543,28 @@ class _Lobby extends StatelessWidget {
         '玩家人数 ${invite.count}/${invite.capacity}',
         textAlign: TextAlign.center,
       ),
+      if (arena) ...[
+        const SizedBox(height: 10),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 8,
+          children: [
+            for (final (id, label) in ['赤霄 · 炎突', '凌霜 · 冰魄'].indexed)
+              ChoiceChip(
+                label: Text(label),
+                selected: room.players.any(
+                  (p) => p['user'] == s.owner && p['fighter'] == id,
+                ),
+                onSelected: ready || s.sending
+                    ? null
+                    : (selected) {
+                        if (selected) s.command('fighter', {'fighter': id});
+                      },
+              ),
+          ],
+        ),
+        const Text('准备后锁定角色', textAlign: TextAlign.center),
+      ],
       if (invite.game.id == 'gomoku' && room.state['rulesVersion'] == 2)
         Padding(
           padding: const EdgeInsets.only(top: 12),
@@ -563,10 +613,13 @@ class _Lobby extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
+          subtitle: arena
+              ? Text(p['fighter'] == 1 ? '凌霜 · 远程冰波' : '赤霄 · 近身突进')
+              : null,
           trailing: Text(p['ready'] == true ? '已准备' : '未准备'),
         ),
     ];
-    if (invite.game.id == 'mahjong' &&
+    if (invite.game.landscape &&
         MediaQuery.orientationOf(context) == Orientation.landscape) {
       return Center(
         child: SingleChildScrollView(

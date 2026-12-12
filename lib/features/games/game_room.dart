@@ -8,7 +8,19 @@ class BuiltInGame {
   final IconData icon;
   final String description;
   const BuiltInGame(this.id, this.name, this.icon, {required this.description});
+  bool get landscape => id == 'mahjong' || id == 'arena';
+  String get venue => switch (id) {
+    'arena' => '擂台',
+    'mahjong' => '牌桌',
+    _ => '棋局',
+  };
   static const catalog = {
+    'arena': BuiltInGame(
+      'arena',
+      '焰霜对决',
+      Icons.sports_martial_arts,
+      description: '双人格斗 · 实时对战',
+    ),
     'mahjong': BuiltInGame(
       'mahjong',
       '云月麻将',

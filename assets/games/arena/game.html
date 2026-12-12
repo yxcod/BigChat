@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>焰霜对决</title>
+<link rel="stylesheet" href="arena.css">
+</head>
+<body>
+<main>
+  <canvas id="stage"></canvas>
+  <section id="hud">
+    <div class="side" id="one"><i></i><div class="vitals"><b></b><span></span><div class="bar"><em></em></div></div></div>
+    <div id="clock">60</div>
+    <div class="side" id="two"><i></i><div class="vitals"><b></b><span></span><div class="bar"><em></em></div></div></div>
+  </section>
+  <div id="prompt"></div>
+  <div id="message" hidden></div>
+  <section id="controls">
+    <div class="pad"><button data-key="1" aria-label="左移">◀</button><button data-key="2" aria-label="右移">▶</button></div>
+    <div class="pad actions">
+      <button data-key="4">挡</button>
+      <button data-key="8">跳</button>
+      <button data-key="16" class="punch">攻</button>
+      <button data-key="32" id="power">技能</button>
+    </div>
+  </section>
+</main>
+<section id="overlay"><div id="panel">正在进入擂台…</div></section>
+<script src="rules.js"></script><script src="paint.js"></script><script src="fight.js"></script>
+</body>
+</html>

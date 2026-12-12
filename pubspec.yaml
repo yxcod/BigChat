@@ -88,6 +88,7 @@ flutter:
   assets:
     - assets/games/gomoku/
     - assets/games/xiangqi/
+    - assets/games/arena/
     - assets/games/mahjong/
     - assets/games/shared/
     - assets/images/app_icon.png

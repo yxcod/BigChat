@@ -6,16 +6,20 @@ class GameIcon extends StatelessWidget {
   final BuiltInGame game;
   final double size;
   @override
-  Widget build(BuildContext context) => game.id == 'mahjong'
+  Widget build(BuildContext context) => game.landscape
       ? ClipRRect(
           borderRadius: BorderRadius.circular(size * .26),
           child: Image.asset(
-            'assets/games/mahjong/moon.webp',
+            game.id == 'arena'
+                ? 'assets/games/arena/cover.webp'
+                : 'assets/games/mahjong/moon.webp',
             width: size,
             height: size,
             fit: BoxFit.cover,
-            alignment: const Alignment(0, -.82),
-            cacheWidth: 192,
+            alignment: game.id == 'arena'
+                ? Alignment.centerLeft
+                : const Alignment(0, -.82),
+            cacheWidth: game.id == 'arena' ? 420 : 192,
           ),
         )
       : game.id == 'gomoku'
