@@ -1,5 +1,5 @@
 'use strict';
-// Mirrors Arena.cpp. The local simulation is only used for solo play.
+// Mirrors Arena.cpp. Only solo play resolves combat locally. Online previews reuse movement only.
 const Arena = (() => {
   const L=1, R=2, LEGACY_GUARD=4, JUMP=8, HIT=16, SKILL=32, UP=64, LOW=128, ALT=256, ULT=512;
   const IDLE=0, WALK=1, GUARD=2, AIR=3, PUNCH=4, KICK=5, SPECIAL=6, HURT=7, DOWN=8,
@@ -139,6 +139,17 @@ const Arena = (() => {
     if(f.vy||f.y){
       f.y=Math.max(0,f.y+f.vy);
       f.vy=f.y?f.vy-1:0;
+    }
+  }
+  // Predict animation and travel only, never hits or a round result. Keep
+  // opponents near the received position and respect the normal body spacing.
+  function previewStep(match,seat,advanceOpponent){
+    const [a,b]=match.fighters,d=a.x<=b.x?1:-1;
+    const me=match.fighters[seat],other=match.fighters[1-seat],dir=seat?-d:d;
+    move(me,dir,++match.tick);
+    if(advanceOpponent)move(other,-dir,match.tick);
+    if(me.y<85&&other.y<85&&Math.abs(me.x-other.x)<64){
+      me.x=clamp(other.x-dir*64);
     }
   }
   function contact(f,o){
@@ -287,6 +298,6 @@ const Arena = (() => {
     if(dist<260&&Math.random()<.23)return forward|JUMP;
     return forward;
   }
-  return {Match,bot,rate,countdown,endTick,intermission,pressureLimit,fatigueTicks,heroes,casts,Dash,Bolt,Wave};
+  return {Match,previewStep,bot,rate,countdown,endTick,intermission,pressureLimit,fatigueTicks,heroes,casts,Dash,Bolt,Wave};
 })();
 if(typeof module!=='undefined')module.exports=Arena;

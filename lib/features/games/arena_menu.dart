@@ -8,7 +8,6 @@ enum _Action { settings, history, chat, leave }
 class ArenaMenu extends StatelessWidget {
   const ArenaMenu({
     super.key,
-    required this.onRight,
     required this.unread,
     required this.onOpen,
     required this.onClose,
@@ -18,7 +17,7 @@ class ArenaMenu extends StatelessWidget {
     this.onChat,
   });
 
-  final bool onRight, unread;
+  final bool unread;
   final VoidCallback onOpen, onClose, onSettings, onHistory, onLeave;
   final VoidCallback? onChat;
 
@@ -58,8 +57,7 @@ class ArenaMenu extends StatelessWidget {
           Positioned(
             // Keep the hit area clear of the layout editor toolbar on short phones.
             top: math.max(50.0, h * .014 + portrait),
-            left: onRight ? null : edge,
-            right: onRight ? edge : null,
+            left: edge,
             child: PopupMenuButton<_Action>(
               tooltip: '对战菜单',
               position: PopupMenuPosition.under,

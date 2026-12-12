@@ -356,7 +356,6 @@ class _SessionPageState extends State<_SessionPage>
       children: [
         web,
         ArenaMenu(
-          onRight: s.room?.players.indexWhere((p) => p['user'] == s.owner) == 1,
           unread: s.unread,
           onOpen: () {
             if (s.online) {

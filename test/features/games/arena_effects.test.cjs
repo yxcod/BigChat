@@ -52,7 +52,7 @@ test('each cast, guard impact and fatigue frame draws both actors with finite co
         a.fatigue = pose === 16 ? 30 - age : 0;
         b.hit = m.tick - age;
         draws = 0;
-        art.draw(m, null, 1, 0, 16 * m.tick++, 16);
+        art.draw(m, 0, 16 * m.tick++, 16);
         assert.equal(draws, 2);
         assert.equal(depth, 0);
       }

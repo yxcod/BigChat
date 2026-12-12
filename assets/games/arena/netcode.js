@@ -1,0 +1,137 @@
+'use strict';
+// Simulation, scores and room events always use server seats. Only the camera,
+// the HUD and the horizontal stick axis use the local player's perspective.
+const ArenaNet=(Arena=>{
+  // Ordered fields of GameRoomService.cpp's self-contained fightersV1 packet.
+  const fields=[
+    'id','x','y','dir','hp','maxHp','rage','canUlt','altCool','secretCool',
+    'orbSlot','buff','buffLeft','resist','lock','pose','age','cool','orb',
+    'orbDir','hit','damage','blocked','pressure','fatigue','ack','held',
+    'lastInput','vy','connected','buffered','expires'
+  ];
+  function decode(state){
+    if(!state?.fightersV1)return state;
+    const pair=state.fightersV1;
+    if(!Array.isArray(pair)||pair.length!==2||
+       pair.some(row=>!Array.isArray(row)||row.length!==fields.length))return null;
+    const fighters=pair.map(row=>{
+      const p={};
+      for(let i=0;i<fields.length;i++)p[fields[i]]=row[i];
+      return p;
+    });
+    return {...state,fighters};
+  }
+  function keys(mask,seat){
+    return seat===1?(mask&~3)|((mask&1)<<1)|((mask&2)>>1):mask;
+  }
+  function camera(state,seat){
+    if(seat!==1)return state;
+    return {...state,fighters:state.fighters.map(p=>({
+      ...p,x:1000-p.x,dir:-p.dir,orb:p.orb<0?p.orb:1000-p.orb,orbDir:-p.orbDir
+    }))};
+  }
+  const stepMs=1000/Arena.rate;
+  const maxLead=12; // Bound speculative travel to 200 ms, including a stalled connection.
+  class Playback {
+    constructor(){
+      this.sequence=0;
+      this.rtt=null;
+      this.reset();
+    }
+    reset(){
+      this.pending=[];
+      this.last=null;
+      this.renderedTick=-1;
+      this.arrival=0;
+      this.previous=null;
+      this.state=null;
+    }
+    input(mask,now){
+      this.sequence=this.sequence%2147483647+1;
+      this.pending.push({seq:this.sequence,mask,time:now});
+      if(this.pending.length>64)this.pending.shift();
+      return this.sequence;
+    }
+    receive(state,now){
+      const prior=this.state;
+      if(prior&&(state.tick<prior.tick||prior.winnerSeat!==-2))return false;
+      if(prior&&state.tick===prior.tick&&state.winnerSeat===-2&&!state.closed)return false;
+      if(prior&&(state.roundTick<prior.roundTick||state.seat!==prior.seat||
+          state.tick-prior.tick>30||now-this.arrival>500))this.reset();
+      this.previous=this.state;
+      this.state=state;
+      this.arrival=now;
+      const ack=state.fighters[state.seat].ack;
+      const index=this.pending.findIndex(item=>item.seq===ack);
+      if(index>=0){
+        const delay=now-this.pending[index].time;
+        if(delay>=0&&delay<=1000)this.rtt=this.rtt==null?delay:this.rtt*.75+delay*.25;
+        this.pending.splice(0,index+1);
+      }
+      // Pre-ack servers still get a short visual response, without replaying
+      // a tap indefinitely. Reconnects always start with a fresh snapshot.
+      const cutoff=now-(ack==null?90:420);
+      while(this.pending[0]?.time<cutoff)this.pending.shift();
+      if(state.roundWinner!==-2||state.winnerSeat!==-2||state.closed)this.pending.length=0;
+      return true;
+    }
+    sample(now){
+      const s=this.state;
+      if(!s||s.winnerSeat!==-2||s.roundWinner!==-2||s.closed||
+          s.roundTick<Arena.countdown||s.fighters[0].pressure==null)return s;
+      const elapsed=Math.max(0,now-this.arrival);
+      if(elapsed>250)return this.renderedTick===s.tick?this.last:s;
+      const seat=s.seat,enemy=1-seat;
+      const sim=new Arena.Match(s.fighters[0].id,s.fighters[1].id);
+      sim.tick=s.tick;
+      for(let i=0;i<2;i++){
+        const p=s.fighters[i],a=sim.fighters[i];
+        Object.assign(a,p);
+        // The old server has position and pose but no velocity or held keys.
+        if(p.vy==null){
+          const prev=this.previous?.fighters[i];
+          const dx=prev?p.x-prev.x:0;
+          a.vy=p.y&&prev?Math.round((p.y-prev.y)/(s.tick-this.previous.tick))-1:0;
+          a.held=p.pose===2?(p.dir>0?1:2):p.pose===1?(dx>0?2:dx<0?1:0):0;
+          a.lastInput=s.tick;
+        }
+      }
+      // Advance from the latest confirmed input to the current local touch.
+      // A tap can begin and end between two frames; replay both edges in order.
+      const oldest=this.pending.length?now-this.pending[0].time:0;
+      const delay=Math.max(this.rtt??66,oldest);
+      const lead=Math.min(maxLead,Math.max(1,Math.round((elapsed+delay)/stepMs)));
+      const remote=Math.min(5,Math.round((elapsed+Math.min(delay/2,42))/stepMs));
+      let cursor=0;
+      for(let j=1;j<=lead;j++){
+        const until=now-(lead-j)*stepMs;
+        while(cursor<this.pending.length&&this.pending[cursor].time<=until){
+          sim.input(seat,this.pending[cursor++].mask);
+        }
+        Arena.previewStep(sim,seat,j<=remote);
+      }
+      const fighters=s.fighters.map((p,i)=>{
+        const a=sim.fighters[i],last=this.last?.fighters[i];
+        // Never predict the end of a hit reaction, stun, launch or fatigue.
+        if(p.pose===7||p.pose===14||p.pose===15||p.fatigue)return p;
+        // Only smooth small network corrections. Hit reactions, knockback,
+        // round changes and large corrections apply immediately.
+        if(last&&s.tick!==this.renderedTick&&p.hit===last.hit&&
+           p.pose!==7&&p.pose<14&&Math.abs(a.x-last.x)<80){
+          const excess=a.x-last.x;
+          if(Math.abs(excess)>Arena.heroes[p.id].speed+3&&p.pose<=3)
+            a.x=last.x+excess*.55;
+        }
+        // Damage, scores, meters, cooldowns and ultimate eligibility stay
+        // authoritative even if the predicted move would make contact.
+        return {...p,x:a.x,y:a.y,dir:a.dir,age:a.age,pose:a.pose,
+          orb:a.orb,orbDir:a.orbDir,orbSlot:a.orbSlot};
+      });
+      this.renderedTick=s.tick;
+      this.last={...s,fighters};
+      return this.last;
+    }
+  }
+  return {decode,keys,camera,Playback};
+})(typeof module!=='undefined'?require('./rules.js'):Arena);
+if(typeof module!=='undefined')module.exports=ArenaNet;

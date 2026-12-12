@@ -22,6 +22,7 @@ void main() {
       'game.html',
       'controls.js',
       'fight.js',
+      'netcode.js',
       'rules.js',
       'paint.js',
       'effects.js',

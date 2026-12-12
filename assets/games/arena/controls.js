@@ -48,7 +48,7 @@ const ArenaPad=(()=>{
     steering.x=e.clientX-offsetX;
     steering.y=e.clientY-offsetY;
     const x=clamp(steering.x,bounds.left,bounds.right);
-    const nearMenu=Math.min(x,width-x)<bounds.corner;
+    const nearMenu=x<bounds.corner;
     const y=clamp(steering.y,nearMenu?bounds.top:Math.min(home.y,bounds.top),bounds.bottom);
     steering.base={x,y,d};
     stick.style.transform='translate(-50%,-50%) translate3d('+(x-home.x)+'px,'+(y-home.y)+'px,0)';
@@ -67,7 +67,7 @@ const ArenaPad=(()=>{
     const d=Math.max(40,unit*.166),r=d/2+4,reach=attack.d/2+r+4;
     function place(x,y){
       if(x<r||x>width-r||y<r+height*.16||y>height-r)return false;
-      if(Math.abs(Math.min(x,width-x)-menuEdge)<22+r&&Math.abs(y-menuY)<22+r)return false;
+      if(Math.abs(x-menuEdge)<22+r&&Math.abs(y-menuY)<22+r)return false;
       if(geometry.some(p=>Math.hypot(p.x-x,p.y-y)<p.d/2+r))return false;
       Object.assign(ultimate.style,{left:x+'px',top:y+'px',width:d+'px',height:d+'px',fontSize:d+'px'});
       return true;
@@ -92,8 +92,7 @@ const ArenaPad=(()=>{
       Object.assign(el.style,{left:x+'px',top:y+'px',width:d+'px',height:d+'px',fontSize:d+'px'});
       return {x,y,d};
     });
-    // The Flutter menu follows the local portrait. Keep both seats usable
-    // with the same saved layout when the player joins a different room.
+    // Both seats now see the Flutter menu below the left portrait.
     const portrait=Math.min(w*.068,h*.13);
     const menuEdge=Math.max(22,w*.025+portrait/2);
     const menuY=Math.max(50,h*.014+portrait)+22;
@@ -111,7 +110,7 @@ const ArenaPad=(()=>{
     let overlap=false,menuOverlap=false;
     geometry.forEach(({x,y,d},i)=>{
       const collision=geometry.some((p,j)=>i!==j&&Math.hypot(p.x-x,p.y-y)<(p.d+d)/2+1);
-      const dx=Math.max(0,Math.abs(Math.min(x,w-x)-menuEdge)-22);
+      const dx=Math.max(0,Math.abs(x-menuEdge)-22);
       const dy=Math.max(0,Math.abs(y-menuY)-22);
       const overMenu=Math.hypot(dx,dy)<d/2;
       buttons[i].classList.toggle('overlap',!!draft&&(collision||overMenu));
@@ -127,7 +126,7 @@ const ArenaPad=(()=>{
       return;
     }
     byId('save').disabled=overlap;
-    byId('guide').textContent=menuOverlap?'请避开两侧头像下的菜单位置':overlap?'按键重叠，请移开红框按键':'拖动调整位置，选中按键后滑动调节大小';
+    byId('guide').textContent=menuOverlap?'请避开左侧头像下的菜单位置':overlap?'按键重叠，请移开红框按键':'拖动调整位置，选中按键后滑动调节大小';
   }
   function select(el){
     selected.classList.remove('selected');

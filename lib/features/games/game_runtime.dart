@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'arena_frame_bridge.dart';
 import 'game_room.dart';
 import 'game_players.dart';
 import '../../utils/storageUtil.dart';
@@ -26,6 +27,13 @@ class GameRuntime {
   WebViewController? controller;
   bool _closed = false, _ready = false;
   GameData? _state;
+  late final ArenaFrameBridge? _frames = game.id == 'arena' && mode == 'online'
+      ? ArenaFrameBridge(
+          (state) => controller!.runJavaScript(
+            'window.setGameState(${jsonEncode(state)})',
+          ),
+        )
+      : null;
   late final MahjongPlayers? players = game.id == 'mahjong'
       ? MahjongPlayers((seat, data) {
           if (!_ready || _closed) return;
@@ -42,6 +50,7 @@ class GameRuntime {
     'paint.js': 'application/javascript',
     'effects.js': 'application/javascript',
     'fight.js': 'application/javascript',
+    'netcode.js': 'application/javascript',
     'controls.js': 'application/javascript',
     'arena.css': 'text/css',
     'cover.webp': 'image/webp',
@@ -168,7 +177,7 @@ class GameRuntime {
           _ready = true;
           players?.replay();
           _sendProfiles();
-          update(_state);
+          if (_frames == null) update(_state);
           setVisible(_visible);
         } else if (mode != 'online' &&
             game.supportsHistory &&
@@ -179,7 +188,12 @@ class GameRuntime {
         } else if (event['type'] == 'arenaInput' &&
             game.id == 'arena' &&
             event['keys'] is int) {
-          onAction({'keys': event['keys']});
+          onAction({
+            'keys': event['keys'],
+            if (event['seq'] case final int seq
+                when seq > 0 && seq <= 0x7fffffff)
+              'seq': seq,
+          });
         } else if (event['type'] == 'arenaLayout' &&
             game.id == 'arena' &&
             event['layout'] is GameData) {
@@ -253,16 +267,13 @@ class GameRuntime {
   }
 
   void update(GameData? state) {
-    if (game.id == 'arena' &&
-        state != null &&
-        state['closed'] != true &&
-        (state['tick'] ?? 0) < (_state?['tick'] ?? 0)) {
+    if (_closed) return;
+    if (_frames case final frames?) {
+      if (state != null) frames.update(state);
       return;
     }
     _state = state;
-    // While minimized keep the latest frame without queueing JS for a detached view.
-    if (game.id == 'arena' && !_visible) return;
-    if (_ready && !_closed && state != null) {
+    if (_ready && state != null) {
       controller
           ?.runJavaScript('window.setGameState(${jsonEncode(state)})')
           .catchError((Object _) {});
@@ -270,10 +281,9 @@ class GameRuntime {
   }
 
   void setVisible(bool visible) {
-    final resumeArena = game.id == 'arena' && visible && !_visible;
     _visible = visible;
     if (_ready && !_closed) {
-      if (resumeArena) update(_state);
+      _frames?.setEnabled(visible);
       controller
           ?.runJavaScript('window.gameVisible?.($visible)')
           .catchError((Object _) {});
@@ -290,6 +300,7 @@ class GameRuntime {
 
   void dispose() {
     _closed = true;
+    _frames?.dispose();
     players?.clear();
     _server?.close(force: true);
     controller = null;

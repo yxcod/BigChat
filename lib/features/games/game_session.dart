@@ -18,6 +18,9 @@ class GameSession extends ChangeNotifier {
   GameRuntime? runtime;
   Timer? _refresh;
   WebSocketMessageSubscription? _updates;
+  WebSocketMessageSubscription? _arenaFrames;
+  final _frameAge = Stopwatch();
+  int _lastFrameTick = -1;
   WebSocketStatusSubscription? _connection;
   int _generation = 0;
   bool _syncing = false;
@@ -143,16 +146,29 @@ class GameSession extends ChangeNotifier {
     game = chosen;
     room = joined;
     if (joined != null) {
+      if (chosen.id == 'arena') {
+        _arenaFrames = WebSocketManager().addArenaFrameListener((e) {
+          if (e is! GameData ||
+              e['roomId'] != room?.id ||
+              room?.phase != 'playing') {
+            return;
+          }
+          final state = e['state'];
+          if (state is! GameData ||
+              state['tick'] is! int ||
+              (state['fightersV1'] ?? state['fighters']) is! List) {
+            return;
+          }
+          final tick = state['tick'] as int;
+          if (tick <= _lastFrameTick) return;
+          _lastFrameTick = tick;
+          _frameAge
+            ..reset()
+            ..start();
+          runtime?.update({...state, 'seat': _seat});
+        });
+      }
       _updates = WebSocketManager().addMessageListener((e) {
-        // A combat frame only updates the WebView, never the Flutter route tree.
-        if (e is Map &&
-            e['type'] == 'arenaFrame' &&
-            game?.id == 'arena' &&
-            e['roomId'] == room?.id &&
-            room?.phase == 'playing' &&
-            e['state'] is GameData) {
-          runtime?.update({...e['state'] as GameData, 'seat': _seat});
-        }
         if (e is Map && e['type'] == 'gameUpdate' && e['room'] is GameData) {
           _accept(GameRoom(e['room']));
         }
@@ -161,6 +177,7 @@ class GameSession extends ChangeNotifier {
         if (s == WebSocketStatus.connected) {
           unawaited(sync());
         } else if (active && room?.readOnly != true) {
+          _frameAge.stop();
           notice = '连接中断，重连后会恢复对局';
           notifyListeners();
         }
@@ -168,6 +185,14 @@ class GameSession extends ChangeNotifier {
       _refresh = Timer.periodic(Duration(seconds: chosen.landscape ? 3 : 20), (
         _,
       ) {
+        // Fresh push frames already carry the entire fight. Still pull a full
+        // snapshot if the stream stalls or a connection needs recovery.
+        if (_frameAge.isRunning &&
+            _frameAge.elapsedMilliseconds < 1500 &&
+            room?.phase == 'playing' &&
+            notice.isEmpty) {
+          return;
+        }
         if (room?.readOnly != true) unawaited(sync());
       });
       _accept(joined, force: true);
@@ -198,6 +223,7 @@ class GameSession extends ChangeNotifier {
               'type': 'arenaInput',
               'roomId': room!.id,
               'keys': action['keys'],
+              if (action['seq'] != null) 'seq': action['seq'],
             });
           }
           return;
@@ -299,7 +325,10 @@ class GameSession extends ChangeNotifier {
     final generation = _generation;
     _syncing = true;
     try {
-      final next = await GameRoomClient.request('sync', {'roomId': id});
+      final next = await GameRoomClient.request('sync', {
+        'roomId': id,
+        if (game?.id == 'arena') 'arenaStream': 1,
+      });
       if (generation == _generation) _accept(next, force: true);
     } on GameError catch (e) {
       if (generation != _generation) return;
@@ -323,6 +352,7 @@ class GameSession extends ChangeNotifier {
       final response = await GameRoomClient.request(op, {
         'roomId': id,
         ...fields,
+        if (game?.id == 'arena' && op == 'ready') 'arenaStream': 1,
       });
       if (_generation != generation) return false;
       _accept(response);
@@ -349,6 +379,10 @@ class GameSession extends ChangeNotifier {
     _reading = false;
     _refresh?.cancel();
     _updates?.cancel();
+    _arenaFrames?.cancel();
+    _arenaFrames = null;
+    _frameAge.stop();
+    _lastFrameTick = -1;
     _connection?.cancel();
     runtime?.dispose();
     runtime = null;

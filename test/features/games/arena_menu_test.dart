@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   for (final online in [false, true]) {
     testWidgets(
-      'portrait menu follows the local seat and forwards actions (online=$online)',
+      'portrait menu stays under the left portrait and forwards actions (online=$online)',
       (tester) async {
         final events = <String>[];
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -22,7 +22,6 @@ void main() {
                       onTap: () => events.add('pad'),
                     ),
                     ArenaMenu(
-                      onRight: online,
                       unread: online,
                       onOpen: () => events.add('open'),
                       onClose: () => events.add('close'),
@@ -42,7 +41,7 @@ void main() {
           final portrait = size.height * .13;
           final x = size.width * .025 + portrait / 2;
           final center = tester.getCenter(button);
-          expect(center.dx, closeTo(online ? size.width - x : x, .01));
+          expect(center.dx, closeTo(x, .01));
           expect(center.dy, greaterThan(portrait + size.height * .014));
           expect(
             tester.widget<Badge>(find.byType(Badge)).isLabelVisible,

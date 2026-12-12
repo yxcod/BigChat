@@ -18,9 +18,9 @@ typedef WebSocketStatusListener = void Function(WebSocketStatus status);
 typedef WebSocketErrorListener = void Function(Object error);
 
 class WebSocketMessageSubscription {
-  WebSocketMessageSubscription._(this._manager, this._listener);
+  WebSocketMessageSubscription._(this._listeners, this._listener);
 
-  final WebSocketManager _manager;
+  final Set<WebSocketMessageListener> _listeners;
   WebSocketMessageListener? _listener;
 
   void cancel() {
@@ -28,7 +28,7 @@ class WebSocketMessageSubscription {
     if (listener == null) {
       return;
     }
-    _manager.removeMessageListener(listener);
+    _listeners.remove(listener);
     _listener = null;
   }
 }
@@ -78,6 +78,7 @@ class WebSocketManager {
   WebSocketStatus get status => _status;
   final Set<WebSocketStatusListener> _statusListeners = {};
   final Set<WebSocketMessageListener> _onMessageReceivedListeners = {};
+  final Set<WebSocketMessageListener> _arenaFrameListeners = {};
   final Set<WebSocketErrorListener> _errorListeners = {};
 
   WebSocket? _socket;
@@ -128,7 +129,19 @@ class WebSocketManager {
     WebSocketMessageListener listener,
   ) {
     _onMessageReceivedListeners.add(listener);
-    return WebSocketMessageSubscription._(this, listener);
+    return WebSocketMessageSubscription._(
+      _onMessageReceivedListeners,
+      listener,
+    );
+  }
+
+  // Route high-frequency snapshots only to the running game. Chat listeners
+  // would otherwise parse and log every frame, even underneath the game route.
+  WebSocketMessageSubscription addArenaFrameListener(
+    WebSocketMessageListener listener,
+  ) {
+    _arenaFrameListeners.add(listener);
+    return WebSocketMessageSubscription._(_arenaFrameListeners, listener);
   }
 
   WebSocketStatusSubscription addStatusListener(
@@ -151,6 +164,7 @@ class WebSocketManager {
   /// 清空所有消息监听器
   void clearMessageListeners() {
     _onMessageReceivedListeners.clear();
+    _arenaFrameListeners.clear();
   }
 
   void removeStatusListener(WebSocketStatusListener listener) {
@@ -261,8 +275,10 @@ class WebSocketManager {
         data = json.decode(message);
       }
 
-      // 调用所有消息监听器
-      for (final listener in List.of(_onMessageReceivedListeners)) {
+      final listeners = data is Map && data['type'] == 'arenaFrame'
+          ? _arenaFrameListeners
+          : _onMessageReceivedListeners;
+      for (final listener in List.of(listeners)) {
         try {
           listener(data);
         } catch (e) {

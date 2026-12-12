@@ -2,6 +2,7 @@
 const $=id=>document.getElementById(id);
 const params=new URLSearchParams(location.search);
 const online=params.get('mode')==='online';
+const playback=online?new ArenaNet.Playback():null;
 const host=msg=>window.GameHost?.postMessage(JSON.stringify(msg));
 const sides=[$('one'),$('two')];
 const vitals=sides.map(el=>({
@@ -11,7 +12,7 @@ const vitals=sides.map(el=>({
 }));
 let legacy=false,oldGuard=false;
 let sound=params.get('sound')!=='off',level=Number(params.get('level')??1);
-let matchNumber=0,match,view,previous,seat=0,held=0,clock=0,ai=0,last=0,arrived=0,lastSent=0;
+let matchNumber=0,match,view,seat=0,held=0,clock=0,ai=0,last=0,arrived=0,lastSent=0;
 let visible=true,menu='',audio,finishAt=0,names=[],ready=false,raf;
 function tone(a,b,length){
   if(!audio||!sound||!visible)return;
@@ -21,20 +22,24 @@ function tone(a,b,length){
   gain.gain.setValueAtTime(.22,t);gain.gain.exponentialRampToValueAtTime(.001,t+length);
   node.connect(gain).connect(audio.destination);node.start();node.stop(t+length);
 }
+// Dispatch the first pad input before starting the browser audio context.
 document.addEventListener('pointerdown',()=>{
+  if(!sound)return;
   try{
     audio??=new (window.AudioContext||window.webkitAudioContext)();
     if(audio.state==='suspended')audio.resume().catch(()=>{});
   }catch(_){}
-},true);
+});
 function send(keys){
+  lastSent=performance.now();
   if(online){
+    keys=ArenaNet.keys(keys,seat);
     // Older rooms only understand stationary guard (bit 4).
     const p=view?.fighters[seat];
     if(oldGuard&&p&&!p.y&&keys===(p.dir>0?1:2))keys=4;
-    host({type:'arenaInput',keys:legacy?keys&255:keys});
+    if(legacy)keys&=255;
+    host({type:'arenaInput',keys,seq:playback.input(keys,lastSent)});
   }else match?.input(0,keys);
-  lastSent=performance.now();
 }
 function release(){ArenaPad.release();}
 function playable(){return visible&&!menu&&view?.winnerSeat===-2&&view.roundWinner===-2;}
@@ -66,7 +71,7 @@ function selectionDetail(){
   text($('cpu'),'对手 · '+(Arena.heroes[opponent]?.name??'随机')+'  ↻');
 }
 function selectFighter(){
-  view=match=previous=null;
+  view=match=null;
   show('select','<header><h1>选择斗士</h1><span>三局两胜　/　每局 90 秒</span></header>'+
     '<div class="roster">'+Arena.heroes.map((hero,id)=>
       '<button class="pick" data-hero="'+id+'" style="--accent:'+hero.color+';--art:url('+hero.file+'.webp)">'+
@@ -80,7 +85,7 @@ function start(id,rival=opponent){
   matchNumber++;
   match=new Arena.Match(id,rival);
   lastHud=-1;seat=0;clock=0;ai=0;finishAt=0;
-  ArenaArt.reset();show('','');view=match;previous=null;
+  ArenaArt.reset();show('','');view=match;
   last=performance.now();tone(260,680,.21);
 }
 function settings(){
@@ -146,8 +151,10 @@ window.arenaProfiles=(players,preview)=>{
   $('message').textContent=preview;
   $('message').hidden=!preview;
 };
-window.setGameState=next=>{
-  if(!online||!next?.fighters||next.fighters.length!==2||![0,1].includes(next.seat))return;
+window.setGameState=packet=>{
+  if(!online)return;
+  const next=ArenaNet.decode(packet);
+  if(!Array.isArray(next?.fighters)||next.fighters.length!==2||![0,1].includes(next.seat))return;
   if(view&&(next.tick<view.tick||view.winnerSeat!==-2))return;
   if(!next.score||next.fighters.some(p=>!Arena.heroes[p.id])){
     if(menu!=='error')show('error','对战版本不一致，请更新游戏服务器和客户端');
@@ -160,23 +167,22 @@ window.setGameState=next=>{
     oldGuard=next.fighters[0].pressure==null;
     document.body.classList.toggle('legacy',legacy);
   }
-  if(view&&next.roundTick<view.roundTick){
-    previous=null;
-    ArenaArt.reset();
-  }else previous=view;
-  view=next;seat=next.seat;arrived=performance.now();
+  const now=performance.now();
+  if(!playback.receive(next,now))return;
+  if(view&&next.roundTick<view.roundTick)ArenaArt.reset();
+  view=next;seat=next.seat;arrived=now;
   if(menu==='loading'&&ready)show('','');
   if(next.winnerSeat!==-2)lastHud=-1;
 };
 function text(el,str){if(el.textContent!==str)el.textContent=str;}
 let lastHud=-1,roundPaused=false;
-function hud(t){
+function hud(t,display){
   const ended=view.winnerSeat!==-2;
   const pause=view.roundWinner!==-2;
   if(lastHud!==view.tick){
     lastHud=view.tick;
     view.fighters.forEach((p,i)=>{
-      const v=vitals[i],hero=Arena.heroes[p.id];
+      const v=vitals[i===seat?0:1],hero=Arena.heroes[p.id];
       if(v.avatar.dataset.id!==String(p.id)){
         v.avatar.dataset.id=String(p.id);
         v.avatar.style.backgroundImage='url('+hero.file+'.webp)';
@@ -218,7 +224,7 @@ function hud(t){
     }
     cooldown('power','skill',low?p.secretCool:p.cool,hero.moves[low?2:0]);
     cooldown('alt','skill2',p.altCool,hero.moves[1]);
-    ArenaPad.update(view,seat);
+    ArenaPad.update(display,seat);
   }
   if(pause!==roundPaused){
     roundPaused=pause;
@@ -259,9 +265,9 @@ function loop(t){
   }
   if(online&&held&&t-lastSent>=120&&playable())send(held);
   if(view){
-    if(view.winnerSeat!==-2||view.roundWinner!==-2)previous=null;
-    ArenaArt.draw(view,previous,Math.min(1,Math.max(0,(t-arrived)/34)),seat,t,dt);
-    hud(t);
+    const display=online?ArenaNet.camera(playback.sample(performance.now()),seat):view;
+    ArenaArt.draw(display,seat,t,dt);
+    hud(t,display);
   }
   raf=requestAnimationFrame(loop);
 }

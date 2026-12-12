@@ -246,7 +246,7 @@ const ArenaArt=(()=>{
     const label=(blocked?'格挡 ':'')+(p.damage?'-'+p.damage:'');
     g.strokeText(label,0,0);g.fillText(label,0,0);g.restore();
   }
-  function draw(state,prev,mix,seat,t,dt){
+  function draw(state,seat,t,dt){
     g.clearRect(0,0,1000,height);
     g.save();
     if(shake>0){g.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake=Math.max(0,shake-dt*.03);}
@@ -255,16 +255,15 @@ const ArenaArt=(()=>{
     if(!done&&state.fighters.some(p=>p.pose===13&&p.age<30)){
       g.fillStyle='#0504247a';g.fillRect(-10,-10,1020,height+20);
     }
-    const xy=state.fighters.map((p,i)=>{
-      const a=prev?.fighters[i]||p;
-      const x=a.x+(p.x-a.x)*mix,y=done?0:a.y+(p.y-a.y)*mix;
+    const xy=state.fighters.map(p=>{
+      const x=p.x,y=done?0:p.y;
       g.fillStyle='#07082099';g.beginPath();
       g.ellipse(x,floor+1,Math.max(1,size*.43-y*.13),11,0,0,Math.PI*2);g.fill();
       return [x,floor-y*jump];
     });
     for(const i of [1-seat,seat]){
       const p=state.fighters[i],result=done?(winner===i?1:-1):0;
-      actor(p,i,...xy[i],t,result,i===1&&p.id===state.fighters[0].id,i===seat,state.tick);
+      actor(p,i,...xy[i],t,result,i!==seat&&p.id===state.fighters[seat].id,i===seat,state.tick);
     }
     if(!done)state.fighters.forEach((p,i)=>{
       fx.impact(p,i,...xy[i],size,state.tick,state.fighters[1-i]);
@@ -284,7 +283,7 @@ const ArenaArt=(()=>{
       state.fighters.forEach((p,i)=>{
         if(p.pose!==13&&p.pose!==12)return;
         const hero=Arena.heroes[p.id],ult=p.pose===13;
-        const x=i?710:290,y=height*.273;
+        const x=i===seat?290:710,y=height*.273;
         g.globalAlpha=Math.min(1,((ult?38:30)-p.age)/7);
         g.save();g.translate(x,y);g.transform(1,0,-.25,1,0,0);
         const band=g.createLinearGradient(-125,0,125,0);
