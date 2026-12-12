@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import '../../utils/GlobalNavigatorKey.dart';
 import '../../utils/gloabl.dart';
+import 'game_catalog_view.dart';
 import 'game_room.dart';
 import 'game_icon.dart';
 import 'game_title_page.dart';
@@ -85,38 +86,30 @@ class GamesPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('游戏')),
-    body: ListView(
-      children: [
-        for (final game in BuiltInGame.catalog.values)
-          ListTile(
-            leading: GameIcon(game),
-            title: Text(game.name),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () {
-              final active = GameSession.current.game;
-              if (active != null) {
-                if (active.id != game.id) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('请先退出当前的${active.name}对局')),
-                  );
-                  return;
-                }
-                presentGame();
-                return;
-              }
-              Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  settings: RouteSettings(name: '/games/${game.id}'),
-                  builder: (_) => GameTitlePage(
-                    game: game,
-                    onPlay: (pageContext, mode) =>
-                        openGame(pageContext, game, mode: mode),
-                  ),
-                ),
-              );
-            },
+    body: GameCatalogView(
+      onSelect: (game) {
+        final active = GameSession.current.game;
+        if (active != null) {
+          if (active.id != game.id) {
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(SnackBar(content: Text('请先退出当前的${active.name}对局')));
+            return;
+          }
+          presentGame();
+          return;
+        }
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            settings: RouteSettings(name: '/games/${game.id}'),
+            builder: (_) => GameTitlePage(
+              game: game,
+              onPlay: (pageContext, mode) =>
+                  openGame(pageContext, game, mode: mode),
+            ),
           ),
-      ],
+        );
+      },
     ),
   );
 }

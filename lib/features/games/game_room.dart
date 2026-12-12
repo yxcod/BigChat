@@ -6,11 +6,27 @@ import '../../utils/WebSocketManager.dart';
 class BuiltInGame {
   final String id, name;
   final IconData icon;
-  const BuiltInGame(this.id, this.name, this.icon);
+  final String description;
+  const BuiltInGame(this.id, this.name, this.icon, {required this.description});
   static const catalog = {
-    'mahjong': BuiltInGame('mahjong', '云月麻将', Icons.style_rounded),
-    'xiangqi': BuiltInGame('xiangqi', '中国象棋', Icons.circle_outlined),
-    'gomoku': BuiltInGame('gomoku', '五子棋', Icons.grid_on_rounded),
+    'mahjong': BuiltInGame(
+      'mahjong',
+      '云月麻将',
+      Icons.style_rounded,
+      description: '四人同桌 · 经典无花',
+    ),
+    'xiangqi': BuiltInGame(
+      'xiangqi',
+      '中国象棋',
+      Icons.circle_outlined,
+      description: '双人对弈 · 楚河汉界',
+    ),
+    'gomoku': BuiltInGame(
+      'gomoku',
+      '五子棋',
+      Icons.grid_on_rounded,
+      description: '双人对弈 · 五子连珠',
+    ),
   };
 }
 
