@@ -33,6 +33,7 @@ class GameRuntime {
     'rules.js': 'application/javascript',
     'paint.js': 'application/javascript',
     'fight.js': 'application/javascript',
+    'controls.js': 'application/javascript',
     'arena.css': 'text/css',
     'cover.webp': 'image/webp',
     'blaze.webp': 'image/webp',
@@ -124,7 +125,13 @@ class GameRuntime {
     final url = Uri.http('127.0.0.1:${server.port}', '/game.html', {
       'game': game.id,
       'mode': mode,
-      for (final key in ['size', 'level', 'sound', 'hints'])
+      for (final key in [
+        'size',
+        'level',
+        'sound',
+        'hints',
+        if (game.id == 'arena') 'layout',
+      ])
         if (StorageUtil.getString('${game.id}_$key') case final String value)
           key: value,
     });
@@ -153,6 +160,27 @@ class GameRuntime {
             game.id == 'arena' &&
             event['keys'] is int) {
           onAction({'keys': event['keys']});
+        } else if (event['type'] == 'arenaLayout' &&
+            game.id == 'arena' &&
+            event['layout'] is GameData) {
+          // The loopback WebView port changes on each launch. Save outside its origin.
+          final layout = event['layout'] as GameData;
+          const buttons = {'stick', 'punch', 'guard', 'jump', 'power'};
+          if (layout.entries.every((entry) {
+            final v = entry.value;
+            return buttons.contains(entry.key) &&
+                v is List &&
+                v.length == 3 &&
+                v.every((n) => n is num && n.isFinite) &&
+                v[0] >= 0 &&
+                v[0] <= 1 &&
+                v[1] >= 0 &&
+                v[1] <= 1 &&
+                v[2] >= 70 &&
+                v[2] <= 145;
+          })) {
+            StorageUtil.setString('arena_layout', jsonEncode(layout));
+          }
         } else if (event['type'] == 'preferences') {
           if ([0, 1, 2].contains(event['level']) && event['sound'] is bool) {
             final prefix = game.id;

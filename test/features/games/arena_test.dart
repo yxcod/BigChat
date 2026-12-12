@@ -20,6 +20,7 @@ void main() {
     expect(game.landscape, isTrue);
     for (final file in [
       'game.html',
+      'controls.js',
       'fight.js',
       'rules.js',
       'paint.js',

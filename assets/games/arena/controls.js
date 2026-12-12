@@ -1,0 +1,174 @@
+'use strict';
+// Positions are relative to the safe WebView rectangle, sizes to its short side.
+const ArenaPad=(()=>{
+  const byId=id=>document.getElementById(id);
+  const stick=byId('stick'),knob=byId('knob'),intent=byId('intent');
+  const buttons=Array.from(document.querySelectorAll('#controls button'));
+  const toolbar=document.querySelector('.tools'),slider=byId('size');
+  const fingers=new Map(), keyboard=new Map();
+  const bindings={ArrowLeft:1,KeyA:1,ArrowRight:2,KeyD:2,KeyS:128,ArrowDown:128,
+    KeyW:64,ArrowUp:64,Space:8,KeyL:4,KeyJ:16,KeyK:32};
+  const defaults={
+    stick:[.237,.223,.353],guard:[-.408,.124,.161],jump:[-.123,.392,.161],
+    punch:[-.164,.163,.224],power:[-.338,.316,.166]
+  };
+  const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+  let options,saved={},draft=null,selected=stick,drag=null,steering=null,keys=0;
+  let hero=0,geometry=[],toolbarHeight=0,width=0,height=0;
+  function publish(){
+    let next=0;
+    for(const n of fingers.values())next|=n;
+    for(const n of keyboard.values())next|=n;
+    if((next&192)===192)next&=~192;
+    if(next===keys)return;
+    keys=next;
+    for(const el of buttons)el.classList.toggle('down',!!(keys&Number(el.dataset.key)));
+    const label=keys&64?(hero?'上踢腿':'上勾拳'):keys&128?'下扫腿':'';
+    intent.hidden=!label;intent.textContent=label;
+    options.input(keys);
+  }
+  function centre(){
+    steering=null;
+    knob.style.transform='';
+  }
+  function release(){
+    centre();fingers.clear();keyboard.clear();drag=null;publish();
+  }
+  // Track the full angle; only the horizontal component moves the fighter.
+  function steer(e){
+    const {x,y,d}=geometry[0],dx=e.clientX-x,dy=e.clientY-y;
+    const length=Math.hypot(dx,dy),scale=Math.min(1,d*.29/(length||1));
+    knob.style.transform='translate('+dx*scale+'px,'+dy*scale+'px)';
+    let bits=0;
+    if(length>d*.075){
+      if(Math.abs(dx)>length*.38)bits|=dx<0?1:2;
+      if(Math.abs(dy)>length*.52)bits|=dy<0?64:128;
+    }
+    fingers.set(e.pointerId,bits);publish();
+  }
+  function layout(useDefaults=false){
+    const w=innerWidth,h=innerHeight,unit=Math.min(h,w*.60,580);
+    width=w;height=h;
+    const config=useDefaults?{}:draft||saved;
+    geometry=buttons.map(el=>{
+      const [x0,y0,size]=defaults[el.id];
+      const [fx,fy,zoom]=config[el.id]||[(x0<0?1:0)+unit*x0/w,1-unit*y0/h,100];
+      const d=Math.max(el===stick?74:40,unit*size*zoom/100),margin=d/2+5;
+      const x=clamp(fx*w,margin,w-margin);
+      const y=clamp(fy*h,toolbarHeight+margin,h-margin);
+      Object.assign(el.style,{left:x+'px',top:y+'px',width:d+'px',height:d+'px',fontSize:d+'px'});
+      return {x,y,d};
+    });
+    let overlap=false;
+    geometry.forEach(({x,y,d},i)=>{
+      const collision=geometry.some((p,j)=>i!==j&&Math.hypot(p.x-x,p.y-y)<(p.d+d)/2+1);
+      buttons[i].classList.toggle('overlap',!!draft&&collision);
+      overlap ||= collision;
+    });
+    // Another display ratio can bring saved controls together. Use defaults
+    // temporarily on this viewport and keep the original layout for editing.
+    if(!draft){
+      if(overlap&&Object.keys(config).length){
+        layout(true);
+      }
+      return;
+    }
+    byId('save').disabled=overlap;
+    byId('guide').textContent=overlap?'按键重叠，请移开红框按键':'拖动调整位置，选中按键后滑动调节大小';
+  }
+  function select(el){
+    selected.classList.remove('selected');
+    selected=el;selected.classList.add('selected');
+    byId('current').textContent=el.getAttribute('aria-label');
+    slider.value=draft[el.id]?.[2]??100;
+    byId('scale').textContent=slider.value+'%';
+  }
+  function edit(){
+    release();draft={...saved};byId('editor').hidden=false;
+    document.body.classList.add('editing');
+    toolbarHeight=toolbar.offsetHeight;
+    byId('controls').hidden=false;
+    select(stick);layout();
+  }
+  function close(save){
+    if(!draft)return;
+    if(save){
+      saved=draft;
+      options.save(saved);
+    }
+    release();draft=null;toolbarHeight=0;
+    byId('editor').hidden=true;document.body.classList.remove('editing');
+    for(const el of buttons)el.classList.remove('selected','overlap');
+    layout();options.closed();
+  }
+  function init(config){
+    options=config;
+    try{
+      const raw=JSON.parse(config.layout||'{}');
+      for(const el of buttons){
+        const v=raw[el.id];
+        if(Array.isArray(v)&&v.length===3&&v.every(Number.isFinite)&&
+           v[0]>=0&&v[0]<=1&&v[1]>=0&&v[1]<=1&&v[2]>=70&&v[2]<=145)saved[el.id]=v;
+      }
+    }catch(_){}
+    layout();
+    window.addEventListener('resize',()=>{
+      release();if(draft)toolbarHeight=toolbar.offsetHeight;
+      layout();
+    });
+    for(const [index,el] of buttons.entries()){
+      el.onpointerdown=e=>{
+        if(draft?drag:!options.playable()||(el===stick&&steering!==null))return;
+        e.preventDefault();el.setPointerCapture(e.pointerId);
+        if(draft){
+          select(el);
+          drag={id:e.pointerId,x:e.clientX-geometry[index].x,y:e.clientY-geometry[index].y};
+        }else if(el===stick){
+          steering=e.pointerId;steer(e);
+        }else{
+          fingers.set(e.pointerId,Number(el.dataset.key));publish();
+        }
+      };
+      el.onpointermove=e=>{
+        if(draft&&drag?.id===e.pointerId){
+          const r=geometry[index].d/2+5;
+          draft[el.id]=[clamp(e.clientX-drag.x,r,innerWidth-r)/innerWidth,
+            clamp(e.clientY-drag.y,r+toolbarHeight,innerHeight-r)/innerHeight,+slider.value];
+          layout();
+        }else if(steering===e.pointerId)steer(e);
+      };
+      el.onpointerup=el.onpointercancel=el.onlostpointercapture=e=>{
+        if(drag?.id===e.pointerId)drag=null;
+        if(steering===e.pointerId)centre();
+        fingers.delete(e.pointerId);publish();
+      };
+    }
+    window.onkeydown=e=>{
+      if(!options.playable()||!bindings[e.code])return;
+      e.preventDefault();keyboard.set(e.code,bindings[e.code]);publish();
+    };
+    window.onkeyup=e=>{keyboard.delete(e.code);publish();};
+    window.onblur=release;
+    document.addEventListener('visibilitychange',release);
+    slider.oninput=()=>{
+      const p=geometry[buttons.indexOf(selected)];
+      draft[selected.id]=[p.x/innerWidth,p.y/innerHeight,+slider.value];
+      byId('scale').textContent=slider.value+'%';
+      layout();
+    };
+    byId('reset').onclick=()=>{draft={};select(stick);layout();};
+    byId('save').onclick=()=>close(true);
+    byId('cancel').onclick=()=>close(false);
+  }
+  function update(view,seat){
+    hero=view.fighters[seat].id;
+    if(draft)return;
+    // Keep edge fights legible behind the transparent thumb controls.
+    geometry.forEach(({x,y,d},i)=>{
+      const near=view.fighters.some(p=>Math.abs(x-p.x*width/1000)<d*.5+width*.053&&
+        y-d*.5<height*.69&&y+d*.5>height*.34);
+      buttons[i].classList.toggle('near',near);
+    });
+  }
+  return {init,edit,close,release,update};
+})();
