@@ -18,7 +18,7 @@ const elapsed=()=>credit+(paused?0:performance.now()-since);
 function resetClock(ms=0){credit=ms;since=performance.now()}
 function displayClock(){
   const ms=room.undo?.pausedMs??elapsed(),seconds=Math.floor(ms/1000);
-  $('clock').textContent=outcome?'终局':mode==='solo' && side()<0?'思考中':String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
+  $('clock').textContent=room.closed?'—':outcome?'终局':mode==='solo' && side()<0?'思考中':String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
 }
 function stopComputer(){computer?.terminate();computer=null}
 function availability(){
@@ -85,7 +85,7 @@ function draw(){
     $('at').textContent='第 '+ply+' / '+moveHistory.length+' 手';
   }
   $('mode').textContent=mode==='solo'?'人机对弈':online?'好友对弈':'同机双人';
-  $('turn').textContent=replay?'棋谱回看':outcome?(outcome.winner?team(outcome.winner)+'胜 · '+endText():endText()):room.undo?'悔棋待确认':team(s)+(checked?'应将':'行棋');
+  $('turn').textContent=replay?'棋谱回看':room.closed?'棋局回顾':outcome?(outcome.winner?team(outcome.winner)+'胜 · '+endText():endText()):room.undo?'悔棋待确认':team(s)+(checked?'应将':'行棋');
   $('side').textContent=online?'我执'+(mySide()>0?'红':'黑')+' · 本手用时':mode==='solo'?'我执红棋 · 本手用时':team(s)+' · 本手用时';
   $('last').textContent=last?'上一手　'+last.label+(last.check?' · 将军':last.capture?' · 吃子':''):'红方先行';
   $('count').textContent='第 '+(Math.floor(ply/2)+1)+' 回合';
@@ -103,7 +103,7 @@ function draw(){
   displayClock();
 }
 function tap(i){
-  if(!ready||outcome||panel.open||room.undo||replayPly!==null)return;
+  if(room.closed||!ready||outcome||panel.open||room.undo||replayPly!==null)return;
   const s=side();
   if((online&&s!==mySide())||(mode==='solo'&&s<0)){note('请等待对方走棋');return}
   if(i===selected){clearSelection();draw();return}
@@ -146,6 +146,7 @@ function answer(){
   for(const accept of [false,true])button(accept?'同意':'拒绝',()=>{host('undoAnswer',{accept,undoId:u.id});close()},accept);
 }
 function undo(){
+  if(room.closed)return;
   if(online && room.undo){
     if(room.undo.seat!==room.seat)return answer();
     return confirm('撤回悔棋申请？','原棋局将继续。','撤回',()=>host('undoAnswer',{accept:false,undoId:room.undo.id}));
@@ -213,6 +214,11 @@ window.setGameState=state=>{
   const same=old===moves.length&&moveHistory.every((m,i)=>m.from===moves[i].from&&m.to===moves[i].to);
   if(!same){if(replayPly!==null)replayPly=Math.min(replayPly,moves.length);rebuild(moves);if(moves.length===old+1)clickSound(moveHistory.at(-1).capture);note('')}
   room=state;outcome=state.ending?{ending:state.ending,winner:state.winnerSeat==null?0:state.winnerSeat===0?1:-1}:null;resetClock(state.elapsedMs||0);
+  if(state.closed){
+    clearSelection();
+    if(panelKey==='undo'||panelKey==='confirm')close();
+    note('');draw();return;
+  }
   if(!state.undo&&panelKey==='undo')close();
   if(state.undo){
     if(state.undo.seat===state.seat)note('等待对方回应悔棋申请');

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../../utils/WebSocketManager.dart';
 import '../../utils/gloabl.dart';
+import '../../api/getInfoAPI.dart';
 import 'game_room.dart';
 import 'game_runtime.dart';
 
@@ -21,6 +22,74 @@ class GameSession extends ChangeNotifier {
   bool get active => game != null;
   bool get online => room != null;
 
+  final _profiles = <String, ({String name, String avatar})>{};
+  GameData? preview;
+  bool unread = false, _reading = false;
+  Timer? _previewTimer;
+
+  ({String name, String avatar}) profile(String user) {
+    final mine = user == owner;
+    final global = GlobalUtil();
+    final friend = global.getFriendInfoByUserName(user);
+    final cached = _profiles[user];
+    final name =
+        cached?.name ??
+        (mine ? global.userInfoModel.nickName : friend.nickName) ??
+        '';
+    final avatar =
+        cached?.avatar ??
+        (mine ? global.userInfoModel.avatar : friend.avatar) ??
+        '';
+    return (
+      name: name.trim().isEmpty ? (mine ? '我' : '棋友') : name.trim(),
+      avatar: avatar.trim(),
+    );
+  }
+
+  Future<void> _loadProfile(String user) async {
+    if (user.isEmpty ||
+        user == owner ||
+        _profiles.containsKey(user) ||
+        GlobalUtil().token == null) {
+      return;
+    }
+    final generation = _generation;
+    final cached = profile(user);
+    _profiles[user] = cached;
+    try {
+      final info = await getUserInfoApi(user);
+      if (_generation != generation) return;
+      _profiles[user] = (
+        name: (info.nickName ?? '').trim().isEmpty
+            ? cached.name
+            : info.nickName!,
+        avatar: info.avatar ?? cached.avatar,
+      );
+      notifyListeners();
+    } catch (_) {
+      if (_generation == generation) _profiles.remove(user);
+    }
+  }
+
+  void readingChat(bool value) {
+    _reading = value;
+    if (value) {
+      preview = null;
+      unread = false;
+      _previewTimer?.cancel();
+      notifyListeners();
+    }
+  }
+
+  void _expirePreview() {
+    _previewTimer?.cancel();
+    if (!visible || preview == null) return;
+    _previewTimer = Timer(const Duration(seconds: 6), () {
+      preview = null;
+      notifyListeners();
+    });
+  }
+
   void start(BuiltInGame chosen, {GameRoom? joined, String mode = 'solo'}) {
     clear();
     owner = GlobalUtil().userName ?? '';
@@ -35,7 +104,7 @@ class GameSession extends ChangeNotifier {
       _connection = WebSocketManager().addStatusListener((s) {
         if (s == WebSocketStatus.connected) {
           unawaited(sync());
-        } else if (active) {
+        } else if (active && room?.readOnly != true) {
           notice = '连接中断，重连后会恢复棋局';
           notifyListeners();
         }
@@ -51,6 +120,7 @@ class GameSession extends ChangeNotifier {
 
   void setVisible(bool value) {
     visible = value;
+    _expirePreview();
     runtime?.setVisible(value);
     notifyListeners();
   }
@@ -88,6 +158,11 @@ class GameSession extends ChangeNotifier {
         ? null
         : {
             ...activeRoom.state,
+            if (activeRoom.closed) ...{
+              'closed': true,
+              'undo': null,
+              'undoResult': null,
+            },
             'seat': activeRoom.players.indexWhere((p) => p['user'] == owner),
           };
   }
@@ -96,9 +171,21 @@ class GameSession extends ChangeNotifier {
   void _accept(GameRoom next, {bool force = false}) {
     if (next.id != room?.id || next.revision < (room?.revision ?? 0)) return;
     if (!force && next.revision == room?.revision && notice.isEmpty) return;
+    final previous = room!;
+    if (!_reading) {
+      final message = next.incomingSince(previous, owner);
+      if (message != null) {
+        preview = message;
+        unread = true;
+        _expirePreview();
+      }
+    }
     room = next;
     notice = '';
-    if (next.phase == 'playing' || next.phase == 'finished') {
+    for (final player in next.players) {
+      unawaited(_loadProfile(player['user']));
+    }
+    if (next.hasBoard) {
       if (runtime == null) unawaited(_open('online'));
       runtime?.update(_boardState);
     }
@@ -116,7 +203,7 @@ class GameSession extends ChangeNotifier {
     } on GameError catch (e) {
       if (generation != _generation) return;
       if (e.code == 'expired' || e.code == 'not_member') {
-        room = GameRoom({...room!.data, 'phase': 'closed'});
+        _accept(GameRoom({...room!.data, 'phase': 'closed'}), force: true);
       }
       notice = e.toString();
       notifyListeners();
@@ -154,6 +241,11 @@ class GameSession extends ChangeNotifier {
 
   void clear() {
     ++_generation;
+    _profiles.clear();
+    _previewTimer?.cancel();
+    preview = null;
+    unread = false;
+    _reading = false;
     _refresh?.cancel();
     _updates?.cancel();
     _connection?.cancel();

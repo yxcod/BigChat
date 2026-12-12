@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import '../../utils/WebSocketManager.dart';
 
 class BuiltInGame {
@@ -55,6 +56,43 @@ class GameRoom {
   List get players => data['players'] ?? const [];
   List get chat => data['chat'] ?? const [];
   GameData get state => data['state'] ?? const {};
+  bool get closed => phase == 'closed';
+  bool get readOnly => closed || phase == 'finished';
+  bool get hasBoard =>
+      phase == 'playing' ||
+      phase == 'finished' ||
+      (closed &&
+          (state['started'] == true ||
+              state['moves'] is List ||
+              (state['started'] == null &&
+                  players.length == data['capacity'] &&
+                  players.every((p) => p['ready'] == true))));
+  String? get departed => state['leftBy'] as String?;
+
+  GameData? incomingSince(GameRoom previous, String owner) {
+    if (id != previous.id || revision <= previous.revision || chat.isEmpty) {
+      return null;
+    }
+    final latest = chat.last as GameData;
+    if (latest['id'] is int) {
+      for (final line in chat.reversed) {
+        if (line['id'] is! int || line['id'] <= previous.revision) break;
+        if (line['user'] != owner) return line as GameData;
+      }
+      return null;
+    }
+    // Older servers return a rolling list without message identifiers.
+    if (latest['user'] == owner) return null;
+    if (previous.chat.length == chat.length &&
+        listEquals(
+          previous.chat.map((m) => (m['user'], m['text'])).toList(),
+          chat.map((m) => (m['user'], m['text'])).toList(),
+        )) {
+      return null;
+    }
+    return latest;
+  }
+
   GameInvite get invite => GameInvite(
     BuiltInGame.catalog[data['game']]!,
     id,

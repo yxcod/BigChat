@@ -81,8 +81,8 @@ function refresh(){
   const solo=window.gameMode==='solo', count=historyMoves.length;
   const last=solo?historyMoves.filter((_,i)=>i%2===0).at(-1):historyMoves.at(-1);
   $('mode').textContent=(solo?'人机对弈':online?'在线对弈':'同机双人')+' · '+boardSize+' 路';
-  $('clockLabel').textContent=finished?'终局':solo?'你的本手用时':(count%2?'白方':'黑方')+'本手用时';
-  $('clock').textContent=finished?'已结束':online&&remote.rulesVersion!==2?'—':format(remote.undo?.pausedMs??elapsed());
+  $('clockLabel').textContent=remote.closed?'棋局留存':finished?'终局':solo?'你的本手用时':(count%2?'白方':'黑方')+'本手用时';
+  $('clock').textContent=remote.closed?'—':finished?'已结束':online&&remote.rulesVersion!==2?'—':format(remote.undo?.pausedMs??elapsed());
   $('latest').textContent=format(last?.ms);
   $('moveCount').textContent='已落 '+count+' 手';
   $('hint').textContent=solo?'本局可悔棋 '+remaining+' 次':online?(remote.seat===1?'你执白棋':'你执黑棋'):'黑白轮流落子';
@@ -104,7 +104,7 @@ window.showStone=(x,y,player)=>{
 window.showWin=(x1,y1,x2,y2)=>stones.append(svg('line',{x1,y1,x2,y2,stroke:'#ca7548','stroke-width':.13,'stroke-linecap':'round'}));
 window.showTurn=text=>{$('turn').textContent=text;finished=/获胜|和棋/.test(text);refresh()};
 window.boardReady=()=>{ready=true;resetClock();refresh();host('ready')};
-window.requestMove=(x,y)=>{if(!remote.undo)host('action',{action:{kind:'place',x,y}})};
+window.requestMove=(x,y)=>{if(!remote.closed&&!remote.undo)host('action',{action:{kind:'place',x,y}})};
 function restore(moves,size){
   replaying=true;
   try{
@@ -118,6 +118,12 @@ window.setGameState=state=>{
   if(!ready)return;
   const moves=state.moves||[],live=remote.rulesVersion && moves.length===historyMoves.length+1;
   restore(moves,validSize(state.size));remote=state;
+  if(state.closed){
+    if(currentPanel==='request'||currentPanel==='confirm')closePanel();
+    $('turn').textContent='棋局回顾';
+    $('result').textContent='';
+    refresh();return;
+  }
   if(live)tickStone(moves.length%2?1:2);
   resetClock(state.elapsedMs||0);
   if(!state.undo && currentPanel==='request')closePanel();
@@ -158,6 +164,7 @@ function answerRequest(){
   },accept);
 }
 function takeBack(){
+  if(remote.closed)return;
   if(online){
     if(remote.undo){
       if(remote.undo.seat!==remote.seat)return answerRequest();

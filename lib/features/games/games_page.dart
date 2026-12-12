@@ -9,6 +9,7 @@ import 'game_icon.dart';
 import 'game_title_page.dart';
 import 'game_session.dart';
 import 'invite_picker.dart';
+import 'room_chat.dart';
 
 bool _openingGame = false;
 
@@ -257,12 +258,24 @@ class _SessionPageState extends State<_SessionPage>
 
   Future<void> chat() async {
     final id = s.room?.id;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => _RoomChat(roomId: id!),
-    );
+    if (id == null) return;
+    s.readingChat(true);
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor: const Color(0xff142e25),
+        barrierColor: const Color(0x99081210),
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        builder: (_) => RoomChat(roomId: id),
+      );
+    } finally {
+      if (s.room?.id == id) s.readingChat(false);
+    }
   }
 
   @override
@@ -273,7 +286,8 @@ class _SessionPageState extends State<_SessionPage>
       if (game == null) return const SizedBox.shrink();
       final waiting = room?.phase == 'waiting',
           closed = room?.phase == 'closed';
-      final board = !waiting && !closed && s.runtime?.controller != null;
+      final board =
+          (room == null || room.hasBoard) && s.runtime?.controller != null;
       return PopScope(
         canPop: false,
         onPopInvokedWithResult: (popped, _) {
@@ -298,12 +312,14 @@ class _SessionPageState extends State<_SessionPage>
                         padding: const EdgeInsets.all(8),
                         child: Text(s.notice),
                       ),
+                    if (room != null && room.hasBoard)
+                      OpponentStrip(room: room, onChat: chat),
                     if (waiting)
                       Expanded(
                         child: _Lobby(room: room!, pick: pick),
                       )
-                    else if (closed)
-                      const Expanded(child: Center(child: Text('房间已结束')))
+                    else if (closed && !room!.hasBoard)
+                      const Expanded(child: Center(child: Text('对方已离开棋局')))
                     else ...[
                       Expanded(
                         child: s.loading
@@ -331,11 +347,12 @@ class _SessionPageState extends State<_SessionPage>
                       child: Row(
                         children: [
                           if (board) ...[
-                            _DockAction(
-                              '悔棋',
-                              Icons.undo_rounded,
-                              () => s.runtime?.control('undo'),
-                            ),
+                            if (room?.readOnly != true)
+                              _DockAction(
+                                '悔棋',
+                                Icons.undo_rounded,
+                                () => s.runtime?.control('undo'),
+                              ),
                             _DockAction(
                               '棋谱',
                               Icons.format_list_numbered,
@@ -348,7 +365,12 @@ class _SessionPageState extends State<_SessionPage>
                             ),
                           ],
                           if (room != null)
-                            _DockAction('聊天', Icons.forum_outlined, chat),
+                            _DockAction(
+                              '聊天',
+                              Icons.forum_outlined,
+                              chat,
+                              unread: s.unread,
+                            ),
                           _DockAction(
                             '离场',
                             Icons.logout_rounded,
@@ -374,7 +396,14 @@ class _DockAction extends StatelessWidget {
   final IconData icon;
   final VoidCallback tap;
   final String? tooltip;
-  const _DockAction(this.label, this.icon, this.tap, {this.tooltip});
+  final bool unread;
+  const _DockAction(
+    this.label,
+    this.icon,
+    this.tap, {
+    this.tooltip,
+    this.unread = false,
+  });
   @override
   Widget build(BuildContext context) => Expanded(
     child: Tooltip(
@@ -386,7 +415,10 @@ class _DockAction extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, color: const Color(0xffe8d6ac), size: 21),
+              Badge(
+                isLabelVisible: unread,
+                child: Icon(icon, color: const Color(0xffe8d6ac), size: 21),
+              ),
               Text(
                 label,
                 style: const TextStyle(fontSize: 12, color: Color(0xfff1ead8)),
@@ -452,8 +484,12 @@ class _Lobby extends StatelessWidget {
         const SizedBox(height: 24),
         for (final p in room.players)
           ListTile(
-            leading: const Icon(Icons.person_outline),
-            title: Text(p['user'] == s.owner ? '我' : p['user']),
+            leading: PlayerAvatar(p['user']),
+            title: Text(
+              p['user'] == s.owner ? '我' : s.profile(p['user']).name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
             trailing: Text(p['ready'] == true ? '已准备' : '未准备'),
           ),
         const SizedBox(height: 20),
@@ -466,95 +502,6 @@ class _Lobby extends StatelessWidget {
         if (invite.count < invite.capacity)
           TextButton(onPressed: pick, child: const Text('邀请好友或群聊')),
       ],
-    );
-  }
-}
-
-class _RoomChat extends StatefulWidget {
-  final String roomId;
-  const _RoomChat({required this.roomId});
-  @override
-  State<_RoomChat> createState() => _RoomChatState();
-}
-
-class _RoomChatState extends State<_RoomChat> {
-  final input = TextEditingController();
-  @override
-  void dispose() {
-    input.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final s = GameSession.current;
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: SafeArea(
-        child: SizedBox(
-          height: MediaQuery.sizeOf(context).height * .42,
-          child: ListenableBuilder(
-            listenable: s,
-            builder: (_, _) {
-              final r = s.room;
-              if (r == null || r.id != widget.roomId) {
-                return const SizedBox.shrink();
-              }
-              return Column(
-                children: [
-                  const Text('房间聊天'),
-                  Expanded(
-                    child: ListView(
-                      reverse: true,
-                      children: [
-                        for (final line in r.chat.reversed)
-                          ListTile(
-                            dense: true,
-                            title: Text(line['text']),
-                            subtitle: Text(
-                              line['user'] == s.owner ? '我' : line['user'],
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  if (s.notice.isNotEmpty) Text(s.notice),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: input,
-                          maxLength: 240,
-                          decoration: const InputDecoration(
-                            hintText: '说点什么…',
-                            counterText: '',
-                          ),
-                        ),
-                      ),
-                      TextButton(
-                        onPressed:
-                            s.sending ||
-                                r.phase == 'closed' ||
-                                r.phase == 'finished'
-                            ? null
-                            : () async {
-                                final text = input.text.trim();
-                                if (text.isEmpty) return;
-                                if (await s.command('say', {'text': text}) &&
-                                    mounted) {
-                                  input.clear();
-                                }
-                              },
-                        child: const Text('发送'),
-                      ),
-                    ],
-                  ),
-                ],
-              );
-            },
-          ),
-        ),
-      ),
     );
   }
 }
@@ -598,7 +545,10 @@ class _GameFloatState extends State<GameFloat> {
                       color: Theme.of(context).colorScheme.primaryContainer,
                       child: IconButton(
                         onPressed: presentGame,
-                        icon: GameIcon(s.game!),
+                        icon: Badge(
+                          isLabelVisible: s.unread,
+                          child: GameIcon(s.game!),
+                        ),
                         tooltip: '返回${s.game!.name}',
                       ),
                     ),
