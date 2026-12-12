@@ -17,12 +17,21 @@ class GameRuntime {
   WebViewController? controller;
   bool _closed = false, _ready = false;
   GameData? _state;
-  static const _chessScripts = {'rules.js', 'table.js', 'opponent.js'};
+  static const _chessScripts = {
+    'rules.js',
+    'table.js',
+    'opponent.js',
+    'capture.js',
+  };
   static const _engineFiles = {
     'game.js',
     'game.wasm',
     'game.audio.worklet.js',
     'game.audio.position.worklet.js',
+  };
+  static const _shared = {
+    'result.js': 'application/javascript',
+    'result.css': 'text/css',
   };
   static const _files = {
     'game.html': 'text/html; charset=utf-8',
@@ -39,16 +48,22 @@ class GameRuntime {
       final name = req.uri.pathSegments.join('/');
       final type = game.id == 'xiangqi' && _chessScripts.contains(name)
           ? 'application/javascript'
-          : _files[name];
+          : _shared[name] ?? _files[name];
       if (req.method != 'GET' || type == null) {
         res.statusCode = HttpStatus.notFound;
         return;
       }
       final packed = name == 'game.wasm';
-      final directory = _engineFiles.contains(name) ? 'gomoku' : game.id;
+      final directory = _shared.containsKey(name)
+          ? 'shared'
+          : _engineFiles.contains(name)
+          ? 'gomoku'
+          : game.id;
       final data = await rootBundle.load(
         'assets/games/$directory/$name${packed ? '.gz' : ''}',
       );
+      // A later session can reuse this port for a different game or app version.
+      res.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
       res.headers.set('Content-Type', type);
       if (packed) res.headers.set('Content-Encoding', 'gzip');
       res.add(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes));
@@ -72,6 +87,7 @@ class GameRuntime {
     _server = server;
     server.listen(_serve);
     final url = Uri.http('127.0.0.1:${server.port}', '/game.html', {
+      'game': game.id,
       'mode': mode,
       for (final key in ['size', 'level', 'sound', 'hints'])
         if (StorageUtil.getString('${game.id}_$key') case final String value)

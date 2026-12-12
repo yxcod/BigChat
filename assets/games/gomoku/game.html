@@ -29,7 +29,7 @@ label,.record{display:flex;align-items:center;justify-content:space-between;gap:
 #records{max-height:48vh;overflow:auto}.record{font-variant-numeric:tabular-nums}
 #result{color:#ffe0a0;line-height:1.5}
 @media (orientation:landscape) and (max-height:520px){#table{grid-template-columns:minmax(150px,.8fr) minmax(0,1.4fr);grid-template-rows:auto 1fr;padding:6px 14px}header{grid-area:1/1;align-items:flex-start;flex-direction:column;gap:4px}main{grid-area:1/2/3/3}section{grid-area:2/1;align-self:center}.stat{padding:6px}.caption{font-size:12px}}
-</style></head>
+</style><link rel="stylesheet" href="result.css"></head>
 <body>
 <div id="table">
 <header><div><h1>五子棋</h1><div id="mode"></div></div><strong id="turn" aria-live="polite">正在布置棋盘…</strong></header>
@@ -38,7 +38,7 @@ label,.record{display:flex;align-items:center;justify-content:space-between;gap:
 <div class="caption"><span id="moveCount"></span><span id="hint"></span></div><div id="result" role="status"></div></section>
 </div>
 <dialog id="panel"><h2 id="heading"></h2><div id="detail"></div><div class="dialog-actions" id="actions"></div></dialog>
-<script src="game.js"></script>
+<script src="result.js"></script><script src="game.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const canvas=$('canvas'), stones=$('stones'), panel=$('panel');
@@ -61,7 +61,7 @@ function pauseClock(){
   const next=!visible||document.hidden||panel.open;
   if(next!==paused){banked=elapsed();started=now();paused=next}
 }
-window.gameVisible=value=>{visible=value;pauseClock()};
+window.gameVisible=value=>{visible=value;pauseClock();roundResult.reveal()};
 document.addEventListener('visibilitychange',pauseClock);
 function unlockAudio(){
   if(!prefs.sound)return;
@@ -91,6 +91,7 @@ setInterval(refresh,300);
 function svg(tag,attrs){const e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);return e}
 const marker=svg('circle',{r:.10,fill:'#ce6841'});
 window.resetBoard=size=>{
+  roundResult.clear();
   stones.setAttribute('viewBox','-1 -1 '+(size+1)+' '+(size+1));
   stones.replaceChildren();historyMoves=[];finished=false;resetClock();
 };
@@ -102,7 +103,20 @@ window.showStone=(x,y,player)=>{
   if(!replaying)tickStone(player);
 };
 window.showWin=(x1,y1,x2,y2)=>stones.append(svg('line',{x1,y1,x2,y2,stroke:'#ca7548','stroke-width':.13,'stroke-linecap':'round'}));
-window.showTurn=text=>{$('turn').textContent=text;finished=/获胜|和棋/.test(text);refresh()};
+function settle(){
+  const winner=$('turn').textContent;
+  const draw=winner==='和棋';
+  const won=!draw && (gameMode==='local' || winner.startsWith(remote.seat===1?'白':'黑'));
+  const title=draw||gameMode==='local'?winner:won?'胜利':'惜败';
+  const reason=draw?'棋盘已满':winner.slice(0,2)+'连成五子';
+  roundResult.show(title,reason+' · 共 '+historyMoves.length+' 手',won);
+}
+window.showTurn=text=>{
+  $('turn').textContent=text;
+  finished=/获胜|和棋/.test(text);
+  refresh();
+  if(finished&&!replaying)settle();
+};
 window.boardReady=()=>{ready=true;resetClock();refresh();host('ready')};
 window.requestMove=(x,y)=>{if(!remote.closed&&!remote.undo)host('action',{action:{kind:'place',x,y}})};
 function restore(moves,size){
@@ -117,7 +131,9 @@ function restore(moves,size){
 window.setGameState=state=>{
   if(!ready)return;
   const moves=state.moves||[],live=remote.rulesVersion && moves.length===historyMoves.length+1;
+  const ended=finished;
   restore(moves,validSize(state.size));remote=state;
+  if(finished&&!ended&&!state.closed)settle();
   if(state.closed){
     if(currentPanel==='request'||currentPanel==='confirm')closePanel();
     $('turn').textContent='棋局回顾';
@@ -227,7 +243,7 @@ function settings(){
     ask('更换棋盘？','更改棋盘大小会开始一局新棋。','更换并开局',save):save(),true);
 }
 function newRound(){remaining=3;$('result').textContent='';window.restartGame();resetClock();refresh()}
-window.gameControl=key=>{if(!ready)return;if(key==='undo')takeBack();if(key==='records')records();if(key==='settings')settings()};
+window.gameControl=key=>{if(!ready)return;roundResult.clear();if(key==='undo')takeBack();if(key==='records')records();if(key==='settings')settings()};
 const engine=new Engine({"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"game","experimentalVK":false,"fileSizes":{"game.pck":7852,"game.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4});
 function resize(){const r=canvas.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);canvas.width=Math.max(1,Math.round(r.width*d));canvas.height=Math.max(1,Math.round(r.height*d))}
 if(!CSS.supports('width','1cqw')){

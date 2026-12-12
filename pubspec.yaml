@@ -88,6 +88,7 @@ flutter:
   assets:
     - assets/games/gomoku/
     - assets/games/xiangqi/
+    - assets/games/shared/
     - assets/images/app_icon.png
 
   # To add assets to your application, add an assets section, like this:

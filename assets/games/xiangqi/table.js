@@ -28,7 +28,7 @@ function availability(){
     if(paused)stopComputer();else scheduleComputer();
   }
 }
-window.gameVisible=value=>{visible=value;availability()};
+window.gameVisible=value=>{visible=value;availability();roundResult.reveal()};
 document.addEventListener('visibilitychange',availability);
 function scheduleComputer(){
   if(mode!=='solo'||side()!==-1||paused||outcome||!ready||computer)return;
@@ -60,17 +60,34 @@ function clickSound(capture){
   osc.onended=()=>{osc.disconnect();gain.disconnect()};
 }
 function append(move){
-  const s=side(),m={...move,label:XQ.notation(board,move),capture:!!board[move.to]};
+  const s=side(),m={...move,label:XQ.notation(board,move),taken:board[move.to],capture:!!board[move.to]};
   XQ.play(board,m);m.check=XQ.check(board,-s);moveHistory.push(m);
 }
 function clearSelection(){selected=-1;targets=[]}
+function clearEffects(){
+  roundResult.clear();
+  document.querySelectorAll('.capture-effect').forEach(el=>el.remove());
+}
 function rebuild(moves){
   board=XQ.initial();moveHistory=[];moves.forEach(append);clearSelection();
+}
+function presentMove(){
+  const last=moveHistory.at(-1);
+  clickSound(last.capture);
+  captureEffect(last);
+}
+function settle(){
+  const winner=outcome.winner;
+  const won=winner && (mode==='local'||winner===mySide());
+  const title=!winner?'和棋':mode==='local'?team(winner)+'胜':won?'胜利':'惜败';
+  const reason=(winner?team(winner)+'胜 · ':'')+endText();
+  roundResult.show(title,reason+' · 共 '+moveHistory.length+' 手',won,moveHistory.at(-1)?.capture?700:240);
 }
 function localMove(m){
   append({...m,ms:mode==='solo'&&side()<0?null:Math.round(elapsed())});
   clearSelection();outcome=XQ.ending(board,moveHistory,side());
-  resetClock();note('');clickSound(moveHistory.at(-1).capture);draw();scheduleComputer();
+  resetClock();note('');draw();presentMove();
+  if(outcome)settle();else scheduleComputer();
 }
 const endText=()=>({mate:'将死',stalemate:'困毙',perpetual:'长将判负',repetition:'重复局面和棋',quiet:'连续六十回合未吃子，和棋'})[outcome?.ending];
 function draw(){
@@ -164,6 +181,7 @@ function undo(){
   },true);
 }
 function review(ply){
+  clearEffects();
   replayPly=ply;clearSelection();close();availability();draw();
   note(online?'正在回看，在线对局仍在继续。':'正在回看棋谱');
 }
@@ -188,6 +206,7 @@ function choice(label,values,selected){
   values.forEach((value,i)=>select.add(new Option(value,String(i))));select.selectedIndex=selected;row.append(select);$('content').append(row);return select;
 }
 function newGame(next){
+  clearEffects();
   stopComputer();mode=next;rebuild([]);remaining=3;outcome=null;resetClock();note('');draw();
 }
 function settings(){
@@ -207,12 +226,19 @@ function settings(){
   });
   button('保存',()=>{if(ai)level=ai.selectedIndex;hints=!!dots.selectedIndex;sound=!!tones.selectedIndex;host('preferences',{level,sound,hints});close();draw()},true);
 }
-window.gameControl=key=>{if(!ready)return;if(replayPly!==null)live();({undo,settings,records})[key]?.()};
+window.gameControl=key=>{if(!ready)return;clearEffects();if(replayPly!==null)live();({undo,settings,records})[key]?.()};
 window.setGameState=state=>{
   if(!ready)return;
   const moves=state.moves||[],old=moveHistory.length;
   const same=old===moves.length&&moveHistory.every((m,i)=>m.from===moves[i].from&&m.to===moves[i].to);
-  if(!same){if(replayPly!==null)replayPly=Math.min(replayPly,moves.length);rebuild(moves);if(moves.length===old+1)clickSound(moveHistory.at(-1).capture);note('')}
+  const ended=!!outcome;
+  const advanced=room.seat!=null && moves.length===old+1 &&
+    moveHistory.every((m,i)=>m.from===moves[i].from&&m.to===moves[i].to);
+  if(!same){
+    if(replayPly!==null)replayPly=Math.min(replayPly,moves.length);
+    if(!advanced)clearEffects();
+    rebuild(moves);note('');
+  }
   room=state;outcome=state.ending?{ending:state.ending,winner:state.winnerSeat==null?0:state.winnerSeat===0?1:-1}:null;resetClock(state.elapsedMs||0);
   if(state.closed){
     clearSelection();
@@ -228,6 +254,8 @@ window.setGameState=state=>{
     note(({accepted:'已同意悔棋，棋局已恢复',rejected:state.undoResult.seat===state.seat?'对方拒绝了您的悔棋申请':'已拒绝悔棋',cancelled:'悔棋申请已撤回'})[state.undoResult.status]);
   }
   draw();
+  if(advanced && replayPly===null)presentMove();
+  if(outcome&&!ended)settle();
 };
 window.boardReady=()=>{ready=true;resetClock();draw();host('ready')};
 setInterval(displayClock,300);

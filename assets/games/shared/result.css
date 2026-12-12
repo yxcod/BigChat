@@ -1,0 +1,35 @@
+.round-result {
+  position: fixed; inset: 0; z-index: 10; display: grid; place-items: center;
+  isolation: isolate; overflow: hidden; background: radial-gradient(ellipse,#142c24a6,#071610cc);
+  animation: veil-in .26s ease-out;
+}
+.round-result .plaque {
+  position:relative; width:min(78vw,320px); padding:clamp(12px,4vh,32px) 16px;
+  text-align:center; color:#fff1ce; border:1px solid #ecce8e; border-radius:18px;
+  background:radial-gradient(ellipse at top,#446653,#19372f 70%);
+  box-shadow:0 20px 56px #04130fd9,inset 0 0 0 5px #163529,inset 0 0 0 6px #a58b5e;
+  animation: plaque-in .55s cubic-bezier(.17,.9,.26,1.18);
+}
+.round-result .plaque::before {
+  content:""; display:block; margin:0 auto 14px; width:76px;height:10px;
+  background:linear-gradient(#e2ba76,#e2ba76) center/100% 1px no-repeat,
+    linear-gradient(45deg,transparent 26%,#f3d599 26% 74%,transparent 74%) center/10px 10px no-repeat;
+}
+.round-result strong {
+  font: 700 clamp(30px,10vw,45px)/1.2 "Songti SC",serif; letter-spacing:.12em;
+  color:#ffe1a4; text-shadow:0 3px 7px #0b201c;
+}
+.round-result p {margin:10px 0 16px;font:15px/1.5 system-ui,sans-serif;color:#f7e6c2}
+.round-result button {background:#ebd3a4;color:#1b382e;border:0;border-radius:24px;padding:10px 25px;font-weight:600}
+.round-result .glow {
+  position:absolute; z-index:-1; width:135vmax; aspect-ratio:1;
+  background:repeating-conic-gradient(#ffdc8624 0deg,transparent 9deg 19deg);
+  animation: turn-rays 9s linear;
+}
+.round-result i {position:absolute; pointer-events:none; border-radius:55% 5%;background:#ffe8a7;box-shadow:0 0 6px #f6be66}
+@keyframes veil-in {from {opacity:0}}
+@keyframes plaque-in {from {opacity:0;transform:translateY(14px) scale(.78)}}
+@keyframes turn-rays {to {transform:rotate(65deg)}}
+@media(prefers-reduced-motion:reduce) {
+  .round-result,.round-result .plaque,.round-result .glow {animation:none}
+}
