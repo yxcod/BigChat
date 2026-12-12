@@ -59,11 +59,20 @@ const ArenaPad=(()=>{
       Object.assign(el.style,{left:x+'px',top:y+'px',width:d+'px',height:d+'px',fontSize:d+'px'});
       return {x,y,d};
     });
-    let overlap=false;
+    // The Flutter menu follows the local portrait. Keep both seats usable
+    // with the same saved layout when the player joins a different room.
+    const portrait=Math.min(w*.068,h*.13);
+    const menuEdge=Math.max(22,w*.025+portrait/2);
+    const menuY=Math.max(50,h*.014+portrait)+22;
+    let overlap=false,menuOverlap=false;
     geometry.forEach(({x,y,d},i)=>{
       const collision=geometry.some((p,j)=>i!==j&&Math.hypot(p.x-x,p.y-y)<(p.d+d)/2+1);
-      buttons[i].classList.toggle('overlap',!!draft&&collision);
-      overlap ||= collision;
+      const dx=Math.max(0,Math.abs(Math.min(x,w-x)-menuEdge)-22);
+      const dy=Math.max(0,Math.abs(y-menuY)-22);
+      const overMenu=Math.hypot(dx,dy)<d/2;
+      buttons[i].classList.toggle('overlap',!!draft&&(collision||overMenu));
+      menuOverlap ||= overMenu;
+      overlap ||= collision||overMenu;
     });
     // Another display ratio can bring saved controls together. Use defaults
     // temporarily on this viewport and keep the original layout for editing.
@@ -74,7 +83,7 @@ const ArenaPad=(()=>{
       return;
     }
     byId('save').disabled=overlap;
-    byId('guide').textContent=overlap?'按键重叠，请移开红框按键':'拖动调整位置，选中按键后滑动调节大小';
+    byId('guide').textContent=menuOverlap?'请避开两侧头像下的菜单位置':overlap?'按键重叠，请移开红框按键':'拖动调整位置，选中按键后滑动调节大小';
   }
   function select(el){
     selected.classList.remove('selected');

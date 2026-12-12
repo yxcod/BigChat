@@ -71,7 +71,7 @@ function result(){
   const reason=view.closed?'对手已离场':won===-1?'连续三局平局':(a.hp===0||b.hp===0)?'击倒':'时间到';
   const score=view.score[seat]+' : '+view.score[1-seat];
   show('result','<h1>'+title+'　'+score+'</h1><p>'+reason+'　·　剩余生命 '+a.hp+' : '+b.hp+'</p>'+
-    (online?'<p>点击侧边「离场」退出对局</p>':'<button class="primary" data-again>再战一局</button><button data-select>重选角色</button>')+
+    (online?'<p>点击自己头像下方的「•••」，选择「离场」</p>':'<button class="primary" data-again>再战一局</button><button data-select>重选角色</button>')+
     '<button data-back>查看擂台</button>');
 }
 $('panel').onclick=e=>{
@@ -82,7 +82,8 @@ $('panel').onclick=e=>{
   else if('again'in d)start(match.fighters[0].id);
   else if('layout'in d){show('','');menu='layout';ArenaPad.edit();}
   else if('back'in d){
-    if(!view&&!online)selectFighter();
+    if(menu==='settings'&&view&&view.winnerSeat!==-2)result();
+    else if(!view&&!online)selectFighter();
     else show('','');
   }else{
     if('sound'in d)sound=!sound;
@@ -94,8 +95,7 @@ window.gameControl=kind=>{
   if(kind==='release')release();
   if(kind==='settings'&&ready){
     if(menu==='layout'){ArenaPad.close(false);return;}
-    if(view&&view.winnerSeat!==-2)result();
-    else settings();
+    settings();
   }
 };
 window.gameVisible=value=>{
