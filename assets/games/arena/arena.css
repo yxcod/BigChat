@@ -53,7 +53,6 @@ button{color:inherit;border:none;font:inherit;cursor:pointer}
 #controls #punch svg{width:55%;height:55%}
 #controls #power{--edge:#ffbd77;--inner:#dc6d43;--outer:#6c1d3cde}
 #controls #power.ice{--edge:#a6f8ff;--inner:#39c7f7;--outer:#183d87d9}
-#controls #guard{--edge:#aee7ff;--inner:#458fcada;--outer:#172d56df}
 #power:not(.ice) .snow,#power.ice .flame,#power.cool svg{display:none}
 #controls #power.cool{--inner:#243353;--outer:#080f27bf;--edge:#afbbd8}
 #controls #power.cool small{font:italic 900 .34em Arial;color:#fff5d6}
@@ -138,3 +137,12 @@ p{margin:8px auto 12px;color:#d6e0ff;font-size:clamp(13px,3.7vh,17px);line-heigh
 #power[data-hero="2"] .rock,#power[data-hero="3"] .wind,#power[data-hero="4"] .flash,
 #power[data-hero="5"] .water,#power[data-hero="6"] .flower{display:block}
 #controls #power[data-hero]:not(.cool):not(.hiddenMove){--edge:var(--heroColor);--inner:var(--heroColor);--outer:#221b45df}
+.status.defending{color:#bbfaff;background:#042a4eec;box-shadow:inset 0 0 0 1px #6be9ff95}
+.status.warning{color:#fff4d5;background:#872016ee;box-shadow:inset 0 0 0 1px #ffad5f}
+@media(max-height:400px){
+  .settings #panel{max-width:min(94vw,640px);padding:6px 2vw}
+  .settings .moves{font-size:clamp(11px,3.5vh,14px);line-height:1.45}
+  .settings h1{font-size:clamp(17px,5.4vh,24px);margin-bottom:3px}
+  .settings p{margin:4px auto}
+  .settings #panel button{padding:5px 12px;margin:2px;min-height:34px;font-size:14px}
+}

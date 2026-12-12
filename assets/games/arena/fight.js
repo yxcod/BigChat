@@ -9,7 +9,7 @@ const vitals=sides.map(el=>({
   bar:el.querySelector('em'),rage:el.querySelector('s'),energy:el.querySelector('output'),
   status:el.querySelector('.status'),wins:el.querySelectorAll('u')
 }));
-let legacy=false;
+let legacy=false,oldGuard=false;
 let sound=params.get('sound')!=='off',level=Number(params.get('level')??1);
 let match,view,previous,seat=0,held=0,clock=0,ai=0,last=0,arrived=0,lastSent=0;
 let visible=true,menu='',audio,finishAt=0,names=[],ready=false,raf;
@@ -28,8 +28,12 @@ document.addEventListener('pointerdown',()=>{
   }catch(_){}
 },true);
 function send(keys){
-  if(online) host({type:'arenaInput',keys:legacy?keys&255:keys});
-  else match?.input(0,keys);
+  if(online){
+    // Older rooms only understand stationary guard (bit 4).
+    const p=view?.fighters[seat];
+    if(oldGuard&&p&&!p.y&&keys===(p.dir>0?1:2))keys=4;
+    host({type:'arenaInput',keys:legacy?keys&255:keys});
+  }else match?.input(0,keys);
   lastSent=performance.now();
 }
 function release(){ArenaPad.release();}
@@ -87,8 +91,10 @@ function settings(){
     '<b>'+first.name+'</b> '+describe(first)+'　<b>'+second.name+'</b> '+describe(second)+'<br>'+
     '<b>秘技 '+secret.name+'</b>　下推＋'+first.name+'　'+describe(secret)+'<br>'+
     '<b>大招 '+ultimate.name+'</b>　'+hero.ultimate+'<br>'+
-    '地面普攻打出伤害怒气 +20，击飞或眩晕时 −15。满怒后点击攻击上方的金色大招键。超时按剩余生命比例判胜。';
-  show('settings','<h1>对战设置</h1><p class="moves">'+guide+'</p>'+
+    '普攻命中 +20 怒气，击飞或眩晕 −15。满怒后点击金色大招键。超时按剩余生命比例判胜。';
+  const defense=oldGuard?'旧版房间 · 单独向后推摇杆原地格挡':
+    '<b>后退格挡</b>　只向后推摇杆，承受约 15% 伤害。<br>连续 4 击被挡，进攻方疲劳 0.5 秒。停手超过 0.75 秒清零。';
+  show('settings','<h1>对战设置</h1><p class="moves">'+guide+'<br>'+defense+'</p>'+
     (online?'<p>联网对局继续计时</p>':['轻松','标准','挑战'].map((l,i)=>'<button data-level="'+i+'" class="'+(level===i?'primary':'')+'">'+l+'</button>').join(''))+
     '<button data-sound>音效 '+(sound?'开':'关')+'</button><br><button data-layout>自定义按键</button>'+
     (!online&&match?'<button data-select>重选角色</button>':'')+
@@ -150,6 +156,7 @@ window.setGameState=next=>{
   // arbitrate its own rules. Never invent meter or skills on that connection.
   if(!view){
     legacy=next.fighters.every(p=>p.maxHp==null&&p.id<=1);
+    oldGuard=next.fighters[0].pressure==null;
     document.body.classList.toggle('legacy',legacy);
   }
   if(view&&next.roundTick<view.roundTick){
@@ -183,10 +190,14 @@ function hud(t){
         v.rage.classList.toggle('full',p.rage===100);
         text(v.energy,String(p.rage));
       }
-      const status=p.pose===14?'击飞':p.pose===15?'眩晕 '+((p.lock-p.age)/60).toFixed(1)+'s':
+      const status=p.fatigue?'疲劳 '+(Math.ceil(p.fatigue*10/Arena.rate)/10).toFixed(1)+'s':
+        p.pose===2?(oldGuard?'格挡':'后退格挡'):p.pressure?'被挡 '+p.pressure+'/'+Arena.pressureLimit:
+        p.pose===14?'击飞':p.pose===15?'眩晕 '+((p.lock-p.age)/60).toFixed(1)+'s':
         p.buffLeft?['','','','','霸体','疾速','增伤','回复'][p.buff]+' '+Math.ceil(p.buffLeft/60)+'s':
         p.resist?'抗控':'';
       text(v.status,ended||pause?'':status);
+      v.status.classList.toggle('warning',!!p.fatigue||p.pressure===Arena.pressureLimit-1);
+      v.status.classList.toggle('defending',p.pose===2);
       v.wins.forEach((pip,n)=>pip.classList.toggle('won',n<view.score[i]));
     });
     const seconds=legacy?60:90;

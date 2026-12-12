@@ -24,6 +24,7 @@ void main() {
       'fight.js',
       'rules.js',
       'paint.js',
+      'effects.js',
       'arena.css',
       'blaze.webp',
       'frost.webp',

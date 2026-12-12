@@ -14,9 +14,9 @@ function pad() {
       classList: {toggle() {}, add() {}, remove() {}},
     };
   }
-  const buttons = ['stick', 'guard', 'jump', 'punch', 'power', 'alt', 'ultimate'].map((name, i) => {
+  const buttons = ['stick', 'jump', 'punch', 'power', 'alt', 'ultimate'].map((name, i) => {
     const el=element(name);
-    el.dataset.key = [0, 4, 8, 16, 32, 256, 512][i];
+    el.dataset.key = [0, 8, 16, 32, 256, 512][i];
     return el;
   });
   const document = {

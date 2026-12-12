@@ -8,10 +8,10 @@ const ArenaPad=(()=>{
   const toolbar=document.querySelector('.tools'),slider=byId('size');
   const fingers=new Map(), keyboard=new Map();
   const bindings={ArrowLeft:1,KeyA:1,ArrowRight:2,KeyD:2,KeyS:128,ArrowDown:128,
-    KeyW:64,ArrowUp:64,Space:8,KeyL:4,KeyJ:16,KeyK:32,KeyI:256,KeyU:512};
+    KeyW:64,ArrowUp:64,Space:8,KeyJ:16,KeyK:32,KeyI:256,KeyU:512};
   const defaults={
-    stick:[.237,.223,.353],guard:[-.395,.113,.157],jump:[-.313,.506,.154],
-    punch:[-.164,.153,.222],power:[-.354,.312,.161],alt:[-.538,.239,.16]
+    stick:[.237,.223,.353],jump:[-.313,.506,.154],
+    punch:[-.164,.153,.222],power:[-.382,.318,.169],alt:[-.407,.118,.169]
   };
   const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
   let options,saved={},draft=null,selected=stick,drag=null,steering=null,keys=0;

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const {Match, bot, heroes, countdown, endTick, intermission, rate} =
   require('../../../assets/games/arena/rules.js');
 
-const LEFT = 1, RIGHT = 2, GUARD = 4, JUMP = 8, HIT = 16, SKILL = 32, UP = 64, LOW = 128, ALT = 256, ULT = 512;
+const LEFT = 1, RIGHT = 2, JUMP = 8, HIT = 16, SKILL = 32, UP = 64, LOW = 128, ALT = 256, ULT = 512;
 function advance(m, ticks, a = 0, b = 0) {
   for (let i = 0; i < ticks && m.winnerSeat === -2; i++) {
     m.input(0, a);
@@ -25,8 +25,10 @@ test('countdown, a brief jump attack between ticks, and guard', () => {
   assert.equal(a.pose, 5);
   assert.equal(b.hp, 266);
   advance(m, 35);
-  advance(m, 200, RIGHT | HIT, GUARD);
-  assert.equal(b.hp, 266);
+  advance(m, 200, RIGHT | HIT, RIGHT);
+  assert.equal(b.hp, 260);
+  assert.equal(b.blocked, true);
+  assert.equal(a.rage,0);
 });
 
 test('stick directions modify attacks, including a tap near the end of recovery', () => {
@@ -63,8 +65,9 @@ test('a sweep misses an airborne opponent, block stops a rising attack', () => {
   advance(m, 13, LOW | HIT, JUMP);
   assert.equal(m.fighters[1].hp, 280);
   advance(m, 32);
-  advance(m, 14, UP | HIT, GUARD);
-  assert.equal(m.fighters[1].hp, 280);
+  advance(m, 14, UP | HIT, RIGHT);
+  const [,b]=m.fighters;
+  assert.deepEqual([b.hp,b.pose,b.y,b.blocked],[278,2,0,true]);
 });
 
 test('ice projectile and dash have distinct ranges, time wins one round only', () => {
@@ -161,7 +164,7 @@ test('only damaging grounded normals build rage, independent of projectile landi
     assert.equal(m.fighters[0].rage,0);
   }
   const guard=closeRange();
-  advance(guard,9,HIT,GUARD);
+  advance(guard,9,HIT,RIGHT);
   assert.equal(guard.fighters[0].rage,0);
   const miss=new Match(1,0);
   advance(miss,countdown+15,HIT);
@@ -242,8 +245,8 @@ test('ultimates apply damage, long control, armor, speed, burst or capped healin
     if(id===3){
       advance(m,30);
       const x=a.x;
-      advance(m,1,LEFT);
-      assert.equal(a.x,x-10);
+      advance(m,1,RIGHT);
+      assert.equal(a.x,x+10);
     }
     if(id===4){
       advance(m,30);advance(m,5,HIT);
@@ -262,4 +265,83 @@ test('timeout compares health percentages, even between the heaviest and lightes
   advance(m,endTick);
   assert.equal(m.roundWinner,1);
   assert.equal(endTick-countdown,90*rate);
+});
+
+test('relative retreat switches sides and never blocks while attacking or in the air',()=>{
+  const m=closeRange();
+  const [a,b]=m.fighters;
+  advance(m,10,LEFT,RIGHT);
+  assert.deepEqual([a.x,a.pose,b.x,b.pose],[420,2,515,2]);
+  [a.x,b.x]=[b.x,a.x];
+  advance(m,1,LEFT,RIGHT);
+  assert.deepEqual([a.pose,b.pose],[1,1]);
+  advance(m,1,RIGHT,LEFT);
+  assert.deepEqual([a.pose,b.pose],[2,2]);
+  advance(m,1,RIGHT|HIT,LEFT|JUMP);
+  assert.deepEqual([a.pose,b.pose],[4,3]);
+  advance(m,6,RIGHT,LEFT);
+  assert.equal(b.pose,3);
+});
+
+function edgeDuel(){
+  const m=closeRange();
+  m.fighters[0].x=880;
+  m.fighters[1].x=952;
+  return m;
+}
+test('four blocked hits give the defender 30 ticks to counter despite buffered input or full rage',()=>{
+  const m=edgeDuel(),[a,b]=m.fighters;
+  a.rage=100;
+  for(let n=1;n<=4;n++){
+    advance(m,n===1?4:16,HIT,RIGHT);
+    assert.equal(b.hp,b.maxHp-2*n);
+    assert.equal(a.pressure,n%4);
+    assert.equal(a.fatigue,n===4?30:0);
+  }
+  assert.equal(a.canUlt,false);
+  advance(m,4,ULT|JUMP|ALT,HIT);
+  assert.equal(a.hp,a.maxHp-11);
+  assert.equal(b.rage,20);
+  advance(m,25,LEFT|JUMP|HIT|SKILL);
+  assert.deepEqual([a.fatigue,a.pose,a.y,a.rage,a.cool,a.altCool],[1,16,0,100,0,0]);
+  advance(m,1,HIT);
+  assert.deepEqual([a.fatigue,a.pose],[0,4]);
+});
+
+test('pressure counts separate contacts only, expires and resets on a clean hit or a new round',()=>{
+  const m=edgeDuel(),[a,b]=m.fighters;
+  advance(m,4,HIT,RIGHT);
+  advance(m,45,0,RIGHT);
+  assert.equal(a.pressure,1);
+  advance(m,1,0,RIGHT);
+  assert.equal(a.pressure,0);
+  advance(m,8,ALT,RIGHT);
+  assert.deepEqual([a.pressure,b.pose,b.damage],[1,2,3]);
+  advance(m,25,0,RIGHT);
+  advance(m,4,HIT);
+  assert.equal(a.pressure,0);
+  advance(m,16,HIT,RIGHT);
+  assert.equal(a.pressure,1);
+  advance(m,4,0,HIT);
+  assert.equal(a.pressure,0);
+  a.x=300;
+  advance(m,80,HIT,RIGHT);
+  assert.equal(a.pressure,0);
+  a.x=880;
+  advance(m,95,HIT,RIGHT);
+  m.roundTick=endTick-1;
+  advance(m,intermission+1);
+  assert.ok(m.fighters.every(f=>!f.pressure&&!f.fatigue&&!f.blocked));
+});
+
+test('guarded projectile deals chip once and can end a round without awarding rage',()=>{
+  const m=new Match(1,0);
+  const [a,b]=m.fighters;
+  advance(m,countdown);
+  advance(m,65,SKILL,RIGHT);
+  assert.deepEqual([a.rage,a.pressure,b.damage,b.blocked],[0,1,3,true]);
+  advance(m,150,RIGHT,RIGHT);
+  b.hp=1;
+  advance(m,8,HIT,RIGHT);
+  assert.deepEqual([a.rage,b.hp,m.roundWinner],[0,0,0]);
 });

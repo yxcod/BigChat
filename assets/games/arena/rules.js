@@ -1,10 +1,11 @@
 'use strict';
 // Mirrors Arena.cpp. The local simulation is only used for solo play.
 const Arena = (() => {
-  const L=1, R=2, BLOCK=4, JUMP=8, HIT=16, SKILL=32, UP=64, LOW=128, ALT=256, ULT=512;
+  const L=1, R=2, LEGACY_GUARD=4, JUMP=8, HIT=16, SKILL=32, UP=64, LOW=128, ALT=256, ULT=512;
   const IDLE=0, WALK=1, GUARD=2, AIR=3, PUNCH=4, KICK=5, SPECIAL=6, HURT=7, DOWN=8,
-    RISING=9, SWEEP=10, BURST=11, SECRET=12, FINISHER=13, LAUNCHED=14, STUNNED=15;
+    RISING=9, SWEEP=10, BURST=11, SECRET=12, FINISHER=13, LAUNCHED=14, STUNNED=15, TIRED=16;
   const rate=60, countdown=rate*2, endTick=countdown+90*rate, intermission=90;
+  const pressureLimit=4, pressureWindow=rate*3/4, fatigueTicks=rate/2;
   const Dash=1, Bolt=2, Wave=3, Armor=4, Haste=5, Fury=6, Regen=7;
   const casts=[SPECIAL,BURST,SECRET,FINISHER];
   // Power is speed, wave radius or buff duration. Control is stun ticks or negative launch speed.
@@ -56,10 +57,10 @@ const Arena = (() => {
   const durations=[0,0,0,0,0,21,30,8,0,26,23,30,30,38];
   function duration(f){
     if(f.pose===PUNCH)return f.buff===Haste?10:heroes[f.id].tempo;
-    return durations[f.pose]??f.lock;
+    return f.pose===LAUNCHED||f.pose===STUNNED?f.lock:durations[f.pose]||0;
   }
   function canUlt(f){
-    return f.rage===100&&!f.y&&(!duration(f)||(f.pose===PUNCH&&f.connected))&&
+    return !f.fatigue&&f.rage===100&&!f.y&&(!duration(f)||(f.pose===PUNCH&&f.connected))&&
       (heroes[f.id].moves[3].kind!==Bolt||f.orb<0);
   }
   const clamp=x=>Math.max(48,Math.min(952,x));
@@ -68,6 +69,7 @@ const Arena = (() => {
     const hp=heroes[id].hp;
     return {id,x,dir,y:0,vy:0,hp,maxHp:hp,pose:IDLE,age:0,cool:0,orb:-1,orbDir:1,
       rage:0,altCool:0,secretCool:0,orbSlot:0,orbDamage:0,buff:0,buffLeft:0,lock:0,resist:0,canUlt:false,
+      pressure:0,pressureUntil:0,fatigue:0,blocked:false,
       held:0,pressed:0,lastInput:0,hit:-1,damage:0,connected:false,buffered:0,expires:0};
   }
   function pose(p,value){
@@ -76,6 +78,8 @@ const Arena = (() => {
   function move(f,dir,tick){
     const hero=heroes[f.id];
     f.age++;
+    if(tick>f.pressureUntil)f.pressure=0;
+    if(f.fatigue)f.fatigue--;
     if(f.cool)f.cool--;
     if(f.altCool)f.altCool--;
     if(f.secretCool)f.secretCool--;
@@ -93,7 +97,10 @@ const Arena = (() => {
       if(f.orb<0||f.orb>1000)f.orb=-1;
     }
     if(duration(f)&&f.age>=duration(f))pose(f,IDLE);
-    if((keys&ULT)&&canUlt(f)){
+    if(f.fatigue){
+      f.buffered=0;
+      if(!duration(f))pose(f,TIRED);
+    }else if((keys&ULT)&&canUlt(f)){
       f.dir=dir;f.buffered=f.rage=0;pose(f,FINISHER);
       const ult=hero.moves[3];
       if(ult.kind>=Armor){f.buff=ult.kind;f.buffLeft=ult.power;}
@@ -101,8 +108,11 @@ const Arena = (() => {
       if(f.buffered&&tick<=f.expires)keys=(keys&~(UP|LOW))|f.buffered;
       f.buffered=0;
       f.dir=dir;
-      if(!f.y&&(keys&BLOCK))pose(f,GUARD);
-      else{
+      const back=dir>0?L:R;
+      if(!f.y&&(keys===back||keys===LEGACY_GUARD)){
+        pose(f,GUARD);
+        f.x-=dir*Math.max(1,Math.floor(hero.speed/3));
+      }else{
         if(!f.y&&(keys&JUMP))f.vy=16;
         const air=f.y||f.vy;
         const dx=Number(!!(keys&R))-Number(!!(keys&L));
@@ -158,11 +168,14 @@ const Arena = (() => {
   function takeHit(f,hit,away,tick){
     if(!hit)return;
     f.hit=tick;
-    f.damage=f.pose===GUARD?0:f.buff===Armor?Math.ceil(hit.damage/2):hit.damage;
-    if(f.buff!==Armor)f.x=clamp(f.x+away*(f.damage?20:8));
-    if(!f.damage)return;
+    f.blocked=f.pose===GUARD;
+    const damage=f.buff===Armor?Math.ceil(hit.damage/2):hit.damage;
+    f.damage=f.blocked?Math.max(1,Math.floor((damage*15+50)/100)):damage;
+    if(f.buff!==Armor)f.x=clamp(f.x+away*(f.blocked?4:20));
     f.hp=Math.max(0,f.hp-f.damage);
     if(!f.hp){pose(f,DOWN);return;}
+    if(f.blocked)return;
+    f.pressure=0;
     if(f.buff===Armor||f.pose===FINISHER||f.pose===LAUNCHED||f.pose===STUNNED)return;
     if(hit.control&&!f.resist){
       f.rage=Math.max(0,f.rage-15);
@@ -173,6 +186,17 @@ const Arena = (() => {
     }else if(f.resist<=48){
       pose(f,HURT);f.age=0;
     }
+  }
+  function pressureOnBlock(attacker,target,tick){
+    if(target.hit!==tick)return;
+    if(!target.blocked){attacker.pressure=0;return;}
+    if(++attacker.pressure<pressureLimit){
+      attacker.pressureUntil=tick+pressureWindow;
+      return;
+    }
+    attacker.pressure=attacker.buffered=0;
+    attacker.fatigue=fatigueTicks;
+    if(attacker.pose!==STUNNED&&attacker.pose!==LAUNCHED)pose(attacker,TIRED);
   }
   class Match {
     constructor(first,second){
@@ -221,6 +245,10 @@ const Arena = (() => {
       }
       takeHit(a,hits[0],-d,this.tick);takeHit(b,hits[1],d,this.tick);
       const active=a.hp&&b.hp&&this.roundTick<endTick;
+      if(active){
+        pressureOnBlock(a,b,this.tick);
+        pressureOnBlock(b,a,this.tick);
+      }
       a.canUlt=!!active&&canUlt(a);b.canUlt=!!active&&canUlt(b);
       if(active)return;
       const balance=a.hp*b.maxHp-b.hp*a.maxHp;
@@ -242,8 +270,11 @@ const Arena = (() => {
     const inRange=skill=>skill.kind===Bolt?dist<710:skill.kind===Dash?dist<skill.power*12+90:
       skill.kind===Wave?dist<skill.power-10:true;
     const moves=heroes[ai.id].moves;
+    if(ai.fatigue)return 0;
     if(ai.canUlt&&inRange(moves[3])&&(moves[3].kind!==Regen||ai.hp<ai.maxHp-32))return ULT;
-    if(danger&&Math.random()<[.15,.46,.76][level])return BLOCK;
+    if(you.fatigue&&level>0)return dist<=108?HIT:forward;
+    if(danger&&Math.random()<[.15,.46,.76][level])return forward===L?R:L;
+    if(ai.pressure===pressureLimit-1&&you.pose===GUARD&&level===2)return 0;
     if(Math.random()<[.32,.15,.04][level])return 0;
     if(ai.y&&dist<215)return forward|HIT;
     if(dist<=108&&Math.random()<.62)return HIT;
@@ -256,6 +287,6 @@ const Arena = (() => {
     if(dist<260&&Math.random()<.23)return forward|JUMP;
     return forward;
   }
-  return {Match,bot,rate,countdown,endTick,intermission,heroes,casts,Dash,Bolt,Wave};
+  return {Match,bot,rate,countdown,endTick,intermission,pressureLimit,fatigueTicks,heroes,casts,Dash,Bolt,Wave};
 })();
 if(typeof module!=='undefined')module.exports=Arena;

@@ -8,6 +8,7 @@ const ArenaArt=(()=>{
   });
   let height,floor,size,jump,shake=0;
   const sparks=[];
+  const fx=arenaEffects(g,glow);
   const lastHit=[-1,-1],lastPose=[-1,-1];
   function resize(){
     const dpr=Math.min(devicePixelRatio,1.75);
@@ -37,6 +38,7 @@ const ArenaArt=(()=>{
         return p.age<(kind===Arena.Bolt?9:5)?11:p.age<21?12:10;
       }
       case 14:case 15:return 13;
+      case 16:return 14;
       case 7:return 13;
       case 8:return 14;
       case 9:return p.age<4?5:p.age<=15?(p.id?7:15):10;
@@ -56,7 +58,7 @@ const ArenaArt=(()=>{
     }
   }
   function reset(){
-    sparks.length=0;lastHit.fill(-1);lastPose.fill(-1);shake=0;
+    fx.reset();sparks.length=0;lastHit.fill(-1);lastPose.fill(-1);shake=0;
   }
   // A rising crescent follows the fist/heel. The low sweep skims the floor.
   function trail(p,color){
@@ -89,28 +91,14 @@ const ArenaArt=(()=>{
   // The effects run off simulation age, including for late network snapshots.
   function castEffect(p,skill,color,t){
     const phase=p.age/(p.pose===13?38:30);
-    const amount=Math.sin(phase*Math.PI),r=size*.55;
+    const amount=Math.sin(phase*Math.PI);
     g.save();
     g.globalCompositeOperation='lighter';
-    glow(0,-r,size*.75,color+'88');
+    glow(0,-size*.55,size*.75,color+'88');
     g.globalAlpha=amount;
-    if(p.pose===13){
-      const beam=g.createLinearGradient(0,-height,0,0);
-      beam.addColorStop(0,'transparent');beam.addColorStop(.8,color+'66');beam.addColorStop(1,'#fff2ba');
-      g.fillStyle=beam;g.fillRect(-r*.8,-height,r*1.6,height);
-      for(let j=0;j<10;j++){
-        const q=(phase*2+j*.31)%1;
-        g.fillStyle=j%2?'#fffbd2':color;
-        g.fillRect(Math.sin(j*5.23)*r,-height*q,2+j%4,24+48*q);
-      }
-    }
+    if(p.pose===13)fx.crest(p,size,color,phase);
     if(skill.kind===Arena.Dash){
-      for(let j=0;j<9;j++){
-        const y=-size*(.16+j*.081);
-        g.fillStyle=j%3?color+'b0':'#fffad5';
-        g.beginPath();g.moveTo(-size*(.5+amount*(1+j%3*.37)),y+10);
-        g.lineTo(60,y-6);g.lineTo(34,y+2);g.fill();
-      }
+      fx.dash(p,size,color);
     }else if(skill.kind===Arena.Wave){
       for(let j=0;j<3;j++){
         const k=Math.min(1,Math.max(0,(p.age-j*2)/12));
@@ -177,9 +165,11 @@ const ArenaArt=(()=>{
     if(p.hit!==lastHit[i]){
       lastHit[i]=p.hit;
       if(p.hit>=0&&tick-p.hit<10){
-        burst(x+28*p.dir,y-size*.54,p.damage?'#ffa535':'#59f9ff',p.damage?25:13);
-        shake=p.damage>15?9:p.damage?5:1;
-        tone(p.damage?125:670,p.damage?45:340,.14);
+        const blocked=p.blocked??!p.damage;
+        burst(x+28*p.dir,y-size*.54,blocked?'#63daff':'#ffb342',blocked?6:13);
+        shake=Math.max(shake,blocked?1:p.damage>15?8:4);
+        if(blocked){tone(1020,570,.09);tone(630,285,.16);}
+        else tone(125,45,.14);
       }
     }
     if(lastPose[i]!==p.pose){
@@ -188,6 +178,7 @@ const ArenaArt=(()=>{
         burst(x,y-size*.45,color,45);shake=9;
         tone(95,590,.3);tone(330,60,.56);
       }else if(skill)tone(skill.kind===Arena.Bolt?390:155,skill.kind===Arena.Wave?80:880,.26);
+      else if(p.pose===16)tone(360,85,.34);
       else if(p.pose===14)tone(145,520,.28);
       else if(p.pose===15)tone(940,455,.32);
       else if(p.pose===9||p.pose===10)tone(p.pose===9?200:620,p.pose===9?920:120,.17);
@@ -195,13 +186,17 @@ const ArenaArt=(()=>{
     }
     g.save();
     g.translate(x,y);g.scale(p.dir,1);
+    if(!result)fx.footwork(p,size,tick);
     if(!result&&p.buffLeft)aura(p,color,t);
     if(!result&&skill)castEffect(p,skill,color,t);
     if(image.complete&&image.naturalWidth){
       const w=image.naturalWidth/4,h=image.naturalHeight/4;
       g.save();
       const lift=k===0?Math.sin(t*.006)*1.6:0;
-      if(!result&&(p.pose===14||p.pose===15)){
+      if(!result&&p.pose===2){
+        const recoil=p.blocked&&p.hit>=0?Math.max(0,1-(tick-p.hit)/9):0;
+        g.translate(-9*recoil,Math.sin(p.age*.34)*1.8);
+      }else if(!result&&(p.pose===14||p.pose===15)){
         g.translate(0,-size*.48);
         g.rotate(p.pose===14?-.76*Math.sin(Math.PI*p.age/p.lock):.12*Math.sin(p.age*.32));
         g.translate(0,size*.48);
@@ -225,36 +220,31 @@ const ArenaArt=(()=>{
       if(!result&&(p.pose===9||p.pose===10))trail(p,color);
     }
     if(!result&&p.pose===15)dizzy(t);
-    if(p.pose===2&&!result){
-      g.strokeStyle='#98ecff';g.lineWidth=4;g.shadowBlur=12;g.shadowColor='#28ceff';
-      g.beginPath();g.arc(-size*.16,-size*.53,size*.52,-.84,.84);g.stroke();g.shadowBlur=0;
-    }
+    if(p.pose===2&&!result)fx.shield(p,size,tick);
+    if(p.pose===16&&!result)fx.tired(p,size,tick);
     g.restore();
-    if(!result && p.y<20 && own && p.pose!==15){
+    if(!result && p.y<20 && own && p.pose!==15 && !p.fatigue){
       g.fillStyle='#ffed76';g.strokeStyle='#28142e';g.lineWidth=2;
       const top=y-size-5+Math.sin(t*.006)*3;
       g.beginPath();g.moveTo(x-10,top-13);g.lineTo(x+10,top-13);g.lineTo(x,top);g.closePath();g.fill();g.stroke();
     }
-    if(p.orb>=0&&!result){
-      g.save();g.translate(p.orb,floor-size*.49);g.scale(p.orbDir,1);
-      g.globalCompositeOperation='lighter';
-      if(p.orbSlot===3)g.scale(1.48,1.48);
-      glow(0,0,54,color);
-      for(let j=0;j<7;j++){
-        g.fillStyle=j%2?color+'ba':'#fffede99';
-        g.beginPath();g.moveTo(-60-Math.random()*40,j*6-18);
-        g.lineTo(10,0);g.lineTo(-12,j*8-24);g.fill();
-      }
-      g.rotate(t*.01);g.fillStyle='#d7ffff';g.fillRect(-14,-14,28,28);g.restore();
-    }
+    if(p.orb>=0&&!result)fx.projectile(p,floor,size,tick);
+  }
+  function damageNumber(p,x,y,tick){
     const age=tick-p.hit;
-    if(p.hit>=0&&age<26&&!result){
-      g.save();
-      g.fillStyle=p.damage?'#ffe488':'#b5ffff';g.font='italic 900 28px sans-serif';
-      g.textAlign='center';g.strokeStyle='#28132e';g.lineWidth=5;
-      const text=p.damage?'-'+p.damage:'格挡',ty=Math.max(55,y-size*.82-1.55*age);
-      g.strokeText(text,x,ty);g.fillText(text,x,ty);g.restore();
-    }
+    if(p.hit<0||age<0||age>=25)return;
+    const blocked=p.blocked??!p.damage;
+    g.save();
+    const scale=Math.min(1,size/140)*(1+.25*Math.max(0,1-age/7));
+    const tx=Math.max(55,Math.min(945,x-28*p.dir));
+    g.translate(tx,Math.max(height*.26,y-size*.96-1.65*age));
+    g.scale(scale,scale);
+    g.globalAlpha=Math.min(1,(25-age)/7);
+    g.fillStyle=blocked?'#affaff':p.damage>=20?'#ffb94e':'#ffebab';
+    g.font=blocked?'italic 900 21px sans-serif':'italic 900 28px sans-serif';
+    g.textAlign='center';g.strokeStyle='#171029';g.lineJoin='round';g.lineWidth=5;
+    const label=(blocked?'格挡 ':'')+(p.damage?'-'+p.damage:'');
+    g.strokeText(label,0,0);g.fillText(label,0,0);g.restore();
   }
   function draw(state,prev,mix,seat,t,dt){
     g.clearRect(0,0,1000,height);
@@ -276,6 +266,10 @@ const ArenaArt=(()=>{
       const p=state.fighters[i],result=done?(winner===i?1:-1):0;
       actor(p,i,...xy[i],t,result,i===1&&p.id===state.fighters[0].id,i===seat,state.tick);
     }
+    if(!done)state.fighters.forEach((p,i)=>{
+      fx.impact(p,i,...xy[i],size,state.tick,state.fighters[1-i]);
+      damageNumber(p,...xy[i],state.tick);
+    });
     g.globalCompositeOperation='lighter';
     const step=dt/16.67;
     for(let i=sparks.length-1;i>=0;i--){

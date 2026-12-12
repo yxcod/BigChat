@@ -32,6 +32,7 @@ class GameRuntime {
     'game.html': 'text/html; charset=utf-8',
     'rules.js': 'application/javascript',
     'paint.js': 'application/javascript',
+    'effects.js': 'application/javascript',
     'fight.js': 'application/javascript',
     'controls.js': 'application/javascript',
     'arena.css': 'text/css',
@@ -170,7 +171,7 @@ class GameRuntime {
             event['layout'] is GameData) {
           // The loopback WebView port changes on each launch. Save outside its origin.
           final layout = event['layout'] as GameData;
-          const buttons = {'stick', 'punch', 'guard', 'jump', 'power', 'alt'};
+          const buttons = {'stick', 'punch', 'jump', 'power', 'alt'};
           if (layout.entries.every((entry) {
             final v = entry.value;
             return buttons.contains(entry.key) &&
