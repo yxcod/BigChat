@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'game_room.dart';
+import 'game_players.dart';
 import '../../utils/storageUtil.dart';
 
 // The session owns the controller so minimizing a game preserves its running engine.
@@ -17,6 +18,16 @@ class GameRuntime {
   WebViewController? controller;
   bool _closed = false, _ready = false;
   GameData? _state;
+  late final MahjongPlayers? players = game.id == 'mahjong'
+      ? MahjongPlayers((seat, data) {
+          if (!_ready || _closed) return;
+          controller
+              ?.runJavaScript(
+                'window.setMahjongPlayer($seat,${jsonEncode(data)})',
+              )
+              .catchError((Object _) {});
+        })
+      : null;
   static const _mahjongFiles = {
     'game.html': 'text/html; charset=utf-8',
     'rules.js': 'application/javascript',
@@ -121,6 +132,7 @@ class GameRuntime {
         final event = jsonDecode(msg.message);
         if (event['type'] == 'ready') {
           _ready = true;
+          players?.replay();
           update(_state);
           setVisible(_visible);
         } else if (event['type'] == 'preferences') {
@@ -187,6 +199,7 @@ class GameRuntime {
 
   void dispose() {
     _closed = true;
+    players?.clear();
     _server?.close(force: true);
     controller = null;
   }

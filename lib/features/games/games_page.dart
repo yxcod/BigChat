@@ -564,7 +564,9 @@ class _Lobby extends StatelessWidget {
         ListTile(
           leading: PlayerAvatar(p['user']),
           title: Text(
-            p['user'] == s.owner ? '我' : s.profile(p['user']).name,
+            p['user'] == s.owner && invite.game.id != 'mahjong'
+                ? '我'
+                : s.profile(p['user']).name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),

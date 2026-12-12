@@ -4,13 +4,40 @@ const {tile,name:tileName}=Tiles;
 const params=new URLSearchParams(location.search);
 const online=params.get('mode')==='online';
 const host=message=>window.GameHost?.postMessage(JSON.stringify(message));
-const seats=[0,1,2,3], winds='东南西北', labels=['月兔','小栗','云鹤','阿虎'];
+const seats=[0,1,2,3], winds='东南西北', bots=[null,'小栗','云鹤','阿虎'];
 const words={chi:'吃',peng:'碰',gang:'杠',add:'补杠',hidden:'暗杠',hu:'胡',pass:'过',discard:'出牌'};
 const tags={self:'自摸',win:'点和',rob:'抢杠胡',seven:'七对',pure:'清一色',triples:'碰碰胡',bloom:'杠上开花'};
 let level=Number(params.get('level')??1),sound=params.get('sound')!=='off', hints=params.get('hints')!=='off';
 let table,state,hand=[],selected=-1,visible=true,timer,audio,opened='',startTime=0,busy=false,release;
-const hero=i=>'<div class="portrait p'+i+'"><em>'+winds[i]+'</em></div>';
-const label=i=>i===state.seat?'我':online?winds[i]+'家':labels[i];
+const players=[];
+const human=i=>online || i===0;
+function hero(i){
+  const attrs=human(i)?`class="portrait human" data-photo="${i}"`:`class="portrait p${i}"`;
+  return `<div ${attrs}><em>${winds[i]}</em></div>`;
+}
+const label=i=>human(i)?'<span class="player-name" data-name="'+i+'"></span>':bots[i];
+// Profiles arrive separately from moves. Patch text and photos in place so
+// late responses never restart the timer, clear a selection or close a panel.
+function fillPlayers(root){
+  for(const el of root.querySelectorAll('[data-name]')){
+    const i=Number(el.dataset.name);
+    el.textContent=players[i]?.name || (i===state?.seat?'我':winds[i]+'家');
+  }
+  for(const el of root.querySelectorAll('[data-photo]')){
+    const i=Number(el.dataset.photo), player=players[i];
+    el.dataset.initial=player?.initial || winds[i];
+    el.style.backgroundImage=player?.photo?'url("'+player.photo+'")':'';
+    el.classList.toggle('has-photo',!!player?.photo);
+  }
+}
+window.setMahjongPlayer=(i,profile)=>{
+  if(!seats.includes(i) || !human(i) || typeof profile?.name!=='string')return;
+  players[i]={
+    name:profile.name.trim(),initial:profile.initial,
+    photo:/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(profile.photo)?profile.photo:''
+  };
+  fillPlayers(document);
+};
 const bySeat=d=>(state.seat+d)%4;
 const finished=()=>state.closed || state.winner!==-1;
 const canDiscard=()=>!finished() && state.turn===state.seat && state.source<0;
@@ -101,7 +128,7 @@ function renderFelt(){
   for(const d of seats){
     const i=bySeat(d), pos=['self','right','top','left'][d];
     const active=i===turn && !finished();
-    faces+='<div class="seat '+pos+(active?' active':'')+'">'+hero(i)+'<span class="label">'+label(i)+(i===0?' · 庄':'')+'</span></div>';
+    faces+='<div class="seat '+pos+(active?' active':'')+'">'+hero(i)+'<span class="label">'+label(i)+'</span></div>';
     if(d===0) faces+='<div class="melds">'+sets(i)+'</div>';
     else faces+='<div class="wall '+(d%2?'side':'')+(d===1?' rightWall':'')+'">'+tile(-1).repeat(counts[i])+sets(i)+'</div>';
     const r=rivers[i];
@@ -113,6 +140,7 @@ function renderFelt(){
   }
   $('dial').innerHTML=wind+'<strong>'+state.remaining+'</strong><small>余牌</small>';
   $('faces').innerHTML=faces;
+  fillPlayers($('faces'));
   $('discards').innerHTML=discards;
   $('mode').textContent=(online?'好友桌':'单人桌')+' · '+winds[seat]+'家';
 }
@@ -157,6 +185,7 @@ function info(){
     if(wait.length)text=(selected>=0?'打 '+tileName(hand[selected])+' 听':'听牌')+tiles(wait.slice(0,6))+(wait.length>6?' 等'+wait.length+'张':'');
   }
   $('info').innerHTML=text+'<strong id="clock"></strong>';
+  fillPlayers($('info'));
   clock();
 }
 function clock(){
@@ -257,6 +286,7 @@ function panel(kind){
     body='<h1>云月麻将</h1><p>四人单局，万、筒、条、风牌与箭牌共 136 张。东家坐庄，按东南西北轮流摸打。点选手牌，再点一次打出。标有「听」的牌打出后可听牌。</p><p>仅下家能吃，三家均可碰、杠、胡。胡优先，其次碰杠，最后吃。同级按座次，仅一人胡牌。过牌放弃本次响应。可暗杠、补杠、抢补杠，杠后补摸。</p><p>四组顺子或刻杠加一对将，或七个不同对子即可胡。底分 1，七对或碰碰胡加 2，清一色加 3，杠上开花加 1。自摸三家各付，点和由放铳者付。牌尽流局，积分仅作本局展示。</p><p>好友桌出牌 30 秒、响应 10 秒。超时自动打出最后一张或过牌，收起后继续计时。</p>';
   }
   $('panel').innerHTML=body+'<button class="ghost" data-close>返回牌桌</button>';
+  fillPlayers($('panel'));
   $('shade').hidden=false;
   if(kind==='result') [...$('panel').querySelectorAll('.row')].forEach((row,i)=>
     animate(row,[{opacity:0,transform:'translateX(-25px)'},{opacity:1,transform:'none'}],340,100+i*95));

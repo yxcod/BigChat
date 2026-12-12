@@ -26,7 +26,15 @@ header button{min-width:36px;height:34px;color:#fff1c7;font-size:13px}
 .portrait{position:relative;width:45px;height:45px;flex:none;border-radius:50%;background:url(players.webp) 0 0/200% 200%;border:2px solid #efc982;box-shadow:0 2px 5px #002724}
 .p1{background-position:100% 0}.p2{background-position:0 100%}.p3{background-position:100% 100%}
 .portrait em{position:absolute;bottom:-3px;right:-5px;background:#093f40;border-radius:50%;border:1px solid #e7ba68;font:bold 12px/18px serif;width:20px;text-align:center;color:var(--gold)}
-.p0 em{background:#af3420}
+.portrait.human{background:#184844 center/cover;display:grid;place-items:center;color:#ffedbf}
+.human:not(.has-photo):before{content:attr(data-initial);font-weight:bold}
+.human[data-photo="0"] em{background:#af3420}
+.seat [data-photo="0"]:after{content:"庄";position:absolute;left:-7px;top:-3px;padding:1px 4px;font:bold 12px/16px serif;border-radius:6px;background:linear-gradient(#fff3ac,#df9a38);color:#692c10;text-shadow:none;box-shadow:0 1px 3px #002724}
+.player-name{display:inline-block;max-width:10em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom;unicode-bidi:isolate}
+.seat .player-name{max-width:100%}
+.seat.left .player-name,.seat.right .player-name{max-width:58px}
+#info .player-name{max-width:25vw}
+.results .player-name{max-width:45%}
 .active .portrait{box-shadow:0 0 0 2px #ffedac,0 0 14px #ffd963;animation:pulse 1.3s ease-in-out infinite alternate}
 .active .label{color:#ffe29e}
 .label{font-weight:bold;max-width:82px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
@@ -104,6 +112,7 @@ article .negative{color:#a1d6c8}
   .seat.self{bottom:10px}
   .seat.top{top:10px}
   .seat.left,.seat.right{top:50%;width:86px;transform:translate(-50%,-50%);gap:9px;font-size:17px}
+  .seat.left .player-name,.seat.right .player-name{max-width:82px}
   .seat.left{left:8%}.seat.right{left:92%;right:auto}
   .seat.left .portrait,.seat.right .portrait{width:64px;height:64px}
   .wall{top:9px;--w:14px}

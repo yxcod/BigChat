@@ -2,7 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/cache/app_image_cache.dart';
-import '../../utils/gloabl.dart';
+import 'game_players.dart';
 import 'game_room.dart';
 import 'game_session.dart';
 
@@ -28,12 +28,8 @@ class PlayerAvatar extends StatelessWidget {
         ),
       ),
     );
-    var url = player.avatar;
-    if (url.isEmpty) return fallback;
-    if (!url.startsWith('https://') && !url.startsWith('http://')) {
-      if (GlobalUtil().token == null) return fallback;
-      url = GlobalUtil().getImageURL(user, url);
-    }
+    final url = gameAvatarUrl(user, player.avatar);
+    if (url == null) return fallback;
     return ClipOval(
       child: CachedNetworkImage(
         imageUrl: url,

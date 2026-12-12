@@ -71,6 +71,7 @@ class GameSession extends ChangeNotifier {
             : info.nickName!,
         avatar: info.avatar ?? cached.avatar,
       );
+      _updatePlayers();
       notifyListeners();
     } catch (_) {
       if (_generation == generation) _profiles.remove(user);
@@ -132,6 +133,7 @@ class GameSession extends ChangeNotifier {
   void setVisible(bool value) {
     visible = value;
     _expirePreview();
+    if (value) _updatePlayers();
     runtime?.setVisible(value);
     notifyListeners();
   }
@@ -146,6 +148,7 @@ class GameSession extends ChangeNotifier {
       (op, fields) => command(op, {...fields, 'revision': room?.revision}),
     );
     runtime = engine;
+    _updatePlayers();
     loading = true;
     engine.update(_boardState);
     try {
@@ -161,6 +164,10 @@ class GameSession extends ChangeNotifier {
       loading = false;
       notifyListeners();
     }
+  }
+
+  void _updatePlayers() {
+    runtime?.players?.update(owner, room, profile);
   }
 
   GameData? get _boardState {
