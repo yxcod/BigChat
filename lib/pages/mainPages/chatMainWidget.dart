@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'friendsPage.dart';
 import 'chatPage.dart';
 import 'ProfilePage.dart';
 import '../../api/getChatMessagesAPI.dart';
 import '../../utils/gloabl.dart';
+import '../../utils/WebSocketManager.dart';
+import '../../features/games/game_history.dart';
 import '../../model/messageModel.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_theme_context.dart';
@@ -26,6 +30,7 @@ class _BigchatMainPageState extends State<BigchatMainPage>
   int _currentIndex = 0;
   int _totalUnreadCount = 0;
   bool _wasBackgrounded = false;
+  WebSocketStatusSubscription? _historyConnection;
   final MomentNotificationCenter _momentNotificationCenter =
       MomentNotificationCenter.instance;
 
@@ -54,7 +59,16 @@ class _BigchatMainPageState extends State<BigchatMainPage>
 
     // 在页面构建完成后获取未读消息
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (widget.autoRefresh) _fetchUnreadMessages();
+      if (!mounted) return;
+      if (widget.autoRefresh) {
+        _fetchUnreadMessages();
+        unawaited(GameHistory.instance.syncAll());
+        _historyConnection = WebSocketManager().addStatusListener((status) {
+          if (status == WebSocketStatus.connected) {
+            unawaited(GameHistory.instance.syncAll(pendingOnly: true));
+          }
+        });
+      }
 
       // 检查是否有被移除群聊的信号
       final ModalRoute<dynamic>? route = ModalRoute.of(context);
@@ -71,6 +85,7 @@ class _BigchatMainPageState extends State<BigchatMainPage>
 
   @override
   void dispose() {
+    _historyConnection?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _momentNotificationCenter.removeListener(_handleMomentNotificationChanged);
     super.dispose();
@@ -89,6 +104,9 @@ class _BigchatMainPageState extends State<BigchatMainPage>
     }
     if (state == AppLifecycleState.resumed && _wasBackgrounded) {
       _wasBackgrounded = false;
+      if (widget.autoRefresh) {
+        unawaited(GameHistory.instance.syncAll(pendingOnly: true));
+      }
     }
   }
 

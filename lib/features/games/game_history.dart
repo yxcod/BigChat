@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../../utils/gloabl.dart';
+import '../../utils/http.dart';
 import '../../utils/storageUtil.dart';
 import 'game_room.dart';
 
@@ -186,7 +189,7 @@ class GameRecord {
     );
   }
 
-  String encode() => jsonEncode({
+  GameData toJson() => {
     'id': id,
     'at': endedAt.millisecondsSinceEpoch,
     'mode': mode.name,
@@ -196,63 +199,139 @@ class GameRecord {
     'rival': rival,
     'score': score,
     'detail': detail,
-  });
+  };
 
-  static GameRecord? decode(String raw) {
+  String encode() => jsonEncode(toJson());
+
+  static GameRecord? decode(Object? raw) {
     try {
-      final data = jsonDecode(raw) as GameData;
-      return GameRecord._(
-        id: data['id'],
-        endedAt: DateTime.fromMillisecondsSinceEpoch(data['at']),
-        mode: MatchMode.values.byName(data['mode']),
-        outcome: MatchOutcome.values.byName(data['outcome']),
-        opponent: data['opponent'],
-        mine: data['mine'],
-        rival: data['rival'],
-        score: data['score'],
-        detail: data['detail'],
+      return GameRecord.fromJson(
+        (raw is String ? jsonDecode(raw) : raw) as GameData,
       );
     } catch (_) {
       // A single unreadable entry must not obscure the rest of the log.
       return null;
     }
   }
+
+  factory GameRecord.fromJson(GameData data) => GameRecord._(
+    id: data['id'],
+    endedAt: DateTime.fromMillisecondsSinceEpoch(data['at']),
+    mode: MatchMode.values.byName(data['mode']),
+    outcome: MatchOutcome.values.byName(data['outcome']),
+    opponent: data['opponent'],
+    mine: data['mine'],
+    rival: data['rival'],
+    score: data['score'],
+    detail: data['detail'],
+  );
+}
+
+enum HistorySyncStatus { pending, syncing, synced, failed }
+
+// Store the visible log and its outstanding changes in one preference write.
+// Only changed records are uploaded, so another device's deletions survive a pull.
+class _HistoryCache {
+  _HistoryCache(this.rows, this.changed, this.removed);
+
+  final List<GameRecord> rows;
+  final Set<String> changed;
+  final Set<String> removed;
+
+  static _HistoryCache load(String key) {
+    final raw = StorageUtil.getString('game_history_v2_$key');
+    if (raw == null) {
+      final legacy =
+          StorageUtil.getStringList('game_history_v1_$key') ?? const [];
+      final rows = legacy
+          .map(GameRecord.decode)
+          .whereType<GameRecord>()
+          .toList();
+      return _HistoryCache(rows, {for (final row in rows) row.id}, {});
+    }
+    // A damaged local cache can still be repaired by pulling the server copy.
+    Object? data;
+    try {
+      data = jsonDecode(raw);
+    } on FormatException {
+      return _HistoryCache([], {}, {});
+    }
+    if (data case {
+      'rows': List items,
+      'changed': List dirty,
+      'removed': List deleted,
+    }) {
+      final rows = items
+          .map(GameRecord.decode)
+          .whereType<GameRecord>()
+          .toList();
+      final ids = {for (final row in rows) row.id};
+      return _HistoryCache(
+        rows,
+        dirty.whereType<String>().where(ids.contains).toSet(),
+        deleted.whereType<String>().toSet()..removeAll(ids),
+      );
+    }
+    return _HistoryCache([], {}, {});
+  }
+
+  Future<bool> save(String key) async {
+    final raw = jsonEncode({
+      'rows': rows,
+      'changed': changed.toList(),
+      'removed': removed.toList(),
+    });
+    final current = 'game_history_v2_$key';
+    if (StorageUtil.getString(current) != raw &&
+        !await StorageUtil.setString(current, raw)) {
+      return false;
+    }
+    final legacy = 'game_history_v1_$key';
+    if (StorageUtil.containsKey(legacy)) await StorageUtil.remove(legacy);
+    return true;
+  }
+
+  void forget(String id) {
+    changed.remove(id);
+    removed.add(id);
+  }
 }
 
 class GameHistory extends ChangeNotifier {
-  static final instance = GameHistory._();
-  GameHistory._();
+  static final instance = GameHistory._((body) async {
+    final response = await HttpUtil().post(
+      '/api/games/history/sync',
+      data: body,
+    );
+    return response.data as GameData;
+  });
+
+  GameHistory._(this._post);
+  @visibleForTesting
+  GameHistory.forTesting(Future<GameData> Function(GameData) post)
+    : this._(post);
+
   static const limit = 200;
+  final Future<GameData> Function(GameData) _post;
+  final _running = <String, Future<void>>{};
+  final _status = <String, HistorySyncStatus>{};
 
   String _key(String owner, BuiltInGame game) =>
-      'game_history_v1_${game.id}_${Uri.encodeComponent(owner)}';
+      '${game.id}_${Uri.encodeComponent(owner)}';
+
+  HistorySyncStatus status(String owner, BuiltInGame game) =>
+      _status[_key(owner, game)] ?? HistorySyncStatus.pending;
 
   List<GameRecord> read(String owner, BuiltInGame game) {
     if (owner.isEmpty || !game.supportsHistory) return const [];
-    final rows = StorageUtil.getStringList(_key(owner, game)) ?? const [];
-    return rows.map(GameRecord.decode).whereType<GameRecord>().toList();
+    return _HistoryCache.load(_key(owner, game)).rows;
   }
 
-  // A reply, a push and a sync can refer to the same match. Serialize writes
-  // including undo and clear so overlapping preference writes never lose a game.
+  // Serialize local writes only. A slow network must not block new results.
   Future<bool>? _pending;
-  Future<bool> _edit(
-    String owner,
-    BuiltInGame game,
-    bool Function(List<GameRecord>) change,
-  ) {
-    if (owner.isEmpty || !game.supportsHistory) return Future.value(false);
+  Future<bool> _serialize(Future<bool> Function() write) {
     final operation = (_pending ?? Future.value(true))
-        .then((_) async {
-          final rows = read(owner, game);
-          if (!change(rows)) return true;
-          final saved = await StorageUtil.setStringList(
-            _key(owner, game),
-            rows.take(limit).map((e) => e.encode()).toList(),
-          );
-          notifyListeners();
-          return saved;
-        })
+        .then((_) => write())
         .catchError((Object _) => false);
     _pending = operation;
     operation.then((_) {
@@ -261,23 +340,159 @@ class GameHistory extends ChangeNotifier {
     return operation;
   }
 
+  Future<bool> _edit(
+    String owner,
+    BuiltInGame game,
+    bool Function(_HistoryCache) change,
+  ) {
+    if (owner.isEmpty || !game.supportsHistory) return Future.value(false);
+    final key = _key(owner, game);
+    return _serialize(() async {
+      final cache = _HistoryCache.load(key);
+      if (!change(cache)) return true;
+      if (!await cache.save(key)) return false;
+      if (!_running.containsKey(key)) _status.remove(key);
+      notifyListeners();
+      unawaited(sync(owner, game));
+      return true;
+    });
+  }
+
   Future<bool> add(String owner, BuiltInGame game, GameRecord record) =>
-      _edit(owner, game, (rows) {
-        if (rows.any((e) => e.id == record.id)) return false;
-        rows.insert(0, record);
+      _edit(owner, game, (cache) {
+        if (cache.rows.any((e) => e.id == record.id)) return false;
+        cache.rows.insert(0, record);
+        cache.changed.add(record.id);
+        cache.removed.remove(record.id);
+        if (cache.rows.length > limit) {
+          cache.changed.remove(cache.rows.removeLast().id);
+        }
         return true;
       });
 
   Future<bool> reopen(String owner, BuiltInGame game, String id) =>
-      _edit(owner, game, (rows) {
-        final length = rows.length;
-        rows.removeWhere((e) => e.id == id && e.mode != MatchMode.online);
-        return rows.length != length;
+      _edit(owner, game, (cache) {
+        final length = cache.rows.length;
+        cache.rows.removeWhere((e) => e.id == id && e.mode != MatchMode.online);
+        if (cache.rows.length == length) return false;
+        cache.forget(id);
+        return true;
       });
 
   Future<bool> clear(String owner, BuiltInGame game) =>
-      _edit(owner, game, (rows) {
-        rows.clear();
+      _edit(owner, game, (cache) {
+        for (final row in cache.rows) {
+          cache.forget(row.id);
+        }
+        cache.rows.clear();
         return true;
       });
+
+  Future<void> syncAll({bool pendingOnly = false}) async {
+    final owner = GlobalUtil().userName ?? '';
+    if (owner.isEmpty) return;
+    await Future.wait([
+      for (final game in BuiltInGame.catalog.values)
+        if (game.supportsHistory &&
+            (!pendingOnly || status(owner, game) != HistorySyncStatus.synced))
+          sync(owner, game),
+    ]);
+  }
+
+  Future<void> sync(String owner, BuiltInGame game) {
+    final token = GlobalUtil().token;
+    if (owner.isEmpty ||
+        owner != GlobalUtil().userName ||
+        token == null ||
+        token.isEmpty ||
+        !game.supportsHistory) {
+      return Future.value();
+    }
+    final key = _key(owner, game);
+    bool current() =>
+        GlobalUtil().userName == owner && GlobalUtil().token == token;
+    final running = _running[key];
+    if (running != null) {
+      // A new login for the same account may overlap the previous session.
+      return running.then((_) async {
+        if (current() && status(owner, game) == HistorySyncStatus.pending) {
+          await sync(owner, game);
+        }
+      });
+    }
+    final job = Future.microtask(() async {
+      try {
+        while (current()) {
+          final before = StorageUtil.getString('game_history_v2_$key');
+          final cache = _HistoryCache.load(key);
+          final removed = cache.removed.take(limit).toList();
+          final reply = await _post({
+            'userName': owner,
+            'game': game.id,
+            'records': [
+              for (final row in cache.rows)
+                if (cache.changed.contains(row.id)) row.toJson(),
+            ],
+            'removed': removed,
+          });
+          final rows = _snapshot(reply, game, cache.changed, removed);
+          var again = false;
+          final saved = await _serialize(() async {
+            if (!current()) return false;
+            // Undo, clear or another result arrived while this request was in
+            // flight. Re-send the latest changes instead of replacing them.
+            if (StorageUtil.getString('game_history_v2_$key') != before) {
+              again = true;
+              return true;
+            }
+            cache.removed.removeAll(removed);
+            again = cache.removed.isNotEmpty;
+            rows.removeWhere((row) => cache.removed.contains(row.id));
+            return _HistoryCache(rows, {}, cache.removed).save(key);
+          });
+          if (!saved || !again) {
+            _status[key] = saved
+                ? HistorySyncStatus.synced
+                : HistorySyncStatus.failed;
+            break;
+          }
+        }
+      } catch (_) {
+        // Offline, an older server or a malformed reply: keep the durable queue.
+        _status[key] = HistorySyncStatus.failed;
+      } finally {
+        if (!current()) _status.remove(key);
+        _running.remove(key);
+        notifyListeners();
+      }
+    });
+    _running[key] = job;
+    _status[key] = HistorySyncStatus.syncing;
+    notifyListeners();
+    return job;
+  }
+
+  List<GameRecord> _snapshot(
+    GameData reply,
+    BuiltInGame game,
+    Set<String> changed,
+    List<String> removed,
+  ) {
+    if (reply['code'] != 100 || reply['game'] != game.id) {
+      throw const FormatException('Game history sync failed');
+    }
+    final rows = (reply['records'] as List)
+        .cast<GameData>()
+        .map(GameRecord.fromJson)
+        .toList();
+    final ids = {for (final row in rows) row.id};
+    if (rows.length > limit ||
+        ids.length != rows.length ||
+        ids.contains('') ||
+        removed.any(ids.contains) ||
+        (rows.length < limit && !ids.containsAll(changed))) {
+      throw const FormatException('Invalid game history snapshot');
+    }
+    return rows;
+  }
 }

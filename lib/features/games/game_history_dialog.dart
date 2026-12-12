@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
@@ -37,6 +39,19 @@ class _HistoryDialogState extends State<_HistoryDialog> {
   Color get background =>
       arena ? const Color(0xff111d34) : const Color(0xff122e27);
 
+  HistorySyncStatus get _syncStatus =>
+      history.status(widget.owner, widget.game);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _sync();
+    });
+  }
+
+  void _sync() => unawaited(history.sync(widget.owner, widget.game));
+
   Future<void> _clear() async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -44,7 +59,7 @@ class _HistoryDialogState extends State<_HistoryDialog> {
         backgroundColor: background,
         title: const Text('清空对战记录？', style: TextStyle(color: _paper)),
         content: Text(
-          '将删除当前账号在本机的全部《${widget.game.name}》记录，清空后无法恢复。',
+          '将清空当前账号下《${widget.game.name}》的所有本机记录，同步时也会删除云端对应记录。此操作无法撤销，不影响对手的战绩。',
           style: const TextStyle(color: _muted),
         ),
         actions: [
@@ -143,6 +158,7 @@ class _HistoryDialogState extends State<_HistoryDialog> {
             ),
           ),
         ),
+        _syncButton(),
         if (canClear)
           IconButton(
             tooltip: '清空对战记录',
@@ -161,6 +177,48 @@ class _HistoryDialogState extends State<_HistoryDialog> {
       ],
     ),
   );
+
+  Widget _syncButton() {
+    final (label, icon, hint) = switch (_syncStatus) {
+      HistorySyncStatus.pending => ('待同步', Icons.cloud_outlined, '同步战绩'),
+      HistorySyncStatus.syncing => ('同步中', Icons.sync_rounded, '正在同步战绩'),
+      HistorySyncStatus.synced => ('已同步', Icons.cloud_done_outlined, '刷新云端战绩'),
+      HistorySyncStatus.failed => (
+        '重试同步',
+        Icons.cloud_off_outlined,
+        '同步失败，点击重试',
+      ),
+    };
+    final color = _syncStatus == HistorySyncStatus.failed
+        ? _gold
+        : _syncStatus == HistorySyncStatus.synced
+        ? const Color(0xff83e8bc)
+        : _muted;
+    return Tooltip(
+      message: hint,
+      child: TextButton(
+        onPressed: _syncStatus == HistorySyncStatus.syncing ? null : _sync,
+        style: TextButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 5),
+          foregroundColor: color,
+          disabledForegroundColor: color,
+        ),
+        child: SizedBox(
+          width: 68,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              children: [
+                Icon(icon, size: 16),
+                const SizedBox(width: 4),
+                Text(label, style: const TextStyle(fontSize: 12)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _filters() => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -210,6 +268,8 @@ class _HistoryDialogState extends State<_HistoryDialog> {
       itemBuilder: (_, i) {
         if (i == 0) {
           if (rows.isEmpty) {
+            final syncing = _syncStatus == HistorySyncStatus.syncing;
+            final failed = _syncStatus == HistorySyncStatus.failed;
             return Padding(
               padding: const EdgeInsets.symmetric(vertical: 32),
               child: Column(
@@ -217,12 +277,20 @@ class _HistoryDialogState extends State<_HistoryDialog> {
                   const Icon(Icons.history_rounded, size: 44, color: _gold),
                   const SizedBox(height: 10),
                   Text(
-                    '暂无${filter?.label ?? ""}对战记录',
+                    syncing
+                        ? '正在同步战绩'
+                        : failed
+                        ? '暂时无法同步战绩'
+                        : '暂无${filter?.label ?? ""}对战记录',
                     style: const TextStyle(color: _paper, fontSize: 17),
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    '完成一场《${widget.game.name}》后可在这里查看',
+                    syncing
+                        ? '正在获取云端记录'
+                        : failed
+                        ? '请在联网后点击上方的“重试同步”'
+                        : '完成一场《${widget.game.name}》后可在这里查看',
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: _muted),
                   ),
@@ -249,7 +317,7 @@ class _HistoryDialogState extends State<_HistoryDialog> {
             child: Text(
               PrivacySettingsService.instance.enabled
                   ? '隐私模式下不保存新战绩'
-                  : '仅保存在本机 · 最近 ${GameHistory.limit} 场',
+                  : '仅保留最近 ${GameHistory.limit} 场 · 已同步的记录可换机恢复',
               textAlign: TextAlign.center,
               style: const TextStyle(color: _muted, fontSize: 12),
             ),
