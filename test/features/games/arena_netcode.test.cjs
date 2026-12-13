@@ -394,3 +394,95 @@ test('a repeated tick while pushing keeps both bodies moving without changing th
   q.hit=m.tick;
   assert.equal(motion.sample(m,33.3).fighters[0].x,400);
 });
+
+test('a stale opening snapshot cannot lock movement to the 10 Hz server cadence',()=>{
+  const step=1000/Arena.rate;
+  for(const delay of [250,620,800])for(const seat of [0,1]){
+    const p=new Playback(),m=new Arena.Match(1,1),track=new MotionView();
+    p.ping=120;
+    p.receive(replayFrame(m,seat),delay+60);
+    const first=6*Math.ceil(delay/(6*step))+6;
+    let prev;
+    for(let tick=1;tick<=215;tick++){
+      m.step();
+      if(tick===150)m.input(seat,keys(RIGHT,seat));
+      if(tick>150&&tick%8===0)m.input(seat,keys(RIGHT,seat));
+      const t=tick*step+60;
+      if(tick>=first&&tick%6===0)p.receive(replayFrame(m,seat),t);
+      if(tick<150)continue;
+      const raw=p.sample(t);
+      const shown=camera(track.sample(raw,t),seat).fighters[seat];
+      if(prev){
+        assert.equal(raw.tick,prev.tick+1);
+        assert.ok(shown.x-prev.x>4&&shown.x-prev.x<6);
+      }
+      prev={x:shown.x,tick:raw.tick};
+    }
+  }
+});
+
+test('use the nearest consistent checkpoint if a late ack predates the last direction change',()=>{
+  const step=1000/Arena.rate;
+  for(const seat of [0,1]){
+    const p=new Playback(),m=new Arena.Match(1,1);
+    m.tick=m.roundTick=465;p.ping=0;
+    m.fighters[seat].ack=39;
+    m.input(seat,keys(LEFT,seat));
+    p.receive(replayFrame(m,seat),0);
+    p.input(keys(LEFT,seat),0);
+    p.input(keys(RIGHT,seat),5*step);
+    m.fighters[seat].ack=40;
+    for(let i=0;i<6;i++)m.step();
+    p.receive(replayFrame(m,seat,[[464,seat,keys(LEFT,seat),40]]),6*step);
+    const before=camera(p.sample(11*step),seat).fighters[seat];
+    for(let i=0;i<6;i++)m.step();
+    // The late update was applied at 464, invalidating 465. Only 471 includes it.
+    p.receive(replayFrame(m,seat),12*step);
+    const after=camera(p.sample(12*step),seat).fighters[seat];
+    assert.ok(after.x>=before.x-1);
+    assert.equal(after.x,265-6+7*5);
+  }
+});
+
+test('a late refresh before a reversal can be replayed across two overlapping edge windows',()=>{
+  const step=1000/Arena.rate;
+  for(const seat of [0,1]){
+    const net=new Playback(),m=new Arena.Match(1,1);
+    const back=keys(LEFT,seat),forward=keys(RIGHT,seat);
+    m.tick=m.roundTick=249;
+    m.fighters[seat].ack=10;
+    m.input(seat,back);
+    net.ping=0;
+    net.receive(replayFrame(m,seat),0);
+    net.input(back,0);
+    net.input(back,5*step);
+    net.input(0,6*step);
+    net.input(forward,6*step);
+    for(let i=0;i<6;i++)m.step();
+    m.fighters[seat].ack=11;
+    net.receive(replayFrame(m,seat,[[249,seat,back,11]]),6*step);
+    const before=camera(net.sample(11*step),seat).fighters[seat];
+    for(let i=0;i<6;i++)m.step();
+    m.fighters[seat].ack=12;
+    net.receive(replayFrame(m,seat,[[254,seat,back,12]]),12*step);
+    const after=camera(net.sample(12*step),seat).fighters[seat];
+    assert.equal(after.x-before.x,5);
+  }
+});
+
+test('a one-window correction during a stride converges without reversing or moving the simulation',()=>{
+  const motion=new MotionView(),m=snapshot(),p=m.fighters[0];
+  Object.assign(p,{pose:1,held:RIGHT,x:350});
+  let shown=motion.sample(m,0).fighters[0].x;
+  p.x-=36;
+  for(let i=1;i<=28;i++){
+    m.tick++;
+    const target=p.x+5;
+    p.x=target;
+    const next=motion.sample(m,i*1000/Arena.rate).fighters[0].x;
+    assert.ok(next>shown&&next<=shown+5);
+    assert.equal(p.x,target);
+    shown=next;
+  }
+  assert.ok(Math.abs(shown-p.x)<.5);
+});

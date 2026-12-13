@@ -37,9 +37,9 @@ const ArenaNet=(Arena=>{
   // A later snapshot can acknowledge an input retroactively applied BEFORE
   // the seed (or already outside the eight-tick edge window). Replaying that
   // seed would discard confirmed movement until the next checkpoint.
-  function coversAcks(seed,state){
+  function coversAcks(seed,state,edges){
     const ack=seed.fighters.map(f=>f.ack??0);
-    for(const [tick,seat,,seq] of state.replay.edges??[]){
+    for(const [tick,seat,,seq] of edges){
       if(tick<seed.tick)continue;
       if(seq!==ack[seat]%2147483647+1)return false;
       ack[seat]=seq;
@@ -56,6 +56,7 @@ const ArenaNet=(Arena=>{
       this.pending=[];
       this.remote=[];
       this.history=[];
+      this.confirmed=[];
       this.predictions=new Map();
       this.last=null;
       this.cache=null;
@@ -102,20 +103,28 @@ const ArenaNet=(Arena=>{
       const ack=state.fighters[state.seat].ack;
       if(!this.sequence&&ack>0)this.sequence=ack;
       if(state.replay){
-        // A steady 60 Hz simulation clock. Arrival jitter and server RTT
-        // affect phase slowly, never replace the clock on every checkpoint.
-        const observed=now-state.tick*stepMs-Math.min(150,(this.ping??66)/2);
-        if(this.clockOrigin==null)this.clockOrigin=observed;
-        else{
+        // The initial room snapshot can sit in the Flutter bridge while the
+        // WebView starts. A received tick is a hard lower bound on server time.
+        // Correct the origin itself: clamping cursor() alone leaves every
+        // intervening display frame stuck on the same checkpoint.
+        const latestOrigin=now-state.tick*stepMs;
+        const observed=latestOrigin-Math.min(150,(this.ping??66)/2);
+        if(this.clockOrigin==null||this.clockOrigin>latestOrigin+stepMs/2){
+          this.clockOrigin=observed;
+          this.skew=0;
+        }else{
           const drift=observed-this.clockOrigin;
           this.skew=this.skew*.8+drift*.2;
           if(Math.abs(this.skew)>stepMs*.65)
             this.clockOrigin+=Math.max(-1.5,Math.min(1.5,this.skew*.06));
         }
         this.history.push(state);
-        // At 10 Hz an in-window input can fall just before the oldest
-        // in-window checkpoint. Keep one bounding snapshot to replay from.
-        while(this.history[1]?.tick<=state.tick-replayWindow)this.history.shift();
+        // Keep two windows: a late direction update may invalidate the
+        // nearest seed. The new packet replaces its entire overlapping span.
+        const floor=state.tick-2*replayWindow;
+        while(this.history[0].tick<floor)this.history.shift();
+        this.confirmed=this.confirmed.filter(([tick])=>tick>=floor&&tick<state.tick-replayWindow)
+          .concat(state.replay.edges??[]);
         const seen=this.predictions.get(state.tick);
         if(seen&&state.fighters.some((p,i)=>
           [p.x,p.y,p.hp,p.pose,p.rage,p.hit].some((x,j)=>seen[i][j]!==x)))this.corrections++;
@@ -168,13 +177,14 @@ const ArenaNet=(Arena=>{
         // from both seats and predict continuation of the last held directions.
         let seed=s;
         if(first<s.tick){
-          for(let i=this.history.length-1;i>=0;i--){
+          // When the preceding checkpoint lacks a confirmed input, prefer
+          // the first consistent snapshot after the edge. Jumping straight
+          // to s can erase an entire stride during an unacknowledged turn.
+          for(let i=this.history.length-2;i>=0;i--){
             const f=this.history[i];
-            if(f.tick<s.tick-2*replayWindow)break;
-            if(f.tick<=first){
-              if(coversAcks(f,s))seed=f;
-              break;
-            }
+            if(!coversAcks(f,s,this.confirmed))continue;
+            seed=f;
+            if(f.tick<=first)break;
           }
         }
         const sim=new Arena.Match(seed.fighters[0].id,seed.fighters[1].id);
@@ -189,7 +199,7 @@ const ArenaNet=(Arena=>{
       const {sim}=this.cache;
       let {a,b,c}=this.cache;
       const target=this.cursor(now)+1;
-      const edges=s.replay.edges??[];
+      const edges=this.confirmed;
       while(a<edges.length&&edges[a][0]<sim.tick)a++;
       // The simulation is pure. Effects and sound run once on the final view.
       while(sim.tick<target&&sim.roundWinner===-2){
@@ -294,7 +304,10 @@ const ArenaNet=(Arena=>{
         const step=velocity*dt;
         const target=from+step;
         const error=to-target;
-        if(Math.abs(error)>32)return to;
+        // A single unconfirmed reversal can span a full rollback window
+        // at the combined running and retreat speeds. This only applies to
+        // continuous ground motion; hits, turns and teleports bypass it.
+        if(Math.abs(error)>replayWindow*12)return to;
         if(now-advanced>=stepMs*1.95)return from;
         const limit=Math.abs(step)*.45;
         return target+Math.max(-limit,Math.min(limit,error*.24*dt));
