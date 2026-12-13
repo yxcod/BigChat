@@ -9,6 +9,13 @@ const ArenaArt=(()=>{
   let height,floor,size,jump,shake=0;
   const sparks=[];
   const fx=arenaEffects(g,glow);
+  const sounds=[new Map(),new Map()];
+  function once(i,key,tick){
+    const prev=sounds[i].get(key);
+    if(prev!=null&&Math.abs(tick-prev)<=8)return false;
+    sounds[i].set(key,tick);
+    return true;
+  }
   const lastHit=[-1,-1],lastPose=[-1,-1];
   function resize(){
     const dpr=Math.min(devicePixelRatio,1.75);
@@ -58,6 +65,7 @@ const ArenaArt=(()=>{
     }
   }
   function reset(){
+    sounds.forEach(s=>s.clear());
     fx.reset();sparks.length=0;lastHit.fill(-1);lastPose.fill(-1);shake=0;
   }
   // A rising crescent follows the fist/heel. The low sweep skims the floor.
@@ -164,7 +172,7 @@ const ArenaArt=(()=>{
     const skill=hero.moves[Arena.casts.indexOf(p.pose)];
     if(p.hit!==lastHit[i]){
       lastHit[i]=p.hit;
-      if(p.hit>=0&&tick-p.hit<10){
+      if(p.hit>=0&&tick-p.hit<10&&once(i,'hit',p.hit)){
         const blocked=p.blocked??!p.damage;
         burst(x+28*p.dir,y-size*.54,blocked?'#63daff':'#ffb342',blocked?6:13);
         shake=Math.max(shake,blocked?1:p.damage>15?8:4);
@@ -172,8 +180,9 @@ const ArenaArt=(()=>{
         else tone(125,45,.14);
       }
     }
-    if(lastPose[i]!==p.pose){
-      lastPose[i]=p.pose;
+    const changed=lastPose[i]!==p.pose;
+    lastPose[i]=p.pose;
+    if(changed&&once(i,p.pose,tick-p.age)){
       if(p.pose===13){
         burst(x,y-size*.45,color,45);shake=9;
         tone(95,590,.3);tone(330,60,.56);

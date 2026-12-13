@@ -9,9 +9,9 @@ const live=online?new LiveStream({
   host,receive:s=>window.setGameState(s),
   link:up=>{
     meter.path=up?'游戏直连':'兼容通道';
-    meter.ping=meter.jitter=meter.bridge=null;
+    meter.ping=meter.jitter=meter.bridge=null;playback.ping=null;
   },
-  pong:(ms,now)=>meter.pong(ms,now)
+  pong:(ms,now)=>{meter.pong(ms,now);playback.ping=ms;}
 }):null;
 window.bindStream=info=>live?.bind(info);
 window.closeStream=()=>live?.stop();
@@ -58,6 +58,7 @@ function send(keys){
     if(oldGuard&&p&&!p.y&&keys===(p.dir>0?1:2))keys=4;
     if(legacy)keys&=255;
     const action={type:'arenaInput',keys,seq:playback.input(keys,lastSent)};
+    if(playback.at!=null)action.at=playback.at;
     if(!live.send(action))host(action);
   }else match?.input(0,keys);
 }
@@ -200,9 +201,9 @@ let lastHud=-1,roundPaused=false;
 function hud(t,display){
   const ended=view.winnerSeat!==-2;
   const pause=view.roundWinner!==-2;
-  if(lastHud!==view.tick){
+  if(lastHud!==view.tick||view.replay){
     lastHud=view.tick;
-    view.fighters.forEach((p,i)=>{
+    display.fighters.forEach((p,i)=>{
       const v=vitals[i===seat?0:1],hero=Arena.heroes[p.id];
       if(v.avatar.dataset.id!==String(p.id)){
         v.avatar.dataset.id=String(p.id);
@@ -232,7 +233,7 @@ function hud(t,display){
     const elapsed=Math.max(0,view.roundTick-Arena.countdown);
     text($('clock'),String(Math.max(0,seconds-Math.floor(elapsed/Arena.rate))).padStart(2,'0'));
     text($('round'),'第 '+view.round+' 局');
-    const p=view.fighters[seat],hero=Arena.heroes[p.id],low=!legacy&&!!(held&128);
+    const p=display.fighters[seat],hero=Arena.heroes[p.id],low=!legacy&&!!(held&128);
     if($('power').dataset.hero!==String(p.id)){
       $('power').dataset.hero=String(p.id);
       $('power').style.setProperty('--heroColor',hero.color);
@@ -295,7 +296,10 @@ function loop(t){
       if(stats){
         diagnostics.style.setProperty('--signal',stats.color);
         text(diagnostics.querySelector('span'),stats.label);
-        text(diagnostics.querySelector('output'),stats.details);
+        const box=diagnostics.querySelector('output');
+        const fields=stats.details.split('\n');
+        while(box.children.length>fields.length)box.lastChild.remove();
+        fields.forEach((label,i)=>text(box.children[i]??box.appendChild(document.createElement('b')),label));
       }
     }
   }

@@ -137,7 +137,10 @@ void main() {
       ws.add(jsonEncode({'type': 'message'}));
       expect(await session.command('ready'), isTrue);
       expect(requests.map((e) => e['op']), ['sync', 'ready']);
-      expect(requests.every((e) => e['arenaStream'] == 1), isTrue);
+      expect(
+        requests.every((e) => e['arenaStream'] == 1 && e['rollback'] == 1),
+        isTrue,
+      );
       sub.cancel();
       ws.add(jsonEncode({'type': 'arenaFrame', 'tick': 2}));
       ws.add(jsonEncode({'type': 'gameUpdate'}));

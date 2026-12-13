@@ -238,6 +238,7 @@ class GameSession extends ChangeNotifier {
               'roomId': room!.id,
               'keys': action['keys'],
               if (action['seq'] != null) 'seq': action['seq'],
+              if (action['at'] != null) 'at': action['at'],
             });
           }
           return;
@@ -357,7 +358,7 @@ class GameSession extends ChangeNotifier {
     try {
       final next = await GameRoomClient.request('sync', {
         'roomId': id,
-        if (game?.id == 'arena') 'arenaStream': 1,
+        if (game?.id == 'arena') ...{'arenaStream': 1, 'rollback': 1},
       });
       if (generation == _generation) _accept(next, force: true);
     } on GameError catch (e) {
@@ -382,7 +383,10 @@ class GameSession extends ChangeNotifier {
       final response = await GameRoomClient.request(op, {
         'roomId': id,
         ...fields,
-        if (game?.id == 'arena' && op == 'ready') 'arenaStream': 1,
+        if (game?.id == 'arena' && op == 'ready') ...{
+          'arenaStream': 1,
+          'rollback': 1,
+        },
       });
       if (_generation != generation) return false;
       _accept(response);

@@ -144,3 +144,54 @@ test('diagnostics distinguish network RTT from input confirmation and expire sta
   assert.match(report.details,/0.34 ms/);
   assert.match(meter.sample(7200,2000,net).label,/同步中/);
 });
+
+function replayFrame(m,seat=0,edges=[]){
+  const extra=m.fighters.flatMap(f=>[f.orbDamage,f.pressureUntil,f.pressed]);
+  return structuredClone({...m,seat,replay:{draws:m.draws,extra,edges}});
+}
+test('rollback predicts a contact, then corrects a late block without confirming a KO',()=>{
+  const net=new Playback(), m=new Arena.Match(0,1);
+  m.roundTick=m.tick=160;
+  m.fighters[1].x=355;
+  m.fighters[1].hp=8;
+  net.ping=0;
+  net.receive(replayFrame(m),0);
+  const seq=net.input(STRIKE,0);
+  assert.equal(net.at,160);
+  const predicted=net.sample(60);
+  assert.equal(predicted.fighters[1].hp,0);
+  assert.equal(predicted.winnerSeat,-2);
+  assert.equal(predicted.roundWinner,-2);
+  assert.equal(net.state.fighters[1].hp,8);
+  m.input(0,STRIKE);m.input(1,RIGHT);
+  for(let n=0;n<4;n++)m.step();
+  m.fighters[0].ack=seq;
+  net.receive(replayFrame(m),70);
+  const corrected=net.sample(70);
+  assert.equal(corrected.fighters[1].blocked,true);
+  assert.equal(corrected.fighters[1].hp,m.fighters[1].hp);
+  assert.deepEqual(corrected.score,[0,0]);
+  assert.equal(net.corrections,1);
+  assert.equal(net.pending.length,0);
+});
+test('replay unconfirmed short tap and remote input through skipped frames for either seat',()=>{
+  for(const seat of [0,1]){
+    const p=new Playback(), m=new Arena.Match(3,2);
+    m.tick=m.roundTick=180;
+    p.ping=0;
+    p.receive(replayFrame(m,seat),0);
+    p.input(JUMP,0);p.input(0,1);
+    const mask=keys(RIGHT,1-seat);
+    m.input(1-seat,mask);
+    for(let n=0;n<5;n++)m.step();
+    p.receive(replayFrame(m,seat,[[180,1-seat,mask,1]]),82);
+    const a=p.sample(82);
+    m.step();
+    assert.equal(a.fighters[seat].y,81);
+    assert.equal(a.fighters[1-seat].x,m.fighters[1-seat].x);
+    assert.equal(a.fighters[seat].y,p.sample(82).fighters[seat].y);
+    const end={...replayFrame(m,seat),winnerSeat:1,score:[0,2]};
+    p.receive(end,92);
+    assert.deepEqual(p.sample(400),end);
+  }
+});

@@ -214,6 +214,7 @@ class GameRuntime {
             if (event['seq'] case final int seq
                 when seq > 0 && seq <= 0x7fffffff)
               'seq': seq,
+            if (event['at'] case final int at when at >= 0) 'at': at,
           });
         } else if (event['type'] == 'arenaLayout' &&
             game.id == 'arena' &&
