@@ -5,16 +5,28 @@ const online=params.get('mode')==='online';
 const playback=online?new ArenaNet.Playback():null;
 const host=msg=>window.GameHost?.postMessage(JSON.stringify(msg));
 const meter=online?new ArenaNet.Meter():null;
+const peer=online?new PeerLink({
+  mode:params.get('route'),stun:params.get('stun')??'stun:stun.cloudflare.com:3478',
+  signal:(kind,data)=>live.send({type:'gameSignal',kind,data}),
+  receive:action=>playback.remoteInput(action)
+}):null;
 const live=online?new LiveStream({
   host,receive:s=>window.setGameState(s),
-  link:(up,reason)=>{
+  signal:msg=>peer.message(msg),
+  link:(up,reason,seat,version)=>{
+    if(up)peer.start(seat,version===1);
+    else peer.stop();
     meter.path=up?'游戏专线':('兼容通道 '+(reason||''));
     meter.ping=meter.jitter=meter.bridge=null;playback.ping=null;
   },
   pong:(ms,now)=>{meter.pong(ms,now);playback.ping=ms;}
 }):null;
 window.streamUnavailable=()=>{if(meter&&!live.bound)meter.path='兼容通道 · 未获授权';};
-window.bindStream=info=>live?.bind(info);
+window.bindStream=info=>{
+  if(!live||live.socket)return;
+  peer.lanAddresses=info.lanAddresses;
+  live.bind(info);
+};
 window.closeStream=()=>live?.stop();
 window.addEventListener('pagehide',window.closeStream);
 const diagnostics=$('performance');
@@ -59,7 +71,10 @@ function send(keys){
     if(oldGuard&&p&&!p.y&&keys===(p.dir>0?1:2))keys=4;
     if(legacy)keys&=255;
     const action={type:'arenaInput',keys,seq:playback.input(keys,lastSent)};
-    if(playback.at!=null)action.at=playback.at;
+    if(playback.at!=null){
+      action.at=playback.at;
+      peer.send({keys,seq:action.seq,at:action.at,round:view.round});
+    }
     if(!live.send(action))host(action);
   }else match?.input(0,keys);
 }
@@ -110,6 +125,17 @@ function start(id,rival=opponent){
   ArenaArt.reset();show('','');view=match;
   last=performance.now();tone(260,680,.21);
 }
+function routeOptions(){
+  return '<div class="routes">'+Object.entries(PeerLink.labels).map(([id,label])=>
+    '<button data-route="'+id+'" aria-pressed="'+(peer.mode===id)+'">'+label+'</button>'
+  ).join('')+'</div><p id="routeStatus"></p>'+
+    '<p>智能推荐优先局域网，再试公网。直连会向对手提供网络地址，无法直连时自动中转。</p>';
+}
+function routeStatus(){
+  const el=$('routeStatus');
+  if(el)text(el,'当前 · '+(live.bound?PeerLink.labels[peer.active||'server']:'兼容通道')+'　'+
+    (live.bound?peer.status:meter.path)+'　·　对局继续计时');
+}
 function settings(){
   const hero=Arena.heroes[view?.fighters[seat]?.id??pick];
   const [first,second,secret,ultimate]=hero.moves;
@@ -122,11 +148,12 @@ function settings(){
     '普攻命中 +20 怒气，击飞或眩晕 −15。满怒后点击金色大招键。超时按剩余生命比例判胜。';
   const defense=oldGuard?'旧版房间 · 单独向后推摇杆原地格挡':
     '<b>后退格挡</b>　只向后推摇杆，承受约 15% 伤害。<br>连续 4 击被挡，进攻方疲劳 0.5 秒。停手超过 0.75 秒清零。';
-  show('settings','<h1>对战设置</h1><p class="moves">'+guide+'<br>'+defense+'</p>'+
-    (online?'<p>联网对局继续计时</p>':['轻松','标准','挑战'].map((l,i)=>'<button data-level="'+i+'" class="'+(level===i?'primary':'')+'">'+l+'</button>').join(''))+
+  show('settings','<h1>对战设置</h1>'+(online?routeOptions():'')+'<p class="moves">'+guide+'<br>'+defense+'</p>'+
+    (online?'':['轻松','标准','挑战'].map((l,i)=>'<button data-level="'+i+'" class="'+(level===i?'primary':'')+'">'+l+'</button>').join(''))+
     '<button data-sound>音效 '+(sound?'开':'关')+'</button><br><button data-layout>自定义按键</button>'+
     (!online&&match?'<button data-select>重选角色</button>':'')+
     '<button class="primary" data-back>返回</button>');
+  if(online)routeStatus();
 }
 function result(){
   const a=view.fighters[seat],b=view.fighters[1-seat],won=view.winnerSeat;
@@ -145,6 +172,13 @@ $('panel').onclick=e=>{
   else if('play'in d)start(pick);
   else if('select'in d)selectFighter();
   else if('again'in d)start(match.fighters[0].id,match.fighters[1].id);
+  else if('route'in d&&peer){
+    peer.select(d.route);
+    host({type:'gameRoute',route:peer.mode});
+    for(const b of $('panel').querySelectorAll('[data-route]'))
+      b.setAttribute('aria-pressed',String(b.dataset.route===peer.mode));
+    routeStatus();
+  }
   else if('layout'in d){show('','');menu='layout';ArenaPad.edit();}
   else if('back'in d){
     if(menu==='settings'&&view&&view.winnerSeat!==-2)result();
@@ -293,8 +327,9 @@ function loop(t){
     hud(t,display);
     if(online){
       diagnostics.hidden=!!menu||view.winnerSeat!==-2;
-      const stats=meter.sample(t,t-arrived,playback);
+      const stats=meter.sample(t,t-arrived,playback,peer);
       if(stats){
+        if(menu==='settings')routeStatus();
         diagnostics.style.setProperty('--signal',stats.color);
         text(diagnostics.querySelector('span'),stats.label);
         const box=diagnostics.querySelector('output');

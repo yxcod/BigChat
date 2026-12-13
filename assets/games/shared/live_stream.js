@@ -2,8 +2,8 @@
 // Only the one-use binding crosses the bridge. No credentials in URLs/storage.
 // GameRoom remains responsible for reliable results and resync after reconnect.
 class LiveStream {
-  constructor({host,receive,link,pong,connect=url=>new WebSocket(url)}){
-    Object.assign(this,{host,receive,link,pong,connect});
+  constructor({host,receive,link,pong,signal=()=>{},connect=url=>new WebSocket(url)}){
+    Object.assign(this,{host,receive,link,pong,signal,connect});
     this.id=0;this.next=0;this.lastReport=-Infinity;
   }
   start(){
@@ -42,7 +42,9 @@ class LiveStream {
       try{msg=JSON.parse(e.data);}catch(_){return;}
       const now=performance.now();
       if(msg?.type==='gameBound'){
-        this.bound=true;this.last=now;this.link(true);this.poll(now);
+        this.bound=true;this.last=now;this.link(true,null,seat,msg.peerVersion);this.poll(now);
+      }else if(this.bound&&msg?.type==='gameSignal'&&msg.roomId===roomId&&msg.from===1-seat){
+        this.signal(msg);
       }else if(this.bound&&msg?.type==='gamePong'&&msg.id===this.id){
         this.pong(now-this.sent,now);this.sent=-Infinity;
       }else if(this.bound&&msg?.type==='arenaFrame'&&msg.roomId===roomId&&msg.state){

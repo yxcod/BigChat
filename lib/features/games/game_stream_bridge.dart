@@ -12,6 +12,23 @@ class GameStreamBridge {
   WebSocket? _local, _remote;
   Timer? _expire;
 
+  // Offer Wi-Fi only. Do not advertise cellular, VPN or loopback addresses.
+  // The peer layer uses these only in a negotiated LAN attempt, never STUN.
+  static Future<List<String>> wifiAddresses() async {
+    try {
+      final interfaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+      ).timeout(const Duration(milliseconds: 300));
+      return [
+        for (final i in interfaces)
+          if (i.name == 'en0' || i.name == 'wlan0')
+            for (final ip in i.addresses) ip.address,
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
   String prepare(int port, Map<String, dynamic> info) {
     clear();
     final random = Random.secure();

@@ -34,7 +34,10 @@ class GameRuntime {
           .catchError((_) {});
       return;
     }
+    final addresses = await GameStreamBridge.wifiAddresses();
+    if (_closed || _server == null) return;
     final endpoint = {
+      'lanAddresses': addresses,
       'url': _stream.prepare(_server!.port, info),
       'seat': info['seat'],
       'roomId': info['roomId'],
@@ -115,6 +118,7 @@ class GameRuntime {
   };
   static const _shared = {
     'result.js': 'application/javascript',
+    'peer_link.js': 'application/javascript',
     'live_stream.js': 'application/javascript',
     'result.css': 'text/css',
   };
@@ -182,12 +186,17 @@ class GameRuntime {
     final url = Uri.http('127.0.0.1:${server.port}', '/game.html', {
       'game': game.id,
       'mode': mode,
+      if (game.id == 'arena' && mode == 'online')
+        'stun': const String.fromEnvironment(
+          'GAME_STUN_URL',
+          defaultValue: 'stun:stun.cloudflare.com:3478',
+        ),
       for (final key in [
         'size',
         'level',
         'sound',
         'hints',
-        if (game.id == 'arena') 'layout',
+        if (game.id == 'arena') ...['layout', 'route'],
       ])
         if (StorageUtil.getString('${game.id}_$key') case final String value)
           key: value,
@@ -233,6 +242,10 @@ class GameRuntime {
               'seq': seq,
             if (event['at'] case final int at when at >= 0) 'at': at,
           });
+        } else if (game.id == 'arena' &&
+            event['type'] == 'gameRoute' &&
+            const {'auto', 'lan', 'p2p', 'server'}.contains(event['route'])) {
+          StorageUtil.setString('arena_route', event['route'] as String);
         } else if (event['type'] == 'arenaLayout' &&
             game.id == 'arena' &&
             event['layout'] is GameData) {

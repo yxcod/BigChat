@@ -154,3 +154,8 @@ p{margin:8px auto 12px;color:#d6e0ff;font-size:clamp(13px,3.7vh,17px);line-heigh
 #performance output b{font-weight:500;color:#e2ebfc}
 #performance output b:first-child{color:#66e6fd}
 @media(max-width:690px){#performance output{grid-template-columns:repeat(3,auto);font-size:10px}}
+.routes{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+.settings #panel .routes button{font-size:clamp(11px,3.6vh,14px);margin:0;padding:7px 3px;white-space:nowrap}
+#panel .routes [aria-pressed=true]{color:#13233e;background:linear-gradient(#9affdf,#54d6c8);border-color:#bafff5}
+#routeStatus{color:#86ffdc;font-weight:600}
+#performance output{grid-template-columns:repeat(3,auto);max-width:92vw}

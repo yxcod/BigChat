@@ -195,3 +195,29 @@ test('replay unconfirmed short tap and remote input through skipped frames for e
     assert.deepEqual(p.sample(400),end);
   }
 });
+
+test('direct input predicts either opponent before relay and yields to authority',()=>{
+  for(const seat of [0,1]){
+    const net=new Playback(), m=new Arena.Match(0,1);
+    m.tick=m.roundTick=170;
+    net.ping=0;
+    net.receive(replayFrame(m,seat),0);
+    const input={round:m.round,keys:JUMP,seq:1,at:170};
+    for(const invalid of [{round:99},{at:250},{at:100},{keys:UP|LOW},{keys:1024},{seq:0}]){
+      assert.equal(net.remoteInput({...input,...invalid}),false);
+    }
+    assert.equal(net.remoteInput(input),true);
+    assert.equal(net.remoteInput(input),false);
+    assert.equal(net.remoteInput({...input,keys:0,seq:2}),true);
+    net.input(JUMP,0);
+    const shown=net.sample(25);
+    assert.ok(shown.fighters.every(f=>f.y>0));
+    assert.equal(net.state.fighters[1-seat].y,0);
+    m.step();
+    m.fighters[1-seat].ack=2;
+    net.receive(replayFrame(m,seat),32);
+    assert.equal(net.remote.length,0);
+    assert.equal(net.remoteInput(input),false);
+    assert.equal(net.sample(32).fighters[1-seat].y,0);
+  }
+});

@@ -24,3 +24,23 @@ test('live channel only sends after binding, filters rooms, probes latency and f
    assert.equal(frames.length,1);
  }finally{live.stop();}
 });
+
+test('native game socket binds without browser credentials, signals only from the other seat',()=>{
+  const signals=[],sent=[],socket={readyState:1,send:m=>sent.push(JSON.parse(m)),close(){}};
+  const live=new Live({host(){},connect:()=>socket,link(){},signal:m=>signals.push(m)});
+  try{
+    live.start();
+    live.bind({url:'ws://127.0.0.1/stream/once',seat:0,roomId:'first'});
+    socket.onopen();
+    assert.deepEqual(sent,[]);
+    const emit=m=>socket.onmessage({data:JSON.stringify(m)});
+    const msg={type:'gameSignal',from:1,roomId:'first',kind:'hello'};
+    emit(msg);
+    emit({type:'gameBound',peerVersion:1});
+    emit({...msg,roomId:'second'});
+    emit({...msg,from:0});
+    emit(msg);
+    assert.deepEqual(signals,[msg]);
+    assert.equal(sent[0].type,'gamePing');
+  }finally{live.stop();}
+});
