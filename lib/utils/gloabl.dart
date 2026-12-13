@@ -15,6 +15,7 @@ import '../core/config/app_config.dart';
 import '../features/chat/application/chat_store.dart';
 import '../features/chat/domain/chat_message_mapper.dart';
 import '../features/chat/domain/chat_time_formatter.dart';
+import '../features/chat/domain/read_all_policy.dart';
 import '../features/chat/data/chat_local_cache.dart';
 import '../features/chat/data/hidden_messages_store.dart';
 import '../features/groups/application/group_member_cache.dart';
@@ -33,6 +34,23 @@ class GlobalUtil {
   Function(String, int)? onUnreadCountChanged;
 
   final ChatStore _chatStore = ChatStore();
+  final _historyChanges = StreamController<String>.broadcast();
+  Stream<String> get historyChanges => _historyChanges.stream;
+
+  void receivePrivateReceipt(String peer, int id, String session) {
+    final me = userName ?? '';
+    if (me.isEmpty ||
+        peer.isEmpty ||
+        id <= 0 ||
+        session != generateSessionId(me, peer)) {
+      return;
+    }
+    if (_chatStore.applyPrivateReceipt(peer, id, session)) {
+      _scheduleChatCacheWrite(peer);
+      _historyChanges.add(peer);
+    }
+  }
+
   final ChatLocalCache _chatLocalCache = ChatLocalCache();
   final HiddenMessagesStore _hiddenMessagesStore = HiddenMessagesStore();
   final GroupMemberCache _groupMemberCache = GroupMemberCache();
@@ -244,13 +262,14 @@ class GlobalUtil {
         await _chatLocalCache.load(ownerId, legacyId),
       );
       if (messages.isNotEmpty) {
-        _chatStore.replaceMessages(conversationId, messages);
+        if (userName != ownerId) return false;
+        _chatStore.restoreMessages(conversationId, messages);
         await persistChatRecords(conversationId);
         return true;
       }
     }
-    if (messages.isEmpty) return false;
-    _chatStore.replaceMessages(conversationId, messages);
+    if (messages.isEmpty || userName != ownerId) return false;
+    _chatStore.restoreMessages(conversationId, messages);
     return true;
   }
 
@@ -307,12 +326,30 @@ class GlobalUtil {
 
   Future<void> mergeChatRecords(
     String conversationId,
-    List<Message> messages,
-  ) async {
-    _chatStore.mergeMessages(
-      conversationId,
-      _filterHiddenMessages(conversationId, messages),
-    );
+    List<Message> messages, {
+    bool restoreUnread = false,
+  }) async {
+    final visible = _filterHiddenMessages(conversationId, messages);
+    _chatStore.mergeMessages(conversationId, visible);
+    if (restoreUnread) {
+      for (final message in visible) {
+        // The unread endpoint is authoritative even when a previous socket
+        // accepted a callback locally but disconnected before delivery.
+        if (!message.isMe) {
+          _chatStore.addUnreadMessage(conversationId, message.msgId);
+        }
+      }
+      final owner = userName;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (owner == userName) {
+          onUnreadCountChanged?.call(
+            conversationId,
+            getUnreadCount(conversationId),
+          );
+        }
+      });
+    }
+    _historyChanges.add(conversationId);
     await persistChatRecords(conversationId);
   }
 
@@ -359,7 +396,7 @@ class GlobalUtil {
 
       // 检查是否有新记录：只有当获取到的记录数量小于1时，才认为没有更多记录了
       // 这样修改是因为后端可能返回少于请求数量的记录（例如当接近记录末尾时）
-      if (messageModels.isEmpty) {
+      if (this.userName != currentUserName || messageModels.isEmpty) {
         debugPrint('没有获取到新的聊天记录');
         return; // 直接返回，不更新_chatRecords
       }
@@ -445,6 +482,43 @@ class GlobalUtil {
         .where((item) => item.msgId == msgId)
         .firstOrNull;
     if (message?.isPrivacy != true) _scheduleChatCacheWrite(userName);
+  }
+
+  // History can arrive before the socket reconnects. Only consume IDs for
+  // callbacks queued on the live connection, so a reconnect can drain the rest.
+  void acknowledgeVisiblePrivateMessages(
+    String peer,
+    bool Function(Map<String, dynamic>) send,
+  ) {
+    final me = userName ?? '';
+    if (!isConversationVisible(peer) || me.isEmpty || peer.isEmpty) return;
+    final pending = pendingReadAcks(
+      messages: getChatRecords(peer),
+      unreadMessageIds: getUnreadMessages(peer),
+      fallbackSenderId: peer,
+    );
+    if (pending.isEmpty) return;
+    final session = generateSessionId(me, peer);
+    for (final ack in pending) {
+      if (!send({
+        'type': 'chatCallback',
+        'msgId': ack.messageId,
+        'receiveId': peer,
+        'sender': me,
+        'sessionId': session,
+        if (ack.isPrivacy) 'privacyMode': true,
+      })) {
+        break;
+      }
+      _chatStore.removeUnreadMessage(peer, ack.messageId);
+      _chatStore.markMessageAsRead(peer, ack.messageId);
+      if (!ack.isPrivacy) _scheduleChatCacheWrite(peer);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (userName == me) {
+        onUnreadCountChanged?.call(peer, getUnreadCount(peer));
+      }
+    });
   }
 
   // 标记所有消息为已读

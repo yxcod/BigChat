@@ -207,6 +207,9 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _activateCurrentConversation();
+      if (_isConversationActuallyVisible) {
+        unawaited(_loadGroupChatRecords(limit: _loadedMessageLimit));
+      }
     }
   }
 
@@ -270,9 +273,10 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
     bool scrollToBottom = true,
   }) async {
     try {
-      final groupRecord = await getGroupChatRecord(widget.groupId, limit);
       final globalUtil = GlobalUtil();
       final currentUserId = globalUtil.userName ?? '';
+      final groupRecord = await getGroupChatRecord(widget.groupId, limit);
+      if (!mounted || currentUserId != globalUtil.userName) return;
       final existingMessages = List<Message>.from(
         globalUtil.getChatRecords(_conversationKey),
       );
@@ -1374,6 +1378,9 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
       debugPrint('WebSocket状态: $status');
       if (status == WebSocketStatus.connected) {
         _scheduleReadAcksForLoadedMessages();
+        if (_isConversationActuallyVisible) {
+          unawaited(_loadGroupChatRecords(limit: _loadedMessageLimit));
+        }
       }
     });
 

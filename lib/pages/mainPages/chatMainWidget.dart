@@ -8,6 +8,7 @@ import '../../api/getChatMessagesAPI.dart';
 import '../../utils/gloabl.dart';
 import '../../utils/WebSocketManager.dart';
 import '../../features/games/game_history.dart';
+import '../../features/chat/domain/chat_message_mapper.dart';
 import '../../model/messageModel.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_theme_context.dart';
@@ -105,6 +106,7 @@ class _BigchatMainPageState extends State<BigchatMainPage>
     if (state == AppLifecycleState.resumed && _wasBackgrounded) {
       _wasBackgrounded = false;
       if (widget.autoRefresh) {
+        unawaited(_fetchUnreadMessages());
         unawaited(GameHistory.instance.syncAll(pendingOnly: true));
       }
     }
@@ -157,34 +159,35 @@ class _BigchatMainPageState extends State<BigchatMainPage>
 
       debugPrint('获取到未读消息：${unreadMessages.length}条');
 
-      // 处理未读消息
-      for (MessageModel message in unreadMessages) {
-        // 确保senderName和receiverName不为空
-        final senderName = message.senderName ?? '';
-        if (senderName.isEmpty) {
-          debugPrint('跳过无效的消息：$message');
+      // Push contains a truncated preview. Recover the full body (including
+      // the room link) from history, preserving messages received in flight.
+      final byPeer = <String, List<Message>>{};
+      for (final record in unreadMessages) {
+        final peer = record.senderName ?? '';
+        if (peer.isEmpty ||
+            record.receiverName != userName ||
+            (record.msgId ?? 0) <= 0) {
           continue;
         }
-
-        // 将消息添加到全局聊天记录
-        globalUtil.addMessage(
-          senderName,
-          Message(
-            msgId: message.msgId!,
-            content: message.content ?? '',
-            isMe: false,
-            time: GlobalUtil.formatChatTimestamp(
-              message.timestamp ?? DateTime.now().millisecondsSinceEpoch,
-            ),
-            isRead: true, // 未读消息
-            conversationId: message.conversationId ?? '',
-            messageType: message.messageType!,
-            status: message.messageStatus!,
-          ),
+        byPeer
+            .putIfAbsent(peer, () => [])
+            .add(
+              ChatMessageMapper.fromPrivateRecord(
+                record,
+                currentUserId: userName,
+              ),
+            );
+      }
+      for (final entry in byPeer.entries) {
+        if (!mounted || globalUtil.userName != userName) return;
+        final peer = entry.key;
+        await globalUtil.hydrateChatRecords(peer);
+        if (!mounted || globalUtil.userName != userName) return;
+        await globalUtil.mergeChatRecords(
+          peer,
+          entry.value,
+          restoreUnread: true,
         );
-
-        // 添加到未读消息列表
-        globalUtil.addUnreadMessage(senderName, message.msgId!);
       }
 
       debugPrint('未读消息处理完成');

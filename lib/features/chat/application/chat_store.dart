@@ -1,6 +1,23 @@
 import '../../../model/messageModel.dart';
 
 class ChatStore {
+  // Cache I/O can finish after a live message or a delivery receipt arrives.
+  void restoreMessages(String peer, List<Message> cached) {
+    final live = messageSnapshot(peer);
+    replaceMessages(peer, cached);
+    if (live.isNotEmpty) mergeMessages(peer, live);
+  }
+
+  bool applyPrivateReceipt(String peer, int id, String sessionId) {
+    final outgoing = messages(peer)
+        .where((m) => m.msgId == id && m.isMe && m.conversationId == sessionId)
+        .firstOrNull;
+    if (outgoing == null || outgoing.status == MessageStatus.read) return false;
+    outgoing.isRead = true;
+    outgoing.status = MessageStatus.read;
+    return true;
+  }
+
   final Map<String, List<int>> _unreadMessages = {};
   final Map<String, List<Message>> _chatRecords = {};
 
@@ -78,6 +95,13 @@ class ChatStore {
     };
     for (final message in messages) {
       final local = merged[message.msgId];
+      // A history request started before a read receipt may finish afterwards.
+      if (local?.status == MessageStatus.read &&
+          local?.isMe == message.isMe &&
+          local?.conversationId == message.conversationId) {
+        message.isRead = true;
+        message.status = MessageStatus.read;
+      }
       merged[message.msgId] = message.quote == null && local?.quote != null
           ? message.withQuote(local!.quote!)
           : message;
@@ -94,7 +118,7 @@ class ChatStore {
     for (final entry in _chatRecords.entries) {
       for (final message in entry.value) {
         if (message.msgId == messageId && message.isMe) {
-          message.status = status;
+          if (message.status != MessageStatus.read) message.status = status;
           return entry.key;
         }
       }

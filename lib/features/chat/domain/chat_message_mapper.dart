@@ -26,7 +26,7 @@ class ChatMessageMapper {
       time: record.timestamp == null
           ? ''
           : ChatTimeFormatter.format(record.timestamp!),
-      isRead: true,
+      isRead: record.messageStatus == MessageStatus.read,
       conversationId: record.conversationId ?? '',
       messageType: record.messageType ?? MessageType.text,
       status: record.messageStatus ?? MessageStatus.sent,

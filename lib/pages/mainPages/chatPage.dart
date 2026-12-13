@@ -296,6 +296,16 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
     if (message is! Map<String, dynamic>) {
       return;
     }
+    if (message['type'] == 'privacyMessageRead') {
+      final peer = message['reader']?.toString() ?? '';
+      final id = int.tryParse(message['msgId']?.toString() ?? '');
+      if (id != null && globalUtil.getChatRecords(peer).any(
+        (m) => m.isMe && m.isPrivacy && m.msgId == id,
+      )) {
+        globalUtil.markMessageAsRead(peer, id);
+      }
+      return;
+    }
     if (message['type'] == 'privacyMessageDestroy') {
       final rawId = message['msgId'];
       final msgId = rawId is num
@@ -385,6 +395,12 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
         }
         break;
       case ChatRealtimeEventType.readReceipt:
+        if (message['type'] == 'read_ack') {
+          globalUtil.receivePrivateReceipt(
+            event.readerId, event.messageId, event.conversationId,
+          );
+        }
+        break;
       case ChatRealtimeEventType.other:
         break;
     }

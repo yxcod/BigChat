@@ -92,6 +92,8 @@ class _ChatDialogPageState extends State<ChatDialogPage>
   FriendInfoModel? friendInfo;
   WebSocketManager _wsManager = WebSocketManager();
   WebSocketMessageSubscription? _messageSubscription;
+  WebSocketStatusSubscription? _statusSubscription;
+  StreamSubscription<String>? _historySubscription;
   FocusNode _textFieldFocusNode = FocusNode();
   ScrollController _scrollController = ScrollController();
   bool _isLoadingMore = false;
@@ -142,7 +144,6 @@ class _ChatDialogPageState extends State<ChatDialogPage>
     GlobalUtil().activateConversation(peer);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_isConversationActuallyVisible) return;
-      unawaited(_markUnreadMessagesAsRead(peer));
       _acknowledgeVisibleUnreadMessages();
     });
   }
@@ -174,6 +175,17 @@ class _ChatDialogPageState extends State<ChatDialogPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _historySubscription = GlobalUtil().historyChanges.listen((peer) {
+      if (!mounted || peer != id) return;
+      setState(() {});
+      _acknowledgeVisibleUnreadMessages();
+    });
+    _statusSubscription = _wsManager.addStatusListener((status) {
+      if (status == WebSocketStatus.connected && _isConversationActuallyVisible) {
+        _acknowledgeVisibleUnreadMessages();
+        unawaited(_loadInitialChatRecords());
+      }
+    });
     CallCoordinator.instance.recordRevision.addListener(_refreshMessages);
     GlobalUtil().privacyMessagesRevision.addListener(_refreshMessages);
     GlobalUtil().friendshipRevision.addListener(_handleFriendshipChanged);
@@ -203,6 +215,7 @@ class _ChatDialogPageState extends State<ChatDialogPage>
     if (state == AppLifecycleState.resumed) {
       _activateCurrentConversation();
       _fetchFriendInfo();
+      if (_isConversationActuallyVisible) unawaited(_loadInitialChatRecords());
       unawaited(_refreshDistance());
     }
   }
@@ -833,7 +846,7 @@ class _ChatDialogPageState extends State<ChatDialogPage>
       isMe: false,
       time: time,
       isRead: false,
-      conversationId: _generateConversationId(),
+      conversationId: GlobalUtil.generateSessionId(globalUtil.userName ?? '', sender),
       messageType: messageType,
       status: MessageStatus.sent,
       senderId: sender,
@@ -864,9 +877,7 @@ class _ChatDialogPageState extends State<ChatDialogPage>
     if (isCurrentChat) {
       debugPrint('在当前聊天界面，立即发送已读确认');
       // 在当前聊天界面，立即发送已读确认
-      _sendReadAck(msgId);
-      // 更新消息状态为已读
-      globalUtil.markMessageAsRead(sender, msgId);
+      _acknowledgeVisibleUnreadMessages();
     } else {
       debugPrint('不在当前聊天界面，添加到未读消息列表');
       // 不在当前聊天界面，添加到未读消息列表
@@ -882,36 +893,21 @@ class _ChatDialogPageState extends State<ChatDialogPage>
     }
   }
 
-  // 处理已读确认
-  void _handleReadAck(Map<String, dynamic> messageData) {
-    // 修复类型不匹配：msgId可能是int或String类型
-    dynamic msgIdValue = messageData['msgId'];
-    int? msgId;
-    if (msgIdValue is int) {
-      msgId = msgIdValue;
-    } else if (msgIdValue is String) {
-      msgId = int.tryParse(msgIdValue);
+  void _handleReadAck(Map<String, dynamic> data) {
+    final peer = id;
+    final messageId = int.tryParse(data['msgId']?.toString() ?? '');
+    if (peer == null || messageId == null || data['reader']?.toString() != peer) {
+      return;
     }
-
-    if (msgId != null && id != null) {
-      // 使用全局聊天记录管理功能标记消息为已读
-      final globalUtil = GlobalUtil();
-      List<Message> friendMessages = globalUtil.getChatRecords(id!);
-      for (var message in friendMessages) {
-        if (message.msgId == msgId && message.isMe) {
-          message.isRead = true;
-          final failed = messageData['status'] == 'failed';
-          message.status = failed ? MessageStatus.failed : MessageStatus.sent;
-          _videoMessageProgress.remove(msgId);
-          if (failed && message.messageType == MessageType.video) {
-            _failedVideoMessageIds.add(msgId);
-          }
-          break;
-        }
-      }
-      // 更新UI
-      setState(() {});
+    if (data['type'] == 'privacyMessageRead') {
+      GlobalUtil().markMessageAsRead(peer, messageId);
+    } else {
+      GlobalUtil().receivePrivateReceipt(
+        peer, messageId, data['sessionId']?.toString() ?? '',
+      );
     }
+    _videoMessageProgress.remove(messageId);
+    if (mounted) setState(() {});
   }
 
   // 处理送达确认
@@ -936,7 +932,9 @@ class _ChatDialogPageState extends State<ChatDialogPage>
       for (var message in friendMessages) {
         if (message.msgId == msgId && message.isMe) {
           final failed = messageData['status'] == 'failed';
-          message.status = failed ? MessageStatus.failed : MessageStatus.sent;
+          if (message.status != MessageStatus.read) {
+            message.status = failed ? MessageStatus.failed : MessageStatus.sent;
+          }
           _videoMessageProgress.remove(msgId);
           if (failed && message.messageType == MessageType.video) {
             _failedVideoMessageIds.add(msgId);
@@ -974,23 +972,6 @@ class _ChatDialogPageState extends State<ChatDialogPage>
           duration: const Duration(seconds: 2),
         ),
       );
-    }
-  }
-
-  // 发送已读确认
-  void _sendReadAck(int msgId) {
-    final isPrivacy = GlobalUtil()
-        .getChatRecords(id ?? '')
-        .any((message) => message.msgId == msgId && message.isPrivacy);
-    if (_wsManager.isConnected) {
-      _wsManager.send({
-        'type': 'chatCallback',
-        'msgId': msgId,
-        'receiveId': friendInfo?.userName,
-        'sender': GlobalUtil().userName,
-        'sessionId': _generateConversationId(),
-        if (isPrivacy) 'privacyMode': true,
-      });
     }
   }
 
@@ -1032,8 +1013,14 @@ class _ChatDialogPageState extends State<ChatDialogPage>
       final globalUtil = GlobalUtil();
 
       // 先立即展示本地缓存，再与服务端最近记录合并，避免在线期间漏收后永久缺失。
-      await globalUtil.hydrateChatRecords(id!);
-      await globalUtil.loadChatRecords(id!, 100);
+      final peer = id!;
+      final owner = globalUtil.userName;
+      await globalUtil.hydrateChatRecords(peer);
+      if (!mounted || peer != id || owner != globalUtil.userName) return;
+      setState(() {});
+      await globalUtil.loadChatRecords(peer, 100);
+      if (!mounted || peer != id || owner != globalUtil.userName) return;
+      _acknowledgeVisibleUnreadMessages();
 
       if (mounted) setState(() {});
 
@@ -1042,34 +1029,6 @@ class _ChatDialogPageState extends State<ChatDialogPage>
     } catch (e) {
       debugPrint('初始加载聊天记录失败: $e');
       _scrollToBottom(completeInitialPositioning: true);
-    }
-  }
-
-  // 标记未读消息为已读
-  Future<void> _markUnreadMessagesAsRead(String receiverName) async {
-    try {
-      final globalUtil = GlobalUtil();
-      final httpUtil = HttpUtil();
-
-      // 获取该用户的未读消息ID列表
-      final List<int> unreadMsgIds = globalUtil.getUnreadMessages(receiverName);
-      if (unreadMsgIds.isNotEmpty) {
-        // 调用API标记消息为已读
-        final bool success = await httpUtil.markMessagesAsRead(
-          receiverName,
-          unreadMsgIds,
-        );
-
-        if (success) {
-          // 清除本地未读消息记录
-          globalUtil.clearUnreadMessages(receiverName);
-          debugPrint('标记${unreadMsgIds.length}条消息为已读成功');
-        } else {
-          debugPrint('标记消息为已读失败');
-        }
-      }
-    } catch (e) {
-      debugPrint('标记未读消息为已读时发生错误: $e');
     }
   }
 
@@ -1101,26 +1060,8 @@ class _ChatDialogPageState extends State<ChatDialogPage>
   }
 
   void _acknowledgeVisibleUnreadMessages() {
-    if (!_isConversationActuallyVisible || id == null) return;
-    final globalUtil = GlobalUtil();
-    {
-      // 获取该用户的所有未读消息ID
-      List<int> unreadMsgIds = globalUtil.getUnreadMessages(id!);
-
-      // 发送所有未读消息的已读确认
-      for (int msgId in unreadMsgIds) {
-        _sendReadAck(msgId);
-      }
-
-      // 更新全局消息状态为已读
-      globalUtil.markAllMessagesAsRead(id!);
-
-      // 清除该用户的未读消息记录
-      globalUtil.clearUnreadMessages(id!);
-    }
-
-    // 通知聊天列表页面清除该聊天的未读消息数
-    _clearUnreadCount();
+    if (!_isConversationActuallyVisible || !_wsManager.isConnected) return;
+    GlobalUtil().acknowledgeVisiblePrivateMessages(id!, _wsManager.send);
   }
 
   void _startDistanceRefresh() {
@@ -1179,17 +1120,6 @@ class _ChatDialogPageState extends State<ChatDialogPage>
     } finally {
       if (mounted) setState(() => _distanceLoading = false);
       if (mounted) _scheduleNextDistanceRefresh();
-    }
-  }
-
-  void _clearUnreadCount() {
-    final globalUtil = GlobalUtil();
-    // 调用全局回调来清除未读消息数
-    if (id != null) {
-      // 延迟执行，确保不会在构建过程中触发setState
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        globalUtil.onUnreadCountChanged?.call(id!, 0);
-      });
     }
   }
 
@@ -1861,6 +1791,8 @@ class _ChatDialogPageState extends State<ChatDialogPage>
     _fileUploadCancelToken?.cancel('聊天页面已关闭');
     _distanceTimer?.cancel();
     _messageSubscription?.cancel();
+    _statusSubscription?.cancel();
+    _historySubscription?.cancel();
     _textFieldFocusNode.removeListener(_handleComposerFocusChanged);
     _textController.dispose();
     _textFieldFocusNode.dispose();
