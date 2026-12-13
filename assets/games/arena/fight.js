@@ -14,19 +14,24 @@ const peer=online?new PeerLink({
 const live=online?new LiveStream({
   host,receive:s=>window.setGameState(s),
   signal:msg=>peer.message(msg),
-  link:(up,reason,seat,version,turn)=>{
-    if(up)peer.streamReady(seat,version===1,turn);
+  link:(up,reason,seat,version)=>{
+    if(up)peer.streamReady(seat,version===1);
     else if(live.timer)peer.streamLost();
     else peer.stop();
     meter.path=up?'游戏专线':('兼容通道 '+(reason||''));
     meter.ping=meter.jitter=meter.bridge=null;playback.ping=null;
   },
-  pong:(ms,now)=>{meter.pong(ms,now);playback.ping=ms;}
+  udp:ms=>{
+    meter.udp(ms);
+    playback.ping=ms??meter.ping;
+  },
+  pong:(ms,now)=>{meter.pong(ms,now);playback.ping=meter.udpPing??ms;}
 }):null;
 window.streamUnavailable=()=>live?.unavailable();
 window.bindStream=info=>{
   if(!live||live.socket)return;
   peer.lanAddresses=info.lanAddresses;
+  peer.ipv6Stun=info.ipv6Stun;
   live.bind(info);
 };
 window.closeStream=()=>live?.stop();
@@ -132,11 +137,11 @@ function routeOptions(){
   return '<div class="routes">'+Object.entries(PeerLink.labels).map(([id,label])=>
     '<button data-route="'+id+'" aria-pressed="'+(peer.mode===id)+'">'+label+'</button>'
   ).join('')+'</div><p id="routeStatus"></p>'+
-    '<p>智能推荐依次尝试局域网、公网直连、可用的 TURN 和游戏服务器。直连会向对手提供网络地址。</p>';
+    '<p>智能推荐先试局域网，公网直连优先 IPv6。直连会向对手提供网络地址。中转优先 UDP，失败自动切回 WebSocket。</p>';
 }
 function routeStatus(){
   const el=$('routeStatus');
-  if(el)text(el,'当前 · '+(peer.active||live.bound?PeerLink.labels[peer.active||'server']:'兼容通道')+'　'+
+  if(el)text(el,'当前 · '+(peer.active||live.bound?(peer.active?PeerLink.labels[peer.active]:meter.udpPing!=null?'UDP 中转':'WebSocket 中转'):'兼容通道')+'　'+
     (live.bound?peer.status:meter.path)+'　·　对局继续计时');
 }
 function settings(){

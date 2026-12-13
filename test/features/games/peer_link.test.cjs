@@ -236,62 +236,24 @@ test('a route change cannot reuse a stale candidate pair report',async t=>{
   assert.equal(a.family,null);
 });
 
-const testTurn=()=>({host:'relay.example.org',ttl:900,
-  username:Math.floor(Date.now()/1000+900)+':'+'a'.repeat(24),credential:'Z'.repeat(27)+'='});
-
-test('only mutually supported relay is tried, and explicit choices stay deterministic',()=>{
-  assert.deepEqual(Peer.plan('auto','auto',true),['lan','p2p','turn']);
-  for(const mode of ['p2p','lan','server']){
-    assert.deepEqual(Peer.plan(mode,'turn',true),[]);
-    assert.deepEqual(Peer.plan(mode,'auto',true),Peer.plan(mode,'auto'));
-  }
-  assert.deepEqual(Peer.plan('auto','turn',false),[]);
-  assert.deepEqual(Peer.plan('turn','auto',true),['turn']);
-  for(const host of ['evil/path','invalid:123','bad?transport=udp','x\ny']){
-    assert.equal(Peer.turnConfig({...testTurn(),host}),null);
-  }
-  assert.equal(Peer.turnConfig({...testTurn(),ttl:0}),null);
-});
-
-test('both automatic peers exhaust direct routes before relay; only relay ICE, never auth, crosses signalling',async t=>{
-  const {peer,configs,signals}=harness('auto');
+test('native IPv6 STUN is tried first and incompatible browsers retain hostname discovery',async t=>{
+  const {peer}=harness('server');
   t.after(()=>peer.stop());
-  const turn=testTurn();
-  peer.streamReady(0,true,turn);
-  peer.message({kind:'hello',data:JSON.stringify({id:'two',mode:'auto',turn:true,trickle:1})});
-  const a=peer.attempt;assert.equal(a.route,'lan');
-  peer.fail(a);assert.equal(peer.attempt.route,'p2p');
-  peer.fail(peer.attempt);await tick();
-  const r=peer.attempt,config=configs.at(-1);
-  assert.equal(r.route,'turn');
-  assert.equal(config.iceTransportPolicy,'relay');
-  assert.equal(config.iceServers[0].username,turn.username);
-  assert.deepEqual(config.iceServers[0].urls,['turn:relay.example.org:3478?transport=udp',
-    'turn:relay.example.org:3478?transport=tcp']);
-  const candidates=sdp.split('\r\n').filter(x=>x.startsWith('a=candidate:')).map(x=>x.slice(2));
-  for(const line of candidates){peer.localIce(r,line);peer.addIce(r,line);}
-  assert.deepEqual([...r.local],[candidates.at(-1)]);
-  assert.deepEqual([...r.other],[candidates.at(-1)]);
-  assert.ok(!JSON.stringify(signals).includes(turn.credential));
-  assert.ok(!JSON.stringify(signals).includes(turn.username));
-  const dc=r.dc;
-  dc.onopen();dc.onmessage({data:JSON.stringify({pong:r.sent})});
-  assert.equal(peer.active,'turn');assert.equal(peer.send({keys:1}),true);
-  assert.match(peer.status,/TURN/);
-  peer.fail(r);
-  assert.equal(peer.send({}),false);assert.match(peer.status,/回退/);
-  peer.stop();assert.equal(peer.turn,null);
-});
-
-test('TURN-only tests reject missing or expired credentials and cannot get servers from chat',async t=>{
-  const {peer,configs}=harness('turn');
-  t.after(()=>peer.stop());
-  const count=configs.length;
-  const hello=id=>peer.message({kind:'hello',data:JSON.stringify({id,mode:'auto',turn:true,trickle:1,iceServers:[testTurn()]})});
-  hello('other');assert.match(peer.status,/未配置/);
-  peer.streamReady(0,true,testTurn());
-  peer.turn.expires=0;hello('other');
+  const configs=[],base=peer.create;
+  peer.ipv6Stun=['stun:[2001:db8::2]:3478','stun:[fe80::1]:3478'];
+  peer.create=config=>{
+    configs.push(config.iceServers.map(x=>x.urls));
+    if(configs.length===1)throw Error('unsupported IPv6 literal');
+    return base(config);
+  };
+  peer.select('p2p');
+  peer.message({kind:'hello',data:JSON.stringify({id:'v6',mode:'auto',trickle:1,families:1})});
   await tick();
-  assert.equal(configs.length,count);
-  assert.match(peer.status,/未配置/);
+  assert.deepEqual(configs,[['stun:[2001:db8::2]:3478','stun:example.org:3478'],['stun:example.org:3478']]);
+  const a=peer.attempt;
+  peer.addIce(a,'candidate:4 1 udp 100 203.0.113.9 43100 typ srflx');
+  assert.equal(a.familyGrace,null);
+  a.accepted=true;
+  peer.flushIce(a);
+  assert.ok(a.familyGrace>performance.now());
 });

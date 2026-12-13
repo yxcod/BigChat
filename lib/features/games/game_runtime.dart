@@ -24,8 +24,13 @@ class GameRuntime {
   final Future<GameData?> Function()? streamInfo;
   final void Function()? onStreamFrame;
   final _stream = GameStreamBridge();
+  static const _stun = String.fromEnvironment(
+    'GAME_STUN_URL',
+    defaultValue: 'stun:stun.cloudflare.com:3478,stun:stun.l.google.com:19302',
+  );
   int? _bridgeMs;
   Future<void> _openStream() async {
+    final discovery = GameStreamBridge.ipv6Stun(_stun);
     final info = await streamInfo?.call();
     if (_closed || _server == null) return;
     if (info == null) {
@@ -35,10 +40,11 @@ class GameRuntime {
       return;
     }
     final addresses = await GameStreamBridge.wifiAddresses();
+    final ipv6 = await discovery;
     if (_closed || _server == null) return;
     final endpoint = {
       'lanAddresses': addresses,
-      'secure': Uri.parse(info['url'] as String).scheme == 'wss',
+      'ipv6Stun': ipv6,
       'url': _stream.prepare(_server!.port, info),
       'seat': info['seat'],
       'roomId': info['roomId'],
@@ -187,12 +193,7 @@ class GameRuntime {
     final url = Uri.http('127.0.0.1:${server.port}', '/game.html', {
       'game': game.id,
       'mode': mode,
-      if (game.id == 'arena' && mode == 'online')
-        'stun': const String.fromEnvironment(
-          'GAME_STUN_URL',
-          defaultValue:
-              'stun:stun.cloudflare.com:3478,stun:stun.l.google.com:19302',
-        ),
+      if (game.id == 'arena' && mode == 'online') 'stun': _stun,
       for (final key in [
         'size',
         'level',
@@ -201,7 +202,7 @@ class GameRuntime {
         if (game.id == 'arena') ...['layout', 'route'],
       ])
         if (StorageUtil.getString('${game.id}_$key') case final String value)
-          key: value,
+          key: key == 'route' && value == 'turn' ? 'server' : value,
     });
     final web = WebViewController();
     controller = web;
@@ -246,7 +247,7 @@ class GameRuntime {
           });
         } else if (game.id == 'arena' &&
             event['type'] == 'gameRoute' &&
-            const {'auto', 'lan', 'p2p', 'turn', 'server'}.contains(event['route'])) {
+            const {'auto', 'lan', 'p2p', 'server'}.contains(event['route'])) {
           StorageUtil.setString('arena_route', event['route'] as String);
         } else if (event['type'] == 'arenaLayout' &&
             game.id == 'arena' &&

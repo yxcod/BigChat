@@ -2,8 +2,8 @@
 // Only the one-use binding crosses the bridge. No credentials in URLs/storage.
 // GameRoom remains responsible for reliable results and resync after reconnect.
 class LiveStream {
-  constructor({host,receive,link,pong,signal=()=>{},connect=url=>new WebSocket(url)}){
-    Object.assign(this,{host,receive,link,pong,signal,connect});
+  constructor({host,receive,link,pong,signal=()=>{},udp=()=>{},connect=url=>new WebSocket(url)}){
+    Object.assign(this,{host,receive,link,pong,signal,udp,connect});
     this.failures=0;this.id=0;this.next=0;this.lastReport=-Infinity;
   }
   start(){
@@ -21,6 +21,7 @@ class LiveStream {
     }
     if(now-this.last>4500){this.drop(this.bound?'同步超时':'鉴权超时');return;}
     if(this.bound&&this.socket.readyState===1){
+      if(this.usingUdp&&now-this.wsAt>6500){this.drop('专线心跳超时');return;}
       if(now-this.sent<3000)return;
       this.sent=now;
       try{this.socket.send(JSON.stringify({type:'gamePing',id:++this.id}));}
@@ -31,11 +32,11 @@ class LiveStream {
     if(!this.timer||this.socket)return;
     this.drop('授权暂不可用');
   }
-  bind({url,bind,roomId,seat,secure=false}){
+  bind({url,bind,roomId,seat}){
     if(!this.timer||this.socket)return;
     let socket;
     try{socket=this.connect(url);}catch(_){this.drop('连接失败');return;}
-    this.socket=socket;this.roomId=roomId;
+    this.socket=socket;this.roomId=roomId;this.lastTick=-1;
     this.last=performance.now();this.sent=-Infinity;
     socket.onopen=()=>{
       if(bind&&this.socket===socket)socket.send(JSON.stringify(bind));
@@ -47,12 +48,20 @@ class LiveStream {
       try{msg=JSON.parse(e.data);}catch(_){return;}
       const now=performance.now();
       if(!this.bound&&msg?.type==='gameBound'){
-        this.bound=true;this.last=now;this.link(true,null,seat,msg.peerVersion,secure?msg.turn:null);this.poll(now);
+        this.bound=true;this.wsAt=this.last=now;this.link(true,null,seat,msg.peerVersion);this.poll(now);
+      }else if(this.bound&&msg?.type==='udpStatus'){
+        this.usingUdp=Number.isFinite(msg.ms)&&msg.ms>=0;
+        this.udp(this.usingUdp?msg.ms:null);
       }else if(this.bound&&msg?.type==='gameSignal'&&msg.roomId===roomId&&msg.from===1-seat){
         this.signal(msg);
       }else if(this.bound&&msg?.type==='gamePong'&&msg.id===this.id){
-        this.pong(now-this.sent,now);this.sent=-Infinity;
+        this.wsAt=now;this.pong(now-this.sent,now);this.sent=-Infinity;
       }else if(this.bound&&msg?.type==='arenaFrame'&&msg.roomId===roomId&&msg.state){
+        // Reliable checkpoints can arrive after a newer UDP frame.
+        if(Number.isInteger(msg.state.tick)){
+          if(msg.state.tick<=this.lastTick)return;
+          this.lastTick=msg.state.tick;
+        }
         this.failures=0;this.last=now;
         this.receive({...msg.state,seat,serverMs:msg.serverMs});
         if(now-this.lastReport>=800){
@@ -73,7 +82,7 @@ class LiveStream {
     const socket=this.socket;
     this.socket=null;this.bound=false;
     this.next=this.timer?performance.now()+Math.min(4000,500*2**Math.min(this.failures++,3)):0;
-    this.link(false,reason);
+    this.usingUdp=false;this.udp(null);this.link(false,reason);
     socket?.close();
   }
   stop(){

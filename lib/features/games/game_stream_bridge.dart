@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'game_udp_channel.dart';
+
 /// Uses the existing per-game loopback origin. Only Dart opens the remote
 /// socket. The browser never receives the account or the server's grant.
 class GameStreamBridge {
@@ -11,6 +13,7 @@ class GameStreamBridge {
   int _epoch = 0;
   WebSocket? _local, _remote;
   Timer? _expire;
+  GameUdpChannel? _udp;
 
   // Offer Wi-Fi only. Do not advertise cellular, VPN or loopback addresses.
   // The peer layer uses these only in a negotiated LAN attempt, never STUN.
@@ -25,6 +28,47 @@ class GameStreamBridge {
             for (final ip in i.addresses) ip.address,
       ];
     } catch (_) {
+      return const [];
+    }
+  }
+
+  // Resolve AAAA explicitly on dual-stack phones. Some WebViews resolve a
+  // hostname to IPv4 only. Never disclose native interface addresses here.
+  static Future<List<String>> ipv6Stun(String config) async {
+    try {
+      final interfaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv6,
+      ).timeout(const Duration(milliseconds: 100));
+      if (!interfaces
+          .expand((i) => i.addresses)
+          .any((a) => a.rawAddress.first >> 5 == 1)) {
+        return const [];
+      }
+      final hosts = config.split(',').map((s) => s.trim()).take(2);
+      final resolved = await Future.wait(
+        hosts.map((url) async {
+          final match = RegExp(
+            r'^stun:([a-zA-Z0-9.-]+)(:[0-9]+)?$',
+          ).firstMatch(url);
+          if (match == null) return null;
+          try {
+            final ips = await InternetAddress.lookup(
+              match[1]!,
+              type: InternetAddressType.IPv6,
+            ).timeout(const Duration(milliseconds: 180));
+            for (final ip in ips) {
+              if (ip.rawAddress.first >> 5 == 1) {
+                return 'stun:[${ip.address}]${match[2] ?? ""}';
+              }
+            }
+          } on Exception {
+            return null;
+          }
+          return null;
+        }),
+      );
+      return resolved.whereType<String>().toList();
+    } on Exception {
       return const [];
     }
   }
@@ -87,7 +131,12 @@ class GameStreamBridge {
             if (q['type'] != 'gamePing' && q['roomId'] != info['roomId']) {
               return;
             }
-            _remote?.add(raw);
+            // The server de-duplicates both copies by simulation sequence.
+            if (_udp?.sendInput(q) == true) {
+              _remote?.add(jsonEncode({...q, 'udpCopy': true}));
+            } else {
+              _remote?.add(raw);
+            }
           } on FormatException {
             lost();
           }
@@ -105,20 +154,63 @@ class GameStreamBridge {
         return;
       }
       _remote = remote;
+      final bind = Map<String, dynamic>.from(info['bind'] as Map);
+      var bound = false;
       remote.listen(
         (raw) {
-          if (epoch == _epoch && raw is String) local.add(raw);
+          if (epoch != _epoch || raw is! String) return;
+          if (!bound) {
+            Object? message;
+            try {
+              message = jsonDecode(raw);
+            } on FormatException {
+              lost();
+              return;
+            }
+            if (message is! Map || message['type'] != 'gameBound') return;
+            bound = true;
+            final port = message['udpPort'];
+            final grant = bind['grant'];
+            // Keep all session material on the native side, including when
+            // talking to an older server with additional handshake fields.
+            local.add(
+              jsonEncode({
+                'type': 'gameBound',
+                if (message.containsKey('peerVersion'))
+                  'peerVersion': message['peerVersion'],
+              }),
+            );
+            if (port is int &&
+                port >= 1024 &&
+                port <= 65535 &&
+                grant is String &&
+                grant.length >= 32) {
+              final udp = _udp = GameUdpChannel(
+                host: Uri.parse(info['url'] as String).host,
+                port: port,
+                room: info['roomId'] as String,
+                grant: grant,
+                onFrame: (frame) {
+                  if (epoch == _epoch) local.add(frame);
+                },
+                onStatus: (ms) {
+                  if (epoch == _epoch) {
+                    local.add(jsonEncode({'type': 'udpStatus', 'ms': ms}));
+                  }
+                },
+              );
+              unawaited(udp.start());
+            }
+            return;
+          }
+          local.add(raw);
         },
         onDone: lost,
         onError: lost,
         cancelOnError: true,
       );
-      final bind = Map<String, dynamic>.from(info['bind'] as Map);
-      // Only request short-lived relay credentials over the authenticated
-      // WSS stream. Nothing sensitive is stored in the WebView URL.
-      if (Uri.parse(info['url'] as String).scheme == 'wss') {
-        bind['roomId'] = info['roomId'];
-      }
+      bind['roomId'] = info['roomId'];
+      bind['udpVersion'] = 1;
       remote.add(jsonEncode(bind));
     } catch (_) {
       lost();
@@ -127,6 +219,8 @@ class GameStreamBridge {
 
   void clear() {
     ++_epoch;
+    _udp?.close();
+    _udp = null;
     _expire?.cancel();
     _pending = null;
     _ticket = null;

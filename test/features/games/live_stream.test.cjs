@@ -65,17 +65,20 @@ test('missing grants retry with bounded backoff; delayed callbacks cannot drop a
  }finally{live.stop();}
 });
 
-test('TURN config is consumed once, only from a secure native binding',()=>{
- for(const secure of [true,false]){
-   const bound=[],socket={readyState:1,send(){},close(){}};
-   const live=new Live({host(){},connect:()=>socket,link:(...args)=>bound.push(args),receive(){},pong(){}});
-   try{
-     live.start();
-     live.bind({url:'ws://127.0.0.1/local',roomId:'a',seat:1,secure});
-     for(const host of ['first.example','ignored.example']){
-       socket.onmessage({data:JSON.stringify({type:'gameBound',peerVersion:1,turn:{host}})});
-     }
-     assert.deepEqual(bound,[[true,null,1,1,secure?{host:'first.example'}:null]]);
-   }finally{live.stop();}
- }
+test('UDP snapshots supersede late WS copies and cannot hide broken signalling',()=>{
+  const frames=[],status=[],socket={readyState:1,send(){},close(){}};
+  const live=new Live({host(){},connect:()=>socket,link(){},udp:ms=>status.push(ms),receive:s=>frames.push(s.tick)});
+  try{
+    live.start();
+    live.bind({url:'ws://localhost',roomId:'r',seat:1});
+    const emit=m=>socket.onmessage({data:JSON.stringify(m)});
+    emit({type:'gameBound'});
+    emit({type:'udpStatus',ms:25});
+    for(const tick of [3,3,2,4])emit({type:'arenaFrame',roomId:'r',state:{tick}});
+    assert.deepEqual(frames,[3,4]);
+    live.wsAt-=7000;
+    live.poll(performance.now());
+    assert.equal(live.bound,false);
+    assert.deepEqual(status,[25,null]);
+  }finally{live.stop();}
 });

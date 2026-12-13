@@ -360,6 +360,11 @@ const ArenaNet=(Arena=>{
       this.ping=this.jitter=this.server=this.bridge=null;
       this.path='兼容通道';
     }
+    udp(ms){
+      this.udpJitter=ms==null||this.udpPing==null?null:
+        (this.udpJitter??0)*.7+Math.abs(ms-this.udpPing)*.3;
+      this.udpPing=ms;
+    }
     pong(ms,now){
       if(ms<0||!Number.isFinite(ms))return;
       if(this.ping!=null)this.jitter=(this.jitter??0)*.7+Math.abs(ms-this.ping)*.3;
@@ -383,14 +388,17 @@ const ArenaNet=(Arena=>{
       const ack=play.ackAt!=null&&now-play.ackAt<5000?play.rtt:null;
       const ms=n=>n==null?'—':Math.round(n)+' ms';
       const direct=peer?.active;
-      const path=direct?PeerLink.labels[direct]:this.path.startsWith('兼容')?'兼容通道':'服务器中转';
-      const latency=direct?peer.rtt:ping??ack;
+      const udp=!direct&&this.udpPing!=null;
+      const path=direct?(peer.attempt?.family==='IPv6'?'IPv6 直连':PeerLink.labels[direct]):
+        this.path.startsWith('兼容')?'兼容通道':udp?'UDP 中转':'WebSocket 中转';
+      const latency=direct?peer.rtt:this.udpPing??ping??ack;
       const color=stale||latency>150?'#ff8074':latency==null?'#c5d6ea':latency>75?'#ffcf60':'#58f9bf';
-      const status=stale?'同步中':(!direct&&ping==null?'确认 ':'')+ms(latency);
-      const details=[this.path+'   ·   '+hz+' 帧/秒接收','服务器往返    '+ms(ping),
-        '延迟波动    '+ms(direct?peer.jitter:ping==null?null:this.jitter),'操作确认    '+ms(ack),
+      const status=stale?'同步中':(!direct&&!udp&&ping==null?'确认 ':'')+ms(latency);
+      const details=[this.path+'   ·   '+hz+' 帧/秒接收','WS 往返    '+ms(ping),
+        '延迟波动    '+ms(direct?peer.jitter:udp?this.udpJitter:ping==null?null:this.jitter),'操作确认    '+ms(ack),
         '服务端推演    '+(this.server==null?'—':this.server.toFixed(2)+' ms'),
         '距上次同步    '+ms(Math.max(0,age))];
+      if(this.udpPing!=null)details.push('UDP 往返    '+ms(this.udpPing));
       if(this.bridge!=null)details.push('画面桥接    '+ms(this.bridge));
       details.push(play.state?.replay?'回滚修正    '+play.corrections+' 次':'回滚未启用');
       details.push('最长帧间隔    '+ms(this.worst),

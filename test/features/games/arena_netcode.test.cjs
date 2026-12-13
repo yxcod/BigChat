@@ -486,3 +486,15 @@ test('a one-window correction during a stride converges without reversing or mov
   }
   assert.ok(Math.abs(shown-p.x)<.5);
 });
+
+test('performance label uses verified UDP latency and returns to reliable server RTT on loss',()=>{
+  const {Meter}=require('../../../assets/games/arena/netcode.js');
+  const m=new Meter(),play={};
+  m.path='游戏专线';
+  m.pong(99,0);
+  m.sample(0,0,play);
+  m.udp(22);
+  assert.match(m.sample(1000,10,play).label,/UDP 中转.*22 ms/);
+  m.udp(null);
+  assert.match(m.sample(2000,10,play).label,/WebSocket 中转.*99 ms/);
+});

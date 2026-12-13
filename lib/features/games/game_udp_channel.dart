@@ -1,0 +1,198 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+
+/// The stream grant never leaves Dart over UDP. Both ends independently
+/// derive an opaque routing ID and a per-binding message authentication key.
+class GameUdpChannel {
+  GameUdpChannel({
+    required this.host,
+    required this.port,
+    required this.room,
+    required String grant,
+    required this.onFrame,
+    required this.onStatus,
+  }) : _id = _mac(utf8.encode(grant), utf8.encode('game-udp-v1/id/$room')),
+       _key = _mac(utf8.encode(grant), utf8.encode('game-udp-v1/key/$room'));
+
+  final String host, room;
+  final int port;
+  final void Function(String) onFrame;
+  final void Function(int?) onStatus;
+  final List<int> _id, _key;
+  final _clock = Stopwatch();
+  final _cookie = Uint8List(8);
+  RawDatagramSocket? _socket;
+  InternetAddress? _address;
+  Timer? _timer;
+  int _sent = 0, _received = 0, _probe = 0, _started = 0;
+  int _frameAt = -10000, _pongAt = -10000;
+  int? _rtt;
+  int _reliableUntil = 0;
+  bool _closed = false, _reported = false;
+
+  static List<int> _mac(List<int> key, List<int> data) =>
+      Hmac(sha256, key).convert(data).bytes.sublist(0, 16);
+
+  bool get active =>
+      !_closed &&
+      _clock.elapsedMilliseconds - _frameAt < 450 &&
+      _clock.elapsedMilliseconds - _pongAt < 1100;
+
+  Future<void> start() async {
+    try {
+      _address = (await InternetAddress.lookup(
+        host,
+        type: InternetAddressType.IPv4,
+      ).timeout(const Duration(seconds: 2))).first;
+      if (_closed) return;
+      final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+      if (_closed) {
+        socket.close();
+        return;
+      }
+      _socket = socket..writeEventsEnabled = false;
+      socket.listen(
+        (event) {
+          if (event != RawSocketEvent.read || _closed) return;
+          try {
+            final packet = socket.receive();
+            if (packet != null) _receive(packet);
+          } on SocketException {
+            close();
+          } on FormatException {
+            // Keep the reliable stream alive on malformed frames.
+          }
+        },
+        onError: (Object _) => close(),
+        onDone: close,
+      );
+      _clock.start();
+      _timer = Timer.periodic(
+        const Duration(milliseconds: 350),
+        (_) => _ping(),
+      );
+      _ping();
+    } on Exception {
+      close();
+    }
+  }
+
+  bool _send(Uint8List data) {
+    if (_closed || _socket == null) return false;
+    data.setRange(0, 16, _id);
+    ByteData.sublistView(data).setUint32(16, ++_sent);
+    final end = data.length - 16;
+    data.setRange(
+      end,
+      data.length,
+      _mac(_key, Uint8List.sublistView(data, 0, end)),
+    );
+    try {
+      return _socket!.send(data, _address!, port) == data.length;
+    } on SocketException {
+      return false;
+    }
+  }
+
+  void _ping() {
+    if (_closed) return;
+    if (!active && _reported) {
+      _reported = false;
+      onStatus(null);
+    }
+    _started = _clock.elapsedMilliseconds;
+    final data = Uint8List(46);
+    data[20] = 80; // P
+    data.setRange(21, 29, _cookie);
+    // Keep all WS checkpoints during loss bursts, even if small probes pass.
+    data[29] = active && _started >= _reliableUntil ? 1 : 0;
+    _probe = _sent + 1;
+    _send(data);
+  }
+
+  bool sendInput(Map action) {
+    final seq = action['seq'], at = action['at'], keys = action['keys'];
+    if (!active ||
+        action['roomId'] != room ||
+        action['type'] != 'arenaInput' ||
+        seq is! int ||
+        seq < 1 ||
+        seq > 0x7fffffff ||
+        at is! int ||
+        at < 0 ||
+        at > 0x7fffffff ||
+        keys is! int ||
+        keys < 0 ||
+        keys > 1023) {
+      return false;
+    }
+    final data = Uint8List(49);
+    data[20] = 73; // I
+    ByteData.sublistView(data)
+      ..setUint32(21, seq)
+      ..setUint32(25, at)
+      ..setUint32(29, keys);
+    return _send(data);
+  }
+
+  void _receive(Datagram packet) {
+    final data = packet.data;
+    if (packet.address != _address ||
+        packet.port != port ||
+        data.length < 38 ||
+        data.length > 1200) {
+      return;
+    }
+    final view = ByteData.sublistView(data);
+    final counter = view.getUint32(16);
+    if (counter <= _received) return;
+    final end = data.length - 16;
+    final tag = _mac(_key, Uint8List.sublistView(data, 0, end));
+    var diff = 0;
+    for (var i = 0; i < 16; ++i) {
+      diff |= (_id[i] ^ data[i]) | (tag[i] ^ data[end + i]);
+    }
+    if (diff != 0) return;
+    _received = counter;
+    final now = _clock.elapsedMilliseconds;
+    if (data[20] == 65 && end == 33 && view.getUint32(21) == _probe) {
+      _pongAt = now;
+      _rtt = now - _started;
+      _cookie.setRange(0, 8, data, 25);
+      if (active || _reported) {
+        _reported = active;
+        onStatus(active ? _rtt : null);
+      }
+    } else if (data[20] == 70 && now - _pongAt < 1100) {
+      final raw = utf8.decode(Uint8List.sublistView(data, 21, end));
+      final frame = jsonDecode(raw);
+      if (frame is! Map ||
+          frame['type'] != 'arenaFrame' ||
+          frame['roomId'] != room ||
+          frame['state'] is! Map ||
+          frame['state']['tick'] is! int) {
+        return;
+      }
+      if (now - _frameAt > 180) _reliableUntil = now + 1000;
+      _frameAt = now;
+      if (!_reported) {
+        _reported = true;
+        onStatus(_rtt);
+      }
+      onFrame(raw);
+    }
+  }
+
+  void close() {
+    if (_closed) return;
+    _closed = true;
+    _timer?.cancel();
+    _socket?.close();
+    _clock.stop();
+    if (_reported) onStatus(null);
+  }
+}
