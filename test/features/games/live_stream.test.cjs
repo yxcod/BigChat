@@ -64,3 +64,18 @@ test('missing grants retry with bounded backoff; delayed callbacks cannot drop a
    assert.equal(live.bound,false);
  }finally{live.stop();}
 });
+
+test('TURN config is consumed once, only from a secure native binding',()=>{
+ for(const secure of [true,false]){
+   const bound=[],socket={readyState:1,send(){},close(){}};
+   const live=new Live({host(){},connect:()=>socket,link:(...args)=>bound.push(args),receive(){},pong(){}});
+   try{
+     live.start();
+     live.bind({url:'ws://127.0.0.1/local',roomId:'a',seat:1,secure});
+     for(const host of ['first.example','ignored.example']){
+       socket.onmessage({data:JSON.stringify({type:'gameBound',peerVersion:1,turn:{host}})});
+     }
+     assert.deepEqual(bound,[[true,null,1,1,secure?{host:'first.example'}:null]]);
+   }finally{live.stop();}
+ }
+});

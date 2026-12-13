@@ -14,8 +14,8 @@ const peer=online?new PeerLink({
 const live=online?new LiveStream({
   host,receive:s=>window.setGameState(s),
   signal:msg=>peer.message(msg),
-  link:(up,reason,seat,version)=>{
-    if(up)peer.streamReady(seat,version===1);
+  link:(up,reason,seat,version,turn)=>{
+    if(up)peer.streamReady(seat,version===1,turn);
     else if(live.timer)peer.streamLost();
     else peer.stop();
     meter.path=up?'游戏专线':('兼容通道 '+(reason||''));
@@ -132,7 +132,7 @@ function routeOptions(){
   return '<div class="routes">'+Object.entries(PeerLink.labels).map(([id,label])=>
     '<button data-route="'+id+'" aria-pressed="'+(peer.mode===id)+'">'+label+'</button>'
   ).join('')+'</div><p id="routeStatus"></p>'+
-    '<p>智能推荐优先局域网，再试公网。直连会向对手提供网络地址，无法直连时自动中转。</p>';
+    '<p>智能推荐依次尝试局域网、公网直连、可用的 TURN 和游戏服务器。直连会向对手提供网络地址。</p>';
 }
 function routeStatus(){
   const el=$('routeStatus');

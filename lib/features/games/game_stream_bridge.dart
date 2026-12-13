@@ -113,7 +113,13 @@ class GameStreamBridge {
         onError: lost,
         cancelOnError: true,
       );
-      remote.add(jsonEncode(info['bind']));
+      final bind = Map<String, dynamic>.from(info['bind'] as Map);
+      // Only request short-lived relay credentials over the authenticated
+      // WSS stream. Nothing sensitive is stored in the WebView URL.
+      if (Uri.parse(info['url'] as String).scheme == 'wss') {
+        bind['roomId'] = info['roomId'];
+      }
+      remote.add(jsonEncode(bind));
     } catch (_) {
       lost();
     }

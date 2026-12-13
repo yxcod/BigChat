@@ -31,7 +31,7 @@ class LiveStream {
     if(!this.timer||this.socket)return;
     this.drop('授权暂不可用');
   }
-  bind({url,bind,roomId,seat}){
+  bind({url,bind,roomId,seat,secure=false}){
     if(!this.timer||this.socket)return;
     let socket;
     try{socket=this.connect(url);}catch(_){this.drop('连接失败');return;}
@@ -47,7 +47,7 @@ class LiveStream {
       try{msg=JSON.parse(e.data);}catch(_){return;}
       const now=performance.now();
       if(!this.bound&&msg?.type==='gameBound'){
-        this.bound=true;this.last=now;this.link(true,null,seat,msg.peerVersion);this.poll(now);
+        this.bound=true;this.last=now;this.link(true,null,seat,msg.peerVersion,secure?msg.turn:null);this.poll(now);
       }else if(this.bound&&msg?.type==='gameSignal'&&msg.roomId===roomId&&msg.from===1-seat){
         this.signal(msg);
       }else if(this.bound&&msg?.type==='gamePong'&&msg.id===this.id){

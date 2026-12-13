@@ -2,17 +2,27 @@
 // A two-seat input path. The owning game keeps its server socket, authority,
 // sequence numbers and reconciliation. Only discovery uses server signalling.
 class PeerLink {
-  static plan(a,b){
+  static plan(a,b,canTurn=false){
     if(a==='server'||b==='server')return [];
-    if(a==='auto'&&b==='auto')return ['lan','p2p'];
+    if(a==='auto'&&b==='auto')return canTurn?['lan','p2p','turn']:['lan','p2p'];
+    if(!canTurn&&(a==='turn'||b==='turn'))return [];
     if(a!=='auto'&&b!=='auto'&&a!==b)return [];
     return [a==='auto'?b:a];
   }
-  static publicAddress(line){
+  static turnConfig(turn){
+    if(!turn||typeof turn.host!=='string'||turn.host.length>253||
+       !/^[a-z0-9.-]+$/i.test(turn.host)||typeof turn.username!=='string'||
+       !/^\d{9,12}:[0-9a-f]{24}$/.test(turn.username)||typeof turn.credential!=='string'||
+       !/^[a-zA-Z0-9+/]{27}=$/.test(turn.credential)||turn.ttl!==900)return null;
+    const urls=['udp','tcp'].map(t=>'turn:'+turn.host+':3478?transport='+t);
+    return {server:{urls,username:turn.username,credential:turn.credential},
+      expires:performance.now()+(turn.ttl-10)*1000};
+  }
+  static publicAddress(line,relay=false){
     if(typeof line!=='string'||line.length>900||/[\r\n]/.test(line))return null;
     const [,component,proto,,ip,port,typ,type]=line.split(/\s+/);
     if(!line.startsWith('candidate:')||component!=='1'||proto?.toLowerCase()!=='udp'||
-       typ!=='typ'||!['host','srflx'].includes(type)||!(+port>0&&+port<=65535))return null;
+       typ!=='typ'||(relay?type!=='relay':!['host','srflx'].includes(type))||!(+port>0&&+port<=65535))return null;
     if(ip.includes(':'))return /^[23][\da-f]{3}:[\da-f:]+$/i.test(ip)?ip:null;
     const parts=ip.split('.');
     if(parts.length!==4||parts.some(v=>!/^(0|[1-9]\d{0,2})$/.test(v)||+v>255))return null;
@@ -65,7 +75,7 @@ class PeerLink {
   select(mode){
     if(!Object.prototype.hasOwnProperty.call(PeerLink.labels,mode))return;
     this.mode=mode;
-    if(this.timer)this.start(this.seat,true);
+    if(this.timer)this.start(this.seat,true,this.turn);
   }
   // Never carry a peer across rooms or a seat change. During a short
   // signalling outage the verified data channel still has its own heartbeat.
@@ -73,16 +83,19 @@ class PeerLink {
     if(!this.active){this.stop();return;}
     this.offlineUntil??=performance.now()+12000;
   }
-  streamReady(seat,supported){
+  streamReady(seat,supported,credentials){
+    const turn=PeerLink.turnConfig(credentials);
     if(supported&&this.active&&this.seat===seat&&performance.now()<this.offlineUntil){
+      this.turn=turn;
       this.offlineUntil=null;
       this.attempt.renew=0;
       this.hello();
-    }else this.start(seat,supported);
+    }else this.start(seat,supported,turn);
   }
-  start(seat,supported){
+  start(seat,supported,turn=null){
     this.stop();
     if(!supported){this.status='服务端未开启直连';return;}
+    this.turn=turn;
     this.seat=seat;
     this.failures=0;this.lastFailure='';
     this.id=crypto.getRandomValues(new Uint32Array(2)).join('-');
@@ -91,9 +104,10 @@ class PeerLink {
     this.timer=setInterval(()=>this.poll(performance.now()),250);
     this.hello();
   }
+  get turnReady(){return !!this.turn&&performance.now()<this.turn.expires;}
   hello(){
     this.nextHello=performance.now()+1500;
-    this.signal('hello',JSON.stringify({id:this.id,mode:this.mode,trickle:1,families:1}));
+    this.signal('hello',JSON.stringify({id:this.id,mode:this.mode,trickle:1,families:1,turn:this.turnReady}));
   }
   poll(now){
     if(this.offlineUntil&&(!this.active||now>this.offlineUntil)){this.stop();return;}
@@ -124,10 +138,13 @@ class PeerLink {
       this.clear();
       this.remote={id:m.id,mode:m.mode,trickle:m.trickle===1,families:m.families===1};
       this.failures=0;
-      this.routes=PeerLink.plan(this.mode,m.mode);
+      const available=this.turnReady&&m.turn===true&&this.remote.trickle;
+      this.routes=PeerLink.plan(this.mode,m.mode,available);
       this.hello();
       if(!this.routes.length){
-        this.status=this.mode==='server'?'已指定中转':m.mode==='server'?'对方指定中转':'双方线路不一致';
+        this.status=this.mode==='server'?'已指定中转':m.mode==='server'?'对方指定中转':
+          !available&&(this.mode==='turn'||m.mode==='turn')?
+            (this.turnReady?'对方未配置 TURN':'未配置 TURN 或 WSS'):'双方线路不一致';
       }else if(!this.seat)this.begin(0);
       else this.status='等待直连探测';
       return;
@@ -160,23 +177,23 @@ class PeerLink {
     const route=this.routes[index];
     if(!route){this.fallback();return;}
     const a=this.attempt={index,route,n:offer?.n??++this.serial,nextPing:0,renew:0,
-      trickle:route==='p2p'&&this.remote.trickle,
+      trickle:route==='turn'||route==='p2p'&&this.remote.trickle,
       local:new Set(),other:new Set(),outgoing:[],incoming:[],
       preferV6:route==='p2p'&&this.remote.trickle&&this.remote.families,
       familyGrace:performance.now()+400,
-      deadline:performance.now()+(route==='lan'?4000:12000)};
-    this.status=route==='lan'?'探测局域网':'探测公网 P2P';
+      deadline:performance.now()+(route==='lan'?4000:route==='p2p'&&this.routes.includes('turn')?6000:12000)};
+    this.status=route==='lan'?'探测局域网':route==='turn'?'申请 TURN 中转':'探测公网 P2P';
     this.connect(a,offer).catch(()=>this.fail(a,true,'连接协商失败'));
   }
   localIce(a,line){
-    if(a!==this.attempt||!PeerLink.publicAddress(line)||a.local.has(line)||a.local.size>=16)return;
+    if(a!==this.attempt||!PeerLink.publicAddress(line,a.route==='turn')||a.local.has(line)||a.local.size>=16)return;
     a.local.add(line);
     if(a.preferV6)this.flushIce(a);
     if(a.published)this.notify(a,'ice',line);
     else a.outgoing.push(line);
   }
   addIce(a,line){
-    if(!PeerLink.publicAddress(line)||a.other.has(line)||a.other.size>=16)return;
+    if(!PeerLink.publicAddress(line,a.route==='turn')||a.other.has(line)||a.other.size>=16)return;
     a.other.add(line);
     a.incoming.push(line);
     this.flushIce(a);
@@ -219,7 +236,12 @@ class PeerLink {
     const urls=wan?[...new Set((this.stun??'').split(',').map(x=>x.trim())
       .filter(url=>/^stun:[\w.-]+(:\d+)?$/.test(url)))].slice(0,4):[];
     if(wan&&!urls.length){this.fail(a,true,'未配置 STUN');return;}
-    const pc=a.pc=this.create({iceServers:urls.map(url=>({urls:url}))});
+    const relay=a.route==='turn';
+    if(relay&&!this.turnReady){this.fail(a,true,'TURN 授权不可用');return;}
+    // Only a server-issued config can create a relay. Never accept ICE
+    // servers, credentials or URLs from another player.
+    const pc=a.pc=this.create(relay?{iceTransportPolicy:'relay',iceServers:[this.turn.server]}:
+      {iceServers:urls.map(url=>({urls:url}))});
     if(a.trickle){
       pc.onicecandidate=e=>{
         if(!e.candidate){a.gathered=true;this.flushIce(a);}
@@ -284,7 +306,7 @@ class PeerLink {
         if(!this.active&&a.route==='p2p')this.selectedFamily(a);
         this.failures=0;
         this.active=a.route;
-        this.status='双向直连已验证';
+        this.status=a.route==='turn'?'TURN 双向已验证':'双向直连已验证';
         a.deadline=now+1800;
       }else if(this.active&&m?.input)this.receive(m.input);
     };
@@ -325,6 +347,13 @@ class PeerLink {
     return '候选 本端 '+a.local.size+' / 对方 '+a.other.size;
   }
   failure(a){
+    if(a.route==='turn'){
+      if(this.active)return 'TURN 中断';
+      if(!a.accepted)return 'TURN 协商未完成';
+      if(!a.local.size)return 'TURN 分配失败'+(Number.isInteger(a.stunError)?' '+a.stunError:'');
+      if(!a.other.size)return '对方无 TURN 地址';
+      return a.invalidIce?'TURN 地址不可用':'TURN 连接超时';
+    }
     if(this.active)return '直连中断';
     if(!a.trickle)return '直连未通';
     if(!a.accepted)return '对方未完成协商';
@@ -333,21 +362,21 @@ class PeerLink {
     if(a.preferV6&&![...a.other].some(line=>
       [...a.local].some(l=>PeerLink.family(l)===PeerLink.family(line))))return '无共同公网地址族';
     if(a.invalidIce)return '候选地址不可用';
-    const own=new Set([...a.local].map(PeerLink.publicAddress));
+    const own=new Set([...a.local].map(line=>PeerLink.publicAddress(line)));
     return [...a.other].some(x=>own.has(PeerLink.publicAddress(x)))?
       '同出口未穿透':'公网穿透超时';
   }
   fail(a,notify=true,reason=this.failure(a)){
     if(a!==this.attempt)return;
     if(this.offlineUntil){this.stop();return;}
-    if(a.route==='p2p')this.lastFailure=reason;
+    if(a.route!=='lan')this.lastFailure=reason;
     if(notify)this.notify(a,'failed');
     this.clear();
     if(!this.seat&&a.index+1<this.routes.length)this.begin(a.index+1);
     else this.fallback(reason);
   }
   fallback(reason='直连未通'){
-    this.status=reason+'，已中转';
+    this.status=reason+'，已回退';
     const delay=reason==='直连中断'?1000:Math.min(60000,10000*2**Math.min(this.failures++,3));
     this.retry=performance.now()+delay;
   }
@@ -362,10 +391,10 @@ class PeerLink {
   }
   stop(){
     clearInterval(this.timer);
-    this.timer=null;this.remote=null;this.offlineUntil=null;
+    this.timer=null;this.remote=null;this.offlineUntil=null;this.turn=null;
     this.clear();
     this.status='等待游戏专线';
   }
 }
-PeerLink.labels={auto:'智能推荐',lan:'局域网直连',p2p:'公网 P2P',server:'服务器中转'};
+PeerLink.labels={auto:'智能推荐',lan:'局域网直连',p2p:'公网 P2P',turn:'TURN 中转',server:'服务器中转'};
 if(typeof module!=='undefined')module.exports=PeerLink;

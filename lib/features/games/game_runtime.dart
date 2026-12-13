@@ -38,6 +38,7 @@ class GameRuntime {
     if (_closed || _server == null) return;
     final endpoint = {
       'lanAddresses': addresses,
+      'secure': Uri.parse(info['url'] as String).scheme == 'wss',
       'url': _stream.prepare(_server!.port, info),
       'seat': info['seat'],
       'roomId': info['roomId'],
@@ -245,7 +246,7 @@ class GameRuntime {
           });
         } else if (game.id == 'arena' &&
             event['type'] == 'gameRoute' &&
-            const {'auto', 'lan', 'p2p', 'server'}.contains(event['route'])) {
+            const {'auto', 'lan', 'p2p', 'turn', 'server'}.contains(event['route'])) {
           StorageUtil.setString('arena_route', event['route'] as String);
         } else if (event['type'] == 'arenaLayout' &&
             game.id == 'arena' &&
