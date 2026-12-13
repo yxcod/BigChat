@@ -15,14 +15,15 @@ const live=online?new LiveStream({
   host,receive:s=>window.setGameState(s),
   signal:msg=>peer.message(msg),
   link:(up,reason,seat,version)=>{
-    if(up)peer.start(seat,version===1);
+    if(up)peer.streamReady(seat,version===1);
+    else if(live.timer)peer.streamLost();
     else peer.stop();
     meter.path=up?'游戏专线':('兼容通道 '+(reason||''));
     meter.ping=meter.jitter=meter.bridge=null;playback.ping=null;
   },
   pong:(ms,now)=>{meter.pong(ms,now);playback.ping=ms;}
 }):null;
-window.streamUnavailable=()=>{if(meter&&!live.bound)meter.path='兼容通道 · 未获授权';};
+window.streamUnavailable=()=>live?.unavailable();
 window.bindStream=info=>{
   if(!live||live.socket)return;
   peer.lanAddresses=info.lanAddresses;
@@ -135,7 +136,7 @@ function routeOptions(){
 }
 function routeStatus(){
   const el=$('routeStatus');
-  if(el)text(el,'当前 · '+(live.bound?PeerLink.labels[peer.active||'server']:'兼容通道')+'　'+
+  if(el)text(el,'当前 · '+(peer.active||live.bound?PeerLink.labels[peer.active||'server']:'兼容通道')+'　'+
     (live.bound?peer.status:meter.path)+'　·　对局继续计时');
 }
 function settings(){

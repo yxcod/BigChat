@@ -63,6 +63,19 @@ class PeerLink {
     this.mode=mode;
     if(this.timer)this.start(this.seat,true);
   }
+  // Never carry a peer across rooms or a seat change. During a short
+  // signalling outage the verified data channel still has its own heartbeat.
+  streamLost(){
+    if(!this.active){this.stop();return;}
+    this.offlineUntil??=performance.now()+12000;
+  }
+  streamReady(seat,supported){
+    if(supported&&this.active&&this.seat===seat&&performance.now()<this.offlineUntil){
+      this.offlineUntil=null;
+      this.attempt.renew=0;
+      this.hello();
+    }else this.start(seat,supported);
+  }
   start(seat,supported){
     this.stop();
     if(!supported){this.status='服务端未开启直连';return;}
@@ -78,6 +91,7 @@ class PeerLink {
     this.signal('hello',JSON.stringify({id:this.id,mode:this.mode,trickle:1}));
   }
   poll(now){
+    if(this.offlineUntil&&(!this.active||now>this.offlineUntil)){this.stop();return;}
     if(!this.remote){
       if(now>=this.nextHello)this.hello();
       if(this.mode!=='server'&&now-this.started>4500)this.status='对方未响应直连';
@@ -90,7 +104,7 @@ class PeerLink {
     }
     if(now>a.deadline){this.fail(a);return;}
     if(a.dc?.readyState==='open'&&now>=a.nextPing)this.ping(a,now);
-    if(this.active&&now>=a.renew){
+    if(this.active&&!this.offlineUntil&&now>=a.renew){
       a.renew=now+1000;
       this.signal('lease','on');
     }
@@ -271,6 +285,7 @@ class PeerLink {
   }
   fail(a,notify=true,reason=this.failure(a)){
     if(a!==this.attempt)return;
+    if(this.offlineUntil){this.stop();return;}
     if(notify)this.notify(a,'failed');
     this.clear();
     if(!this.seat&&a.index+1<this.routes.length)this.begin(a.index+1);
@@ -290,7 +305,7 @@ class PeerLink {
   }
   stop(){
     clearInterval(this.timer);
-    this.timer=null;this.remote=null;
+    this.timer=null;this.remote=null;this.offlineUntil=null;
     this.clear();
     this.status='等待游戏专线';
   }

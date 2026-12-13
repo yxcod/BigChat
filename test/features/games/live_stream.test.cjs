@@ -44,3 +44,23 @@ test('native game socket binds without browser credentials, signals only from th
     assert.equal(sent[0].type,'gamePing');
   }finally{live.stop();}
 });
+
+test('missing grants retry with bounded backoff; delayed callbacks cannot drop a new stream',()=>{
+ const host=[],socket={readyState:1,send(){throw Error('closed');},close(){}};
+ const live=new Live({host:x=>host.push(x),connect:()=>socket,link(){},receive(){},pong(){}});
+ try{
+   live.start();
+   for(let i=0;i<6;i++){
+     live.unavailable();
+     assert.ok(live.next-performance.now()<=4000);
+     live.poll(live.next+1);
+   }
+   assert.equal(host.length,7);
+   live.bind({url:'ws://localhost',roomId:'room',seat:0});
+   live.unavailable();
+   assert.equal(live.socket,socket);
+   socket.onmessage({data:'{"type":"gameBound"}'});
+   assert.equal(live.socket,null);
+   assert.equal(live.bound,false);
+ }finally{live.stop();}
+});

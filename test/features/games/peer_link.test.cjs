@@ -167,3 +167,29 @@ test('public path excludes private, reserved and injected ICE addresses',()=>{
   }
   assert.equal(Peer.publicAddress('candidate:1 1 UDP 42 2001:db8::1 9876 typ host'),'2001:db8::1');
 });
+
+test('brief signalling failure keeps a healthy peer, but not past expiry or stop',async t=>{
+  const {peer,configs,signals}=harness('lan');
+  t.after(()=>peer.stop());
+  await tick();
+  const a=peer.attempt;
+  a.dc.onopen();
+  a.dc.onmessage({data:JSON.stringify({pong:a.sent})});
+  peer.streamLost();
+  const end=peer.offlineUntil;
+  peer.streamLost();
+  assert.equal(peer.offlineUntil,end);
+  assert.ok(peer.send({keys:2}));
+  peer.poll(performance.now());
+  assert.ok(!signals.some(([k])=>k==='lease'));
+  peer.streamReady(0,true);
+  peer.poll(performance.now());
+  assert.equal(configs.length,1);
+  assert.ok(signals.some(([k,v])=>k==='lease'&&v==='on'));
+  peer.streamLost();
+  peer.poll(peer.offlineUntil+1);
+  assert.equal(peer.timer,null);
+  assert.equal(peer.active,null);
+  peer.streamReady(1,true);
+  assert.equal(peer.seat,1);
+});

@@ -18,6 +18,7 @@ class GameTransport {
     stop();
     if (user.isEmpty) return;
     _owner = user;
+    WebSocketManager().setGameWatchdog(true);
     unawaited(_connect(_generation));
   }
 
@@ -25,7 +26,11 @@ class GameTransport {
     final epoch = _generation;
     final chat = WebSocketManager();
     final user = _owner, url = chat.gameEndpoint;
-    if (user == null || url == null || !chat.isConnected) return null;
+    if (user == null || url == null) return null;
+    if (!chat.isConnected) {
+      chat.reconnectNow();
+      return null;
+    }
     final grant = await chat.grantForGame(lane);
     if (epoch != _generation || grant == null || !chat.isConnected) return null;
     return {
@@ -106,6 +111,7 @@ class GameTransport {
   }
 
   void stop() {
+    if (_owner != null) WebSocketManager().setGameWatchdog(false);
     _generation++;
     _owner = null;
     _retry?.cancel();

@@ -4,7 +4,7 @@
 class LiveStream {
   constructor({host,receive,link,pong,signal=()=>{},connect=url=>new WebSocket(url)}){
     Object.assign(this,{host,receive,link,pong,signal,connect});
-    this.id=0;this.next=0;this.lastReport=-Infinity;
+    this.failures=0;this.id=0;this.next=0;this.lastReport=-Infinity;
   }
   start(){
     if(this.timer)return;
@@ -14,7 +14,7 @@ class LiveStream {
   poll(now){
     if(!this.socket){
       if(now>=this.next){
-        this.next=now+8000;
+        this.next=now+5500; // Dart grant timeout is 4s; avoid overlapping grants.
         this.host({type:'openStream'});
       }
       return;
@@ -23,8 +23,13 @@ class LiveStream {
     if(this.bound&&this.socket.readyState===1){
       if(now-this.sent<3000)return;
       this.sent=now;
-      this.socket.send(JSON.stringify({type:'gamePing',id:++this.id}));
+      try{this.socket.send(JSON.stringify({type:'gamePing',id:++this.id}));}
+      catch(_){this.drop('心跳发送失败');}
     }
+  }
+  unavailable(){
+    if(!this.timer||this.socket)return;
+    this.drop('授权暂不可用');
   }
   bind({url,bind,roomId,seat}){
     if(!this.timer||this.socket)return;
@@ -41,14 +46,14 @@ class LiveStream {
       let msg;
       try{msg=JSON.parse(e.data);}catch(_){return;}
       const now=performance.now();
-      if(msg?.type==='gameBound'){
+      if(!this.bound&&msg?.type==='gameBound'){
         this.bound=true;this.last=now;this.link(true,null,seat,msg.peerVersion);this.poll(now);
       }else if(this.bound&&msg?.type==='gameSignal'&&msg.roomId===roomId&&msg.from===1-seat){
         this.signal(msg);
       }else if(this.bound&&msg?.type==='gamePong'&&msg.id===this.id){
         this.pong(now-this.sent,now);this.sent=-Infinity;
       }else if(this.bound&&msg?.type==='arenaFrame'&&msg.roomId===roomId&&msg.state){
-        this.last=now;
+        this.failures=0;this.last=now;
         this.receive({...msg.state,seat,serverMs:msg.serverMs});
         if(now-this.lastReport>=800){
           this.lastReport=now;
@@ -67,7 +72,7 @@ class LiveStream {
   drop(reason=''){
     const socket=this.socket;
     this.socket=null;this.bound=false;
-    this.next=performance.now()+1500;
+    this.next=this.timer?performance.now()+Math.min(4000,500*2**Math.min(this.failures++,3)):0;
     this.link(false,reason);
     socket?.close();
   }

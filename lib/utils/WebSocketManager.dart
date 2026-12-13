@@ -192,6 +192,7 @@ class WebSocketManager {
             ? null
             : <String, dynamic>{'Authorization': 'Bearer $token'},
       );
+      if (_gameWatchdog) _socket!.pingInterval = const Duration(seconds: 6);
       _reconnectAttempts = 0;
       _setStatus(WebSocketStatus.connected);
       AppConnectionMonitor.instance.reportRealtimeConnected();
@@ -211,6 +212,17 @@ class WebSocketManager {
       _startHeartbeat();
     } catch (e) {
       _handleError(e);
+    }
+  }
+
+  // Application heartbeats alone never notice a half-open TCP connection.
+  // Game grants depend on this socket; bound the wait during online play.
+  bool _gameWatchdog = false;
+  void setGameWatchdog(bool enabled) {
+    if (enabled == _gameWatchdog) return;
+    _gameWatchdog = enabled;
+    if (_socket?.readyState == WebSocket.open) {
+      _socket!.pingInterval = enabled ? const Duration(seconds: 6) : null;
     }
   }
 
@@ -422,6 +434,7 @@ class WebSocketManager {
   /// 断开连接
   void disconnect() {
     _shouldReconnect = false;
+    _gameWatchdog = false;
     _stopHeartbeat();
     _stopReconnectTimer();
     _socket?.close();
