@@ -100,3 +100,70 @@ test('explicit relay and older servers do not initiate discovery',async t=>{
   hello('old','auto');
   assert.equal(signals.length,count);
 });
+
+test('public negotiation starts without addresses and exchanges late ICE across two seats',async t=>{
+  const links=[],signals=[],configs=[],accepted=[[],[]],pending=[];
+  const empty=sdp.split('\r\n').filter(l=>!l.startsWith('a=candidate:')).join('\r\n');
+  const late='candidate:5 1 udp 100 203.0.113.5 43102 typ srflx';
+  for(let i=0;i<2;i++){
+    links.push(new Peer({
+      mode:i?'auto':'p2p',stun:'stun:one.example,stun:two.example:3478',
+      signal:(kind,data)=>signals.push({i,kind,data}),
+      receive(){},
+      create:config=>{
+        configs.push(config);
+        return {
+          iceGatheringState:'gathering',localDescription:{sdp:empty},close(){},
+          createDataChannel:label=>({label,close(){}}),
+          async createOffer(){return {sdp:empty};},
+          async createAnswer(){return {sdp:empty};},
+          async setLocalDescription(){},
+          async setRemoteDescription(desc){
+            assert.doesNotMatch(desc.sdp,/candidate:/);
+            if(i===0)await new Promise(resolve=>pending.push(resolve));
+          },
+          async addIceCandidate(c){accepted[i].push(c.candidate);}
+        };
+      }
+    }));
+  }
+  t.after(()=>links.forEach(p=>p.stop()));
+  async function flush(){
+    for(let n=0;n<8;n++){
+      for(const m of signals.splice(0))links[1-m.i].message(m);
+      await tick();
+    }
+    assert.equal(signals.length,0);
+  }
+  links.forEach((p,i)=>p.start(i,true));
+  await flush();
+  assert.equal(configs.length,2);
+  assert.equal(configs[0].iceServers.length,2);
+  const first=links[0].attempt,second=links[1].attempt;
+  assert.ok(second.accepted);
+  assert.ok(!first.accepted);
+  for(const candidate of [late,late,'candidate:6 1 udp 100 192.168.0.4 43100 typ host']){
+    second.pc.onicecandidate({candidate:{candidate}});
+  }
+  await flush();
+  assert.deepEqual(accepted[0],[]);
+  pending[0]();
+  await flush();
+  assert.deepEqual(accepted[0],[late]);
+  first.pc.onicecandidate({candidate:{candidate:late}});
+  await flush();
+  assert.deepEqual(accepted[1],[late]);
+  assert.equal(links[0].active,null);
+  links[0].poll(first.deadline+1);
+  assert.match(links[0].status,/同出口/);
+  first.pc.onicecandidate({candidate:{candidate:late}});
+  assert.equal(signals.filter(s=>s.kind==='ice').length,0);
+});
+
+test('public path excludes private, reserved and injected ICE addresses',()=>{
+  for(const ip of ['127.0.0.1','10.0.1.2','198.18.1.2','192.168.0.1','100.64.1.2','0.0.0.0',
+    '169.254.5.6','fd00::1','::1','host.local','224.0.0.1','10.0.0.1\r\nm=audio']){
+    assert.equal(Peer.publicAddress('candidate:1 1 UDP 42 '+ip+' 9876 typ host'),null);
+  }
+  assert.equal(Peer.publicAddress('candidate:1 1 UDP 42 2001:db8::1 9876 typ host'),'2001:db8::1');
+});

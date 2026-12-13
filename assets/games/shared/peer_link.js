@@ -8,14 +8,27 @@ class PeerLink {
     if(a!=='auto'&&b!=='auto'&&a!==b)return [];
     return [a==='auto'?b:a];
   }
-  // Exchange a complete, filtered data-only description per attempt. Never
-  // trickle a public candidate into a local-only attempt or vice versa.
-  static description(sdp,route,lanAddresses=[]){
+  static publicAddress(line){
+    if(typeof line!=='string'||line.length>900||/[\r\n]/.test(line))return null;
+    const [,component,proto,,ip,port,typ,type]=line.split(/\s+/);
+    if(!line.startsWith('candidate:')||component!=='1'||proto?.toLowerCase()!=='udp'||
+       typ!=='typ'||!['host','srflx'].includes(type)||!(+port>0&&+port<=65535))return null;
+    if(ip.includes(':'))return /^[23][\da-f]{3}:[\da-f:]+$/i.test(ip)?ip:null;
+    const parts=ip.split('.');
+    if(parts.length!==4||parts.some(v=>!/^(0|[1-9]\d{0,2})$/.test(v)||+v>255))return null;
+    const [a,b]=parts.map(Number);
+    if(!a||a===10||a===127||a>=224||a===169&&b===254||a===192&&b===168||
+       a===172&&b>=16&&b<=31||a===100&&b>=64&&b<=127||a===198&&(b===18||b===19))return null;
+    return ip;
+  }
+  // LAN and older clients use a complete description. New public peers
+  // exchange data-only SDP immediately, then discover routes in parallel.
+  static description(sdp,route,lanAddresses=[],headerOnly=false){
     if(typeof sdp!=='string'||sdp.length>12000)return null;
     let media=0,count=0;
     const lines=[];
     for(const line of sdp.split(/\r?\n/)){
-      if(!line)continue;
+      if(!line||headerOnly&&(line.startsWith('a=candidate:')||line==='a=end-of-candidates'))continue;
       if(line.startsWith('m=')){
         if(!line.startsWith('m=application ')||++media>1)return null;
       }
@@ -24,7 +37,7 @@ class PeerLink {
         if(component!=='1'||proto?.toLowerCase()!=='udp'||typ!=='typ'||!(+port>0))continue;
         const local=/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|f[cd][\da-f]{2}:|fe[89ab][\da-f]:)|\.local\.?$/i.test(ip);
         if(route==='lan'?!(local&&type==='host'):
-          local||!['srflx','host'].includes(type)||!/^[\da-f:.]+$/i.test(ip))continue;
+          local||!PeerLink.publicAddress(line.slice(2)))continue;
         // Some Wi-Fi networks block multicast name resolution. Supply the
         // app's Wi-Fi address alongside mDNS for this same local ICE port.
         if(route==='lan'&&ip.endsWith('.local')){
@@ -37,7 +50,7 @@ class PeerLink {
       }
       lines.push(line);
     }
-    return media&&count?lines.join('\r\n')+'\r\n':null;
+    return media&&(headerOnly||count)?lines.join('\r\n')+'\r\n':null;
   }
   constructor({signal,receive,mode,stun,create=opts=>new RTCPeerConnection(opts)}){
     Object.assign(this,{signal,receive,stun,create});
@@ -62,7 +75,7 @@ class PeerLink {
   }
   hello(){
     this.nextHello=performance.now()+1500;
-    this.signal('hello',JSON.stringify({id:this.id,mode:this.mode}));
+    this.signal('hello',JSON.stringify({id:this.id,mode:this.mode,trickle:1}));
   }
   poll(now){
     if(!this.remote){
@@ -90,7 +103,7 @@ class PeerLink {
     if(kind==='hello'){
       if(!Object.prototype.hasOwnProperty.call(PeerLink.labels,m.mode)||this.remote?.id===m.id)return;
       this.clear();
-      this.remote={id:m.id,mode:m.mode};
+      this.remote={id:m.id,mode:m.mode,trickle:m.trickle===1};
       this.routes=PeerLink.plan(this.mode,m.mode);
       this.hello();
       if(!this.routes.length){
@@ -111,39 +124,75 @@ class PeerLink {
     }else if(this.attempt&&m.n===this.attempt.n){
       const a=this.attempt;
       if(kind==='failed')this.fail(a,false);
+      else if(kind==='ice'&&a.trickle)this.addIce(a,m.candidate);
       else if(kind==='answer'&&!this.seat&&!a.answered){
         a.answered=true;
-        this.accept(a,kind,m.sdp).catch(()=>this.fail(a));
+        this.accept(a,kind,m.sdp).catch(()=>this.fail(a,true,'应答协商失败'));
       }
     }
   }
-  notify(a,kind,sdp){
-    this.signal(kind,JSON.stringify({id:this.id,to:this.remote.id,n:a.n,route:a.route,sdp}));
+  notify(a,kind,value){
+    const payload=kind==='ice'?{candidate:value}:{sdp:value};
+    this.signal(kind,JSON.stringify({id:this.id,to:this.remote.id,n:a.n,route:a.route,...payload}));
   }
   begin(index,offer){
     this.clear();
     const route=this.routes[index];
     if(!route){this.fallback();return;}
     const a=this.attempt={index,route,n:offer?.n??++this.serial,nextPing:0,renew:0,
-      deadline:performance.now()+(route==='lan'?4000:8500)};
+      trickle:route==='p2p'&&this.remote.trickle,
+      local:new Set(),other:new Set(),outgoing:[],incoming:[],
+      deadline:performance.now()+(route==='lan'?4000:12000)};
     this.status=route==='lan'?'探测局域网':'探测公网 P2P';
-    this.connect(a,offer).catch(()=>this.fail(a));
+    this.connect(a,offer).catch(()=>this.fail(a,true,'连接协商失败'));
+  }
+  localIce(a,line){
+    if(a!==this.attempt||!PeerLink.publicAddress(line)||a.local.has(line)||a.local.size>=16)return;
+    a.local.add(line);
+    if(a.published)this.notify(a,'ice',line);
+    else a.outgoing.push(line);
+  }
+  addIce(a,line){
+    if(!PeerLink.publicAddress(line)||a.other.has(line)||a.other.size>=16)return;
+    a.other.add(line);
+    if(a.accepted)this.applyIce(a,line);
+    else a.incoming.push(line);
+  }
+  async applyIce(a,line){
+    try{
+      await a.pc.addIceCandidate({candidate:line,sdpMLineIndex:0});
+    }catch(_){
+      // Another interface can still succeed.
+      a.invalidIce=true;
+    }
   }
   async accept(a,type,sdp){
-    const filtered=PeerLink.description(sdp,a.route);
+    const filtered=PeerLink.description(sdp,a.route,[],a.trickle);
     if(!filtered)throw Error('No matching data candidate');
     await a.pc.setRemoteDescription({type,sdp:filtered});
+    if(this.attempt!==a)return;
+    a.accepted=true;
+    for(const line of a.incoming.splice(0))this.applyIce(a,line);
   }
   async connect(a,offer){
     const wan=a.route==='p2p';
-    if(wan&&!/^stun:[\w.-]+(:\d+)?$/.test(this.stun))throw Error('STUN unavailable');
-    const pc=a.pc=this.create({iceServers:wan?[{urls:this.stun}]:[]});
+    const urls=wan?[...new Set((this.stun??'').split(',').map(x=>x.trim())
+      .filter(url=>/^stun:[\w.-]+(:\d+)?$/.test(url)))].slice(0,4):[];
+    if(wan&&!urls.length){this.fail(a,true,'未配置 STUN');return;}
+    const pc=a.pc=this.create({iceServers:urls.map(url=>({urls:url}))});
+    if(a.trickle){
+      pc.onicecandidate=e=>this.localIce(a,e.candidate?.candidate);
+      pc.onicecandidateerror=()=>{a.stunError=true;};
+    }
     pc.oniceconnectionstatechange=()=>{
-      if(['closed','failed','disconnected'].includes(pc.iceConnectionState))this.fail(a);
+      if(pc.iceConnectionState==='failed'||pc.iceConnectionState==='closed')this.fail(a);
+      // A brief Wi-Fi hiccup can look like ICE disconnection. The data
+      // heartbeat remains authoritative and expires within 1.8 seconds.
     };
     if(offer){
       pc.ondatachannel=e=>this.attach(a,e.channel);
       await this.accept(a,'offer',offer.sdp);
+      if(this.attempt!==a)return;
     }else{
       this.attach(a,pc.createDataChannel('game-input-v1',{ordered:true,maxPacketLifeTime:120}));
     }
@@ -151,9 +200,21 @@ class PeerLink {
     if(this.attempt!==a)return;
     await pc.setLocalDescription(desc);
     if(this.attempt!==a)return;
+    if(a.trickle){
+      const sdp=PeerLink.description(pc.localDescription.sdp,a.route,[],true);
+      if(!sdp){this.fail(a,true,'无效的协商信息');return;}
+      this.notify(a,offer?'answer':'offer',sdp);
+      if(this.attempt!==a)return;
+      a.published=true;
+      for(const line of a.outgoing.splice(0))this.notify(a,'ice',line);
+      for(const line of pc.localDescription.sdp.split(/\r?\n/)){
+        if(line.startsWith('a=candidate:'))this.localIce(a,line.slice(2));
+      }
+      return;
+    }
     if(pc.iceGatheringState!=='complete')await new Promise(resolve=>{
       const done=()=>{clearTimeout(timeout);pc.onicegatheringstatechange=null;resolve();};
-      const timeout=setTimeout(done,wan?2300:950);
+      const timeout=setTimeout(done,wan?4600:950);
       pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==='complete')done();};
       a.cancel=done;
     });
@@ -197,15 +258,26 @@ class PeerLink {
   send(input){
     return !!this.active&&this.write(this.attempt,{input});
   }
-  fail(a,notify=true){
+  failure(a){
+    if(this.active)return '直连中断';
+    if(!a.trickle)return '直连未通';
+    if(!a.accepted)return '对方未完成协商';
+    if(!a.local.size)return a.stunError?'STUN 不可达':'未取得公网地址';
+    if(!a.other.size)return '对方无公网地址';
+    if(a.invalidIce)return '候选地址不可用';
+    const own=new Set([...a.local].map(PeerLink.publicAddress));
+    return [...a.other].some(x=>own.has(PeerLink.publicAddress(x)))?
+      '同出口未穿透':'公网穿透超时';
+  }
+  fail(a,notify=true,reason=this.failure(a)){
     if(a!==this.attempt)return;
     if(notify)this.notify(a,'failed');
     this.clear();
-    if(!this.seat)this.begin(a.index+1);
-    else this.fallback();
+    if(!this.seat&&a.index+1<this.routes.length)this.begin(a.index+1);
+    else this.fallback(reason);
   }
-  fallback(){
-    this.status='直连未通，已中转';
+  fallback(reason='直连未通'){
+    this.status=reason+'，已中转';
     this.retry=performance.now()+20000;
   }
   clear(){

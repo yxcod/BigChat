@@ -6,7 +6,7 @@ const playback=online?new ArenaNet.Playback():null;
 const host=msg=>window.GameHost?.postMessage(JSON.stringify(msg));
 const meter=online?new ArenaNet.Meter():null;
 const peer=online?new PeerLink({
-  mode:params.get('route'),stun:params.get('stun')??'stun:stun.cloudflare.com:3478',
+  mode:params.get('route'),stun:params.get('stun')??'stun:stun.cloudflare.com:3478,stun:stun.l.google.com:19302',
   signal:(kind,data)=>live.send({type:'gameSignal',kind,data}),
   receive:action=>playback.remoteInput(action)
 }):null;

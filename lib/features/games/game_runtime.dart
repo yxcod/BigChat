@@ -189,7 +189,8 @@ class GameRuntime {
       if (game.id == 'arena' && mode == 'online')
         'stun': const String.fromEnvironment(
           'GAME_STUN_URL',
-          defaultValue: 'stun:stun.cloudflare.com:3478',
+          defaultValue:
+              'stun:stun.cloudflare.com:3478,stun:stun.l.google.com:19302',
         ),
       for (final key in [
         'size',
