@@ -76,3 +76,60 @@ test('each cast, guard impact and fatigue frame draws both actors with finite co
     }
   }
 });
+
+test('mirror matches recolor only the opponent without canvas filters or per-frame readbacks',async()=>{
+  const sources=[];
+  let reads=0, tint, denied=false;
+  const noop=()=>{};
+  const context=new Proxy({
+    drawImage(source){sources.push(source);},
+  },{get:(obj,key)=>obj[key]??noop});
+  const document={
+    getElementById:()=>({getContext:()=>context}),
+    createElement(name){
+      assert.equal(name,'canvas');
+      const buffer={
+        drawImage(source){this.original=source;},
+        getImageData(){
+          reads++;
+          if(denied)throw Error('readback unavailable');
+          return {data:new Uint8ClampedArray([255,0,0,127,12,34,56,0])};
+        },
+        putImageData({data}){tint=Array.from(data);},
+        fillRect(){this.fallback=this.globalCompositeOperation;},
+      };
+      return {getContext:()=>buffer,buffer};
+    },
+  };
+  const code=['effects.js','paint.js'].map(file=>
+    fs.readFileSync(require.resolve('../../../assets/games/arena/'+file),'utf8'));
+  const art=vm.runInNewContext(code.join('\n')+'\nArenaArt',{
+    Arena,document,tone:noop,window:{addEventListener:noop},
+    innerWidth:780,innerHeight:366,devicePixelRatio:2,
+    Image:class{complete=true;naturalWidth=1254;naturalHeight=1254;async decode(){}},
+  });
+  await art.loaded;
+  function draw(a,b,seat){
+    sources.length=0;
+    art.draw(new Arena.Match(a,b),seat,0,16);
+    return sources.slice();
+  }
+  const [other,own]=draw(0,1,0);
+  assert.equal(reads,0);
+  const [alternate,local]=draw(0,0,0);
+  assert.equal(local,own);
+  assert.notEqual(alternate,own);
+  assert.equal(alternate.buffer.original,own);
+  assert.deepEqual(tint,[0,100,0,127,12,34,56,0]);
+  const [again,secondSeat]=draw(0,0,1);
+  assert.equal(again,alternate);
+  assert.equal(secondSeat,own);
+  assert.equal(reads,1);
+  assert.equal(draw(0,1,0)[0],other);
+  denied=true;
+  const [fallback]=draw(1,1,1);
+  assert.equal(fallback.buffer.original,other);
+  assert.equal(fallback.buffer.fallback,'source-atop');
+  assert.equal(draw(1,1,0)[0],fallback);
+  assert.equal(reads,2);
+});

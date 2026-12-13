@@ -6,6 +6,39 @@ const ArenaArt=(()=>{
     img.src=name+'.webp';
     return img;
   });
+  // Some WKWebViews accept ctx.filter assignments but draw the original
+  // pixels. Bake the opponent palette once and keep only one alternate atlas.
+  let alternate;
+  function opponentAtlas(image){
+    if(alternate?.source===image)return alternate.sheet;
+    const sheet=document.createElement('canvas');
+    sheet.width=image.naturalWidth;
+    sheet.height=image.naturalHeight;
+    const ctx=sheet.getContext('2d');
+    if(!ctx)return image;
+    ctx.drawImage(image,0,0);
+    try{
+      // RGB matrix for the original hue-rotate(100deg). Preserve the alpha
+      // edges of the sprite as well as all sixteen animation cells.
+      const pixels=ctx.getImageData(0,0,sheet.width,sheet.height);
+      const data=pixels.data;
+      for(let i=0;i<data.length;i+=4){
+        if(!data[i+3])continue;
+        const r=data[i],g=data[i+1],b=data[i+2];
+        data[i]  =-.13343*r+.13502*g+.99840*b;
+        data[i+1]= .39081*r+.80338*g-.19420*b;
+        data[i+2]=-.52506*r+1.54330*g-.01824*b;
+      }
+      ctx.putImageData(pixels,0,0);
+    }catch{
+      // Readback may be unavailable. Tint only the opaque part of the sheet.
+      ctx.globalCompositeOperation='source-atop';
+      ctx.fillStyle='rgba(0,104,77,.48)';
+      ctx.fillRect(0,0,sheet.width,sheet.height);
+    }
+    alternate={source:image,sheet};
+    return sheet;
+  }
   let height,floor,size,jump,shake=0;
   const sparks=[];
   const fx=arenaEffects(g,glow);
@@ -229,8 +262,8 @@ const ArenaArt=(()=>{
       }else if(!result&&p.pose===4){
         g.translate(Math.sin(p.age*Math.PI/hero.tempo)*size*.055,0);
       }
-      if(mirror)g.filter='hue-rotate(100deg)';
-      g.drawImage(image,col*w,row*h,w,h,-size*origin,-size*foot+lift,size,size);
+      const sheet=mirror?opponentAtlas(image):image;
+      g.drawImage(sheet,col*w,row*h,w,h,-size*origin,-size*foot+lift,size,size);
       g.restore();
       if(!result&&(p.pose===9||p.pose===10))trail(p,color);
     }
