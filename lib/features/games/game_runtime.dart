@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/services.dart';
@@ -15,8 +16,21 @@ class GameRuntime {
     this.onAction,
     this.onUndo, {
     required this.onLocalResult,
+    this.streamInfo,
+    this.onStreamFrame,
   });
   final void Function(String, GameData) onLocalResult;
+  final Future<GameData?> Function()? streamInfo;
+  final void Function()? onStreamFrame;
+  int? _bridgeMs;
+  Future<void> _openStream() async {
+    final info = await streamInfo?.call();
+    if (_closed || info == null) return;
+    await controller
+        ?.runJavaScript('window.bindStream?.(${jsonEncode(info)})')
+        .catchError((_) {});
+  }
+
   final _sessionId = DateTime.now().microsecondsSinceEpoch;
   final void Function(String, GameData) onUndo;
   bool _visible = true;
@@ -28,11 +42,13 @@ class GameRuntime {
   bool _closed = false, _ready = false;
   GameData? _state;
   late final ArenaFrameBridge? _frames = game.id == 'arena' && mode == 'online'
-      ? ArenaFrameBridge(
-          (state) => controller!.runJavaScript(
-            'window.setGameState(${jsonEncode(state)})',
-          ),
-        )
+      ? ArenaFrameBridge((state) async {
+          final elapsed = Stopwatch()..start();
+          await controller!.runJavaScript(
+            'window.arenaBridgeTime?.($_bridgeMs);window.setGameState(${jsonEncode(state)})',
+          );
+          _bridgeMs = elapsed.elapsedMilliseconds;
+        })
       : null;
   late final MahjongPlayers? players = game.id == 'mahjong'
       ? MahjongPlayers((seat, data) {
@@ -86,6 +102,7 @@ class GameRuntime {
   };
   static const _shared = {
     'result.js': 'application/javascript',
+    'live_stream.js': 'application/javascript',
     'result.css': 'text/css',
   };
   static const _files = {
@@ -102,7 +119,7 @@ class GameRuntime {
     try {
       final name = req.uri.pathSegments.join('/');
       final type = game.id == 'arena'
-          ? _arenaFiles[name]
+          ? _arenaFiles[name] ?? _shared[name]
           : game.id == 'mahjong'
           ? _mahjongFiles[name]
           : game.id == 'xiangqi' && _chessScripts.contains(name)
@@ -185,6 +202,10 @@ class GameRuntime {
                 event['type'] == 'matchReopened') &&
             event['matchNumber'] is int) {
           onLocalResult("local-$_sessionId-${event['matchNumber']}", event);
+        } else if (_frames != null && event['type'] == 'openStream') {
+          unawaited(_openStream());
+        } else if (_frames != null && event['type'] == 'streamFrame') {
+          onStreamFrame?.call();
         } else if (event['type'] == 'arenaInput' &&
             game.id == 'arena' &&
             event['keys'] is int) {
@@ -299,6 +320,11 @@ class GameRuntime {
   }
 
   void dispose() {
+    if (_frames != null) {
+      unawaited(
+        controller?.runJavaScript('window.closeStream?.()').catchError((_) {}),
+      );
+    }
     _closed = true;
     _frames?.dispose();
     players?.clear();

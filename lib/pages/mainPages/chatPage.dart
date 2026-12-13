@@ -282,7 +282,7 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
 
   void _startFallbackRefreshTimer() {
     _fallbackRefreshTimer?.cancel();
-    _fallbackRefreshTimer = Timer.periodic(
+    _fallbackRefreshTimer = RefreshIntervals.background(
       RefreshIntervals.conversationFallback,
       (_) {
         if (mounted && !(globalUtil.isChatting ?? false)) {

@@ -214,6 +214,34 @@ class WebSocketManager {
     }
   }
 
+  final _grants = <int, Completer<String?>>{};
+  int _grantId = 0;
+  String? get gameEndpoint {
+    final uri = Uri.tryParse(_url ?? '');
+    if (uri == null || !uri.path.endsWith('/api/chat')) return null;
+    return uri
+        .replace(
+          path: uri.path.replaceFirst(RegExp(r'/chat$'), '/game'),
+          query: '',
+        )
+        .toString();
+  }
+
+  Future<String?> grantForGame(String lane) async {
+    final id = ++_grantId;
+    final result = Completer<String?>();
+    _grants[id] = result;
+    try {
+      if (!send({'type': 'gameGrant', 'lane': lane, 'id': id})) return null;
+      return await result.future.timeout(
+        const Duration(seconds: 4),
+        onTimeout: () => null,
+      );
+    } finally {
+      _grants.remove(id);
+    }
+  }
+
   /// 发送消息
   bool send(dynamic message) {
     if (!isConnected) {
@@ -275,6 +303,13 @@ class WebSocketManager {
         data = json.decode(message);
       }
 
+      if (data is Map && data['type'] == 'gameGrant') {
+        final result = _grants.remove(data['id']);
+        if (result != null && data['grant'] is String) {
+          result.complete(data['grant']);
+        }
+        return;
+      }
       final listeners = data is Map && data['type'] == 'arenaFrame'
           ? _arenaFrameListeners
           : _onMessageReceivedListeners;

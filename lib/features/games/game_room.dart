@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import '../../utils/WebSocketManager.dart';
+import 'game_transport.dart';
 
 class BuiltInGame {
   final String id, name;
@@ -188,7 +189,7 @@ class GameRoomClient {
     final id = '${DateTime.now().microsecondsSinceEpoch}-${++_serial}';
     final socket = WebSocketManager();
     final result = Completer<GameRoom>();
-    final sub = socket.addMessageListener((event) {
+    void receive(dynamic event) {
       if (event is! Map ||
           event['type'] != 'gameReply' ||
           event['requestId'] != id ||
@@ -200,9 +201,12 @@ class GameRoomClient {
       } else {
         result.completeError(GameError(event['error'] ?? 'invalid'));
       }
-    });
+    }
+
+    final sub = socket.addMessageListener(receive);
+    final direct = GameTransport.current.events.listen(receive);
     try {
-      if (!socket.send({
+      if (!GameTransport.current.send({
         'type': 'gameRoom',
         'op': op,
         'requestId': id,
@@ -216,6 +220,7 @@ class GameRoomClient {
       );
     } finally {
       sub.cancel();
+      await direct.cancel();
     }
   }
 }

@@ -1,3 +1,5 @@
+import '../../core/config/refresh_intervals.dart';
+import 'game_transport.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../../utils/WebSocketManager.dart';
@@ -17,6 +19,7 @@ class GameSession extends ChangeNotifier {
   bool visible = false, loading = false, sending = false;
   GameRuntime? runtime;
   Timer? _refresh;
+  StreamSubscription<GameData>? _roomEvents;
   WebSocketMessageSubscription? _updates;
   WebSocketMessageSubscription? _arenaFrames;
   final _frameAge = Stopwatch();
@@ -165,12 +168,22 @@ class GameSession extends ChangeNotifier {
           _frameAge
             ..reset()
             ..start();
-          runtime?.update({...state, 'seat': _seat});
+          runtime?.update({...state, 'seat': _seat, 'serverMs': e['serverMs']});
         });
       }
-      _updates = WebSocketManager().addMessageListener((e) {
+      GameTransport.current.start(owner);
+      void receive(dynamic e) {
         if (e is Map && e['type'] == 'gameUpdate' && e['room'] is GameData) {
           _accept(GameRoom(e['room']));
+        }
+      }
+
+      _updates = WebSocketManager().addMessageListener(receive);
+      _roomEvents = GameTransport.current.events.listen((e) {
+        if (e['type'] == 'gameBound') {
+          unawaited(sync());
+        } else {
+          receive(e);
         }
       });
       _connection = WebSocketManager().addStatusListener((s) {
@@ -205,6 +218,7 @@ class GameSession extends ChangeNotifier {
 
   void setVisible(bool value) {
     visible = value;
+    RefreshIntervals.playingOnline = visible && room?.phase == 'playing';
     _expirePreview();
     if (value) _updatePlayers();
     runtime?.setVisible(value);
@@ -234,6 +248,20 @@ class GameSession extends ChangeNotifier {
       },
       (op, fields) => command(op, {...fields, 'revision': room?.revision}),
       onLocalResult: _localResult,
+      streamInfo: () async {
+        final id = room?.id;
+        if (id == null || room?.phase != 'playing') return null;
+        final info = await GameTransport.current.connection('stream');
+        if (info == null || room?.id != id || room?.phase != 'playing') {
+          return null;
+        }
+        return {...info, 'roomId': id, 'seat': _seat};
+      },
+      onStreamFrame: () {
+        _frameAge
+          ..reset()
+          ..start();
+      },
     );
     runtime = engine;
     if (game?.id == 'arena') engine.setVisible(visible);
@@ -296,6 +324,8 @@ class GameSession extends ChangeNotifier {
       }
     }
     room = next;
+    RefreshIntervals.playingOnline = visible && next.phase == 'playing';
+    if (next.readOnly) GameTransport.current.stop();
     notice = '';
     for (final player in next.players) {
       unawaited(_loadProfile(player['user']));
@@ -379,6 +409,9 @@ class GameSession extends ChangeNotifier {
     _reading = false;
     _refresh?.cancel();
     _updates?.cancel();
+    _roomEvents?.cancel();
+    GameTransport.current.stop();
+    RefreshIntervals.playingOnline = false;
     _arenaFrames?.cancel();
     _arenaFrames = null;
     _frameAge.stop();

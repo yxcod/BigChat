@@ -1,3 +1,4 @@
+import '../../core/config/refresh_intervals.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'game_room.dart';
@@ -21,7 +22,10 @@ class _GameInviteCardState extends State<GameInviteCard> {
   void initState() {
     super.initState();
     refresh();
-    timer = Timer.periodic(const Duration(seconds: 15), (_) => refresh());
+    timer = RefreshIntervals.background(
+      const Duration(seconds: 15),
+      (_) => refresh(),
+    );
   }
 
   @override

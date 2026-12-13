@@ -5,13 +5,24 @@ const online=params.get('mode')==='online';
 const playback=online?new ArenaNet.Playback():null;
 const host=msg=>window.GameHost?.postMessage(JSON.stringify(msg));
 const meter=online?new ArenaNet.Meter():null;
+const live=online?new LiveStream({
+  host,receive:s=>window.setGameState(s),
+  link:up=>{
+    meter.path=up?'游戏直连':'兼容通道';
+    meter.ping=meter.jitter=meter.bridge=null;
+  },
+  pong:(ms,now)=>meter.pong(ms,now)
+}):null;
+window.bindStream=info=>live?.bind(info);
+window.closeStream=()=>live?.stop();
+window.addEventListener('pagehide',window.closeStream);
 const diagnostics=$('performance');
 diagnostics.querySelector('button').onclick=e=>{
   const panel=diagnostics.querySelector('output');
   panel.hidden=!panel.hidden;
   e.currentTarget.setAttribute('aria-expanded',String(!panel.hidden));
 };
-window.arenaBridgeTime=ms=>{if(meter)meter.bridge=ms;};
+window.arenaBridgeTime=ms=>{if(meter&&!live.bound)meter.bridge=ms;};
 const sides=[$('one'),$('two')];
 const vitals=sides.map(el=>({
   avatar:el.querySelector('i'),label:el.querySelector('b'),hp:el.querySelector('span'),
@@ -46,7 +57,8 @@ function send(keys){
     const p=view?.fighters[seat];
     if(oldGuard&&p&&!p.y&&keys===(p.dir>0?1:2))keys=4;
     if(legacy)keys&=255;
-    host({type:'arenaInput',keys,seq:playback.input(keys,lastSent)});
+    const action={type:'arenaInput',keys,seq:playback.input(keys,lastSent)};
+    if(!live.send(action))host(action);
   }else match?.input(0,keys);
 }
 function release(){ArenaPad.release();}
@@ -181,7 +193,7 @@ window.setGameState=packet=>{
   meter.receive(next);
   view=next;seat=next.seat;arrived=now;
   if(menu==='loading'&&ready)show('','');
-  if(next.winnerSeat!==-2)lastHud=-1;
+  if(next.winnerSeat!==-2||next.closed){lastHud=-1;live.stop();}
 };
 function text(el,str){if(el.textContent!==str)el.textContent=str;}
 let lastHud=-1,roundPaused=false;
@@ -296,5 +308,6 @@ ArenaArt.loaded.then(()=>{
   else if(view)show('','');
   else if(menu!=='error')show('loading','正在同步对局…');
   host({type:'ready'});
+  if(online&&!view?.closed&&(!view||view.winnerSeat===-2))live.start();
   if(visible)raf=requestAnimationFrame(loop);
 }).catch(()=>show('error','角色资源加载失败，请重新进入游戏'));

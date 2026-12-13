@@ -58,7 +58,7 @@ class _GroupMembersPageState extends State<GroupMembersPage> {
     // 初始化时获取一次成员列表
     _fetchGroupMembers();
     // 手动操作会立即刷新，定时器只作为低频兜底。
-    _timer = Timer.periodic(
+    _timer = RefreshIntervals.background(
       RefreshIntervals.groupFallback,
       (timer) => _fetchGroupMembers(),
     );

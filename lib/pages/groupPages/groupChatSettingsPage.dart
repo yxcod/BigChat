@@ -298,11 +298,11 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
       // 初始化时获取一次群信息
       _fetchGroupInfo();
       // 操作完成后会主动刷新，定时器只作为低频兜底。
-      _timer = Timer.periodic(
+      _timer = RefreshIntervals.background(
         RefreshIntervals.groupFallback,
         (timer) => _fetchGroupMembers(),
       );
-      _groupInfoTimer = Timer.periodic(
+      _groupInfoTimer = RefreshIntervals.background(
         RefreshIntervals.groupFallback,
         (timer) => _fetchGroupInfo(),
       );

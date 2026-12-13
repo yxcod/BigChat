@@ -1,0 +1,26 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const Live=require('../../../assets/games/shared/live_stream.js');
+test('live channel only sends after binding, filters rooms, probes latency and falls back on a stall',()=>{
+ const host=[],sent=[],frames=[],pings=[];
+ const socket={readyState:1,send:x=>sent.push(JSON.parse(x)),close(){this.closed=true;}};
+ const live=new Live({host:x=>host.push(x),connect:()=>socket,link:()=>{},
+   receive:x=>frames.push(x),pong:x=>pings.push(x)});
+ try{
+   live.start();assert.equal(host[0].type,'openStream');
+   live.bind({url:'ws://localhost/api/game',bind:{type:'gameBind'},roomId:'a',seat:1});
+   socket.onopen();assert.equal(live.send({}),false);
+   const emit=x=>socket.onmessage({data:JSON.stringify(x)});
+   emit({type:'gameBound'});
+   emit({type:'gamePong',id:sent[1].id});
+   assert.equal(pings.length,1);
+   assert.ok(live.send({keys:18}));
+   assert.deepEqual(sent[2],{keys:18,roomId:'a'});
+   for(const roomId of ['b','a'])emit({type:'arenaFrame',roomId,state:{tick:9},serverMs:.2});
+   assert.deepEqual(frames,[{tick:9,seat:1,serverMs:.2}]);
+   live.poll(performance.now()+5000);
+   assert.equal(live.send({}),false);assert.ok(socket.closed);
+   emit({type:'arenaFrame',roomId:'a',state:{tick:10}});
+   assert.equal(frames.length,1);
+ }finally{live.stop();}
+});

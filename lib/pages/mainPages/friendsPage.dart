@@ -173,7 +173,7 @@ class _FriendsPage extends State<Friendspage>
   }
 
   void _startPolling() {
-    _pollingTimer = Timer.periodic(
+    _pollingTimer = RefreshIntervals.background(
       RefreshIntervals.friendFallback,
       (timer) => _refreshFriends(),
     );

@@ -189,7 +189,7 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
     _ensureWebSocketConnected();
 
     // WebSocket 暂未推送群资料变更，使用低频刷新作为兜底。
-    _groupInfoTimer = Timer.periodic(
+    _groupInfoTimer = RefreshIntervals.background(
       RefreshIntervals.groupFallback,
       (timer) => _fetchGroupInfo(),
     );

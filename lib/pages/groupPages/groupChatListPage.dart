@@ -83,7 +83,7 @@ class _GroupChatListPageState extends State<GroupChatListPage> {
     _filteredGroupChats = List<GroupChat>.from(_groupChats);
     if (widget.autoRefresh) {
       _fetchGroups();
-      _timer = Timer.periodic(
+      _timer = RefreshIntervals.background(
         RefreshIntervals.groupFallback,
         (timer) => _fetchGroups(),
       );
