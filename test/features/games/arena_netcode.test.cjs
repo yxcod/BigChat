@@ -221,3 +221,47 @@ test('direct input predicts either opponent before relay and yields to authority
     assert.equal(net.sample(32).fighters[1-seat].y,0);
   }
 });
+
+test('jittery 10 Hz checkpoints cannot pace the local fighter or block a mid-stall tap',()=>{
+  const p=new Playback(), m=new Arena.Match(0,1);
+  p.ping=140;
+  m.tick=m.roundTick=180;
+  const queue=[];
+  let previous,duplicates=0;
+  for(let i=0;i<140;i++){
+    const now=i*1000/60;
+    if(i%6===0)queue.push([i+[0,3,0,1,2][i/6%5],replayFrame(m)]);
+    while(queue.length&&queue[0][0]<=i&&!(i>=45&&i<=67)){
+      p.receive(queue.shift()[1],now);
+    }
+    if(i===60)p.input(STRIKE,now);
+    if(i===61)p.input(0,now);
+    const view=p.sample(now);
+    if(i===60)assert.equal(view.fighters[0].pose,4);
+    if(previous){
+      const step=view.tick-previous.tick;
+      assert.ok(step>=0&&step<=2);
+      if(!step)duplicates++;
+    }
+    previous=view;
+    m.step();
+  }
+  assert.ok(duplicates<4);
+  assert.equal(p.state.winnerSeat,-2);
+});
+
+test('cached simulation rewinds for a late remote action and limits a long outage',()=>{
+  const p=new Playback(), m=new Arena.Match(0,1);
+  p.ping=0;m.roundTick=m.tick=200;
+  p.receive(replayFrame(m),0);
+  const first=p.sample(80);
+  assert.equal(p.remoteInput({round:1,seq:1,at:201,keys:JUMP}),true);
+  const revised=p.sample(80);
+  assert.equal(first.fighters[1].y,0);
+  assert.ok(revised.fighters[1].y>0);
+  assert.equal(p.sample(5000).tick,245);
+  m.tick=m.roundTick=500;
+  p.receive(replayFrame(m),5000);
+  assert.equal(p.remote.length,0);
+  assert.equal(p.sample(5000).tick,501);
+});

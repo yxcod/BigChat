@@ -250,7 +250,7 @@ function hud(t,display){
       const percent=(100*p.hp/(legacy?100:p.maxHp)).toFixed(2)+'%';
       if(v.bar.style.width!==percent)v.bar.style.width=percent;
       if(!legacy){
-        v.rage.style.width=p.rage+'%';
+        if(v.rage.style.width!==p.rage+'%')v.rage.style.width=p.rage+'%';
         v.rage.classList.toggle('full',p.rage===100);
         text(v.energy,String(p.rage));
       }
@@ -326,7 +326,8 @@ function loop(t){
     ArenaArt.draw(display,seat,t,dt);
     hud(t,display);
     if(online){
-      diagnostics.hidden=!!menu||view.winnerSeat!==-2;
+      const hidden=!!menu||view.winnerSeat!==-2;
+      if(diagnostics.hidden!==hidden)diagnostics.hidden=hidden;
       const stats=meter.sample(t,t-arrived,playback,peer);
       if(stats){
         if(menu==='settings')routeStatus();

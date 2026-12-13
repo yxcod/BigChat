@@ -224,7 +224,7 @@ const ArenaPad=(()=>{
     hero=view.fighters[seat].id;
     if(draft)return;
     const usable=view.winnerSeat===-2&&view.roundWinner===-2&&view.fighters[seat].canUlt;
-    ultimate.hidden=!usable;
+    if(ultimate.hidden !== !usable)ultimate.hidden=!usable;
     if(!usable&&(keys&512)){
       for(const [id,key] of fingers)if(key===512)fingers.delete(id);
       keyboard.delete('KeyU');

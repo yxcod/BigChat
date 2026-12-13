@@ -31,7 +31,8 @@ const ArenaNet=(Arena=>{
     }))};
   }
   const stepMs=1000/Arena.rate;
-  const maxLead=12; // Bound speculative travel to 200 ms, including a stalled connection.
+  const maxLead=12; // Legacy servers cannot reconcile full predictions.
+  const replayLimit=45; // Keep playing through short stalls, never simulate indefinitely.
   class Playback {
     constructor(){
       this.sequence=0;this.corrections=0;
@@ -44,26 +45,34 @@ const ArenaNet=(Arena=>{
       this.history=[];
       this.predictions=new Map();
       this.last=null;
+      this.cache=null;
+      this.clockOrigin=null;
+      this.skew=0;
+      this.touchAt=this.drawDelay=this.drawAt=null;
       this.renderedTick=-1;
       this.arrival=0;
       this.previous=null;
       this.state=null;
     }
     input(mask,now){
+      const prior=this.pending[this.pending.length-1]?.mask??this.state?.fighters[this.state.seat].held;
+      if(mask!==prior&&this.touchAt==null)this.touchAt=now;
       this.sequence=this.sequence%2147483647+1;
       this.at=this.state?.replay?Math.max(this.pending[this.pending.length-1]?.at??0,this.cursor(now)):undefined;
+      if(this.cache&&this.at<this.cache.sim.tick)this.cache=null;
       this.pending.push({seq:this.sequence,mask,time:now,at:this.at});
-      if(this.pending.length>64)this.pending.shift();
+      if(this.pending.length>64){this.pending.shift();this.cache=null;}
       return this.sequence;
     }
     remoteInput({keys,seq,at,round}){
       const s=this.state;
       if(!s?.replay||s.closed||s.winnerSeat!==-2||s.roundWinner!==-2||round!==s.round||
          !Number.isInteger(keys)||keys<0||keys>1023||(keys&192)===192||
-         !Number.isInteger(at)||at<s.tick-8||at>s.tick+maxLead||
+         !Number.isInteger(at)||at<s.tick-8||at>Math.min(s.tick+replayLimit,this.cursor(this.lastNow)+8)||
          !Number.isInteger(seq)||seq<1||seq>2147483647||this.remote.length>=64)return false;
       const last=this.remote[this.remote.length-1];
       if(seq<=(last?.seq??s.fighters[1-s.seat].ack??0)||at<(last?.at??0))return false;
+      if(this.cache&&at<this.cache.sim.tick)this.cache=null;
       this.remote.push({seq,at,mask:keys});
       return true;
     }
@@ -72,13 +81,24 @@ const ArenaNet=(Arena=>{
       if(prior&&(state.tick<prior.tick||prior.winnerSeat!==-2))return false;
       if(prior&&state.tick===prior.tick&&state.winnerSeat===-2&&!state.closed)return false;
       if(prior&&(!!state.replay!==!!prior.replay||state.round!==prior.round||state.roundTick<prior.roundTick||state.seat!==prior.seat||
-          state.tick-prior.tick>30||now-this.arrival>500))this.reset();
+          state.tick-prior.tick>(state.replay?54:30)||now-this.arrival>(state.replay?900:500)))this.reset();
       this.previous=this.state;
       this.state=state;
-      this.arrival=now;
+      this.arrival=this.lastNow=now;
+      this.cache=null;
       const ack=state.fighters[state.seat].ack;
       if(!this.sequence&&ack>0)this.sequence=ack;
       if(state.replay){
+        // A steady 60 Hz simulation clock. Arrival jitter and server RTT
+        // affect phase slowly, never replace the clock on every checkpoint.
+        const observed=now-state.tick*stepMs-Math.min(150,(this.ping??66)/2);
+        if(this.clockOrigin==null)this.clockOrigin=observed;
+        else{
+          const drift=observed-this.clockOrigin;
+          this.skew=this.skew*.8+drift*.2;
+          if(Math.abs(this.skew)>stepMs*.65)
+            this.clockOrigin+=Math.max(-1.5,Math.min(1.5,this.skew*.06));
+        }
         this.history.push(state);
         while(this.history[0].tick<state.tick-8)this.history.shift();
         const seen=this.predictions.get(state.tick);
@@ -94,7 +114,7 @@ const ArenaNet=(Arena=>{
       }
       // Pre-ack servers still get a short visual response, without replaying
       // a tap indefinitely. Reconnects always start with a fresh snapshot.
-      const cutoff=now-(ack==null?90:420);
+      const cutoff=now-(ack==null?90:state.replay?950:420);
       while(this.pending[0]?.time<cutoff)this.pending.shift();
       const confirmed=state.fighters[1-state.seat].ack??0;
       while(this.remote.length&&(this.remote[0].seq<=confirmed||this.remote[0].at<state.tick-8))
@@ -105,34 +125,51 @@ const ArenaNet=(Arena=>{
     // Estimate the authority's current frame, never a client-provided time in
     // milliseconds. The server clamps this again against its own history.
     cursor(now){
+      if(this.state.replay){
+        const local=Math.round((now-this.clockOrigin)/stepMs);
+        return Math.min(this.state.tick+replayLimit-1,
+          Math.max(this.state.tick,local,(this.last?.tick??0)-1));
+      }
       const age=Math.max(0,now-this.arrival);
       const half=(this.ping??this.rtt??66)/2;
       return this.state.tick+Math.min(maxLead-1,Math.round((age+half)/stepMs));
     }
     rollback(now){
-      const s=this.state,first=Math.min(this.pending[0]?.at??s.tick,this.remote[0]?.at??s.tick);
-      // A delayed acknowledgement can cross multiple received snapshots.
-      // Rewind before our first unconfirmed edge, then replay actual inputs
-      // from both seats and predict continuation of the last held directions.
-      let seed=s;
-      if(first<s.tick){
-        for(let i=this.history.length-1;i>=0;i--){
-          const f=this.history[i];
-          if(f.tick<s.tick-8)break;
-          if(f.tick<=first){seed=f;break;}
-        }
+      const s=this.state;
+      this.lastNow=now;
+      if(this.touchAt!=null){
+        this.drawDelay=Math.max(0,now-this.touchAt);
+        this.drawAt=now;this.touchAt=null;
       }
-      const sim=new Arena.Match(seed.fighters[0].id,seed.fighters[1].id);
-      sim.tick=seed.tick;sim.roundTick=seed.roundTick;sim.round=seed.round;
-      sim.score=seed.score.slice();sim.draws=seed.replay.draws;
-      const extra=seed.replay.extra;
-      sim.fighters.forEach((p,i)=>Object.assign(p,seed.fighters[i],{
-        orbDamage:extra[i*3],pressureUntil:extra[i*3+1],pressed:extra[i*3+2]
-      }));
-      const target=Math.min(s.tick+maxLead,Math.max(this.cursor(now)+1,this.last?.tick??0,(this.remote[this.remote.length-1]?.at??0)+1));
+      // Most animation frames only advance by one step. Rebuild only after a
+      // new checkpoint or an input that belongs to an already simulated tick.
+      if(!this.cache){
+        const first=Math.min(this.pending[0]?.at??s.tick,this.remote[0]?.at??s.tick);
+        // A delayed acknowledgement can cross multiple received snapshots.
+        // Rewind before our first unconfirmed edge, then replay actual inputs
+        // from both seats and predict continuation of the last held directions.
+        let seed=s;
+        if(first<s.tick){
+          for(let i=this.history.length-1;i>=0;i--){
+            const f=this.history[i];
+            if(f.tick<s.tick-8)break;
+            if(f.tick<=first){seed=f;break;}
+          }
+        }
+        const sim=new Arena.Match(seed.fighters[0].id,seed.fighters[1].id);
+        sim.tick=seed.tick;sim.roundTick=seed.roundTick;sim.round=seed.round;
+        sim.score=seed.score.slice();sim.draws=seed.replay.draws;
+        const extra=seed.replay.extra;
+        sim.fighters.forEach((p,i)=>Object.assign(p,seed.fighters[i],{
+          orbDamage:extra[i*3],pressureUntil:extra[i*3+1],pressed:extra[i*3+2]
+        }));
+        this.cache={sim,a:0,b:0,c:0};
+      }
+      const {sim}=this.cache;
+      let {a,b,c}=this.cache;
+      const target=this.cursor(now)+1;
       const edges=s.replay.edges??[];
-      let a=0,b=0,c=0;
-      while(a<edges.length&&edges[a][0]<seed.tick)a++;
+      while(a<edges.length&&edges[a][0]<sim.tick)a++;
       // The simulation is pure. Effects and sound run once on the final view.
       while(sim.tick<target&&sim.roundWinner===-2){
         while(a<edges.length&&edges[a][0]<=sim.tick){
@@ -150,8 +187,9 @@ const ArenaNet=(Arena=>{
       }
       // A predicted knockout may be undone by a late block. Never emit a
       // local round result, final score, or history entry for speculative play.
+      Object.assign(this.cache,{a,b,c});
       this.renderedTick=s.tick;
-      this.last={...s,tick:sim.tick,fighters:sim.fighters};
+      this.last={...s,tick:sim.tick,fighters:sim.fighters.map(p=>({...p}))};
       return this.last;
     }
     sample(now){
@@ -159,8 +197,8 @@ const ArenaNet=(Arena=>{
       if(!s||s.winnerSeat!==-2||s.roundWinner!==-2||s.closed||
           s.roundTick<Arena.countdown||s.fighters[0].pressure==null)return s;
       const elapsed=Math.max(0,now-this.arrival);
-      if(elapsed>250)return this.renderedTick===s.tick?this.last:s;
       if(s.replay)return this.rollback(now);
+      if(elapsed>250)return this.renderedTick===s.tick?this.last:s;
       const seat=s.seat;
       const sim=new Arena.Match(s.fighters[0].id,s.fighters[1].id);
       sim.tick=s.tick;
@@ -215,6 +253,7 @@ const ArenaNet=(Arena=>{
   class Meter {
     constructor(){
       this.start=null;this.frames=this.updates=0;
+      this.worst=0;this.lastFrame=null;
       this.ping=this.jitter=this.server=this.bridge=null;
       this.path='兼容通道';
     }
@@ -228,6 +267,8 @@ const ArenaNet=(Arena=>{
       this.server=s.serverMs??null;
     }
     sample(now,age,play,peer){
+      if(this.lastFrame!=null)this.worst=Math.max(this.worst,now-this.lastFrame);
+      this.lastFrame=now;
       if(this.start==null)this.start=now;
       this.frames++;
       const dt=now-this.start;
@@ -249,6 +290,9 @@ const ArenaNet=(Arena=>{
         '距上次同步    '+ms(Math.max(0,age))];
       if(this.bridge!=null)details.push('画面桥接    '+ms(this.bridge));
       details.push(play.state?.replay?'回滚修正    '+play.corrections+' 次':'回滚未启用');
+      details.push('最长帧间隔    '+ms(this.worst),
+        '输入到推演    '+ms(play.drawAt!=null&&now-play.drawAt<5000?play.drawDelay:null));
+      this.worst=0;
       if(peer)details.push('设置 · '+PeerLink.labels[peer.mode],peer.status);
       return {color,label:'● '+path+'  ·  '+status+'  ·  '+fps+' FPS',details:details.join('\n')};
     }
