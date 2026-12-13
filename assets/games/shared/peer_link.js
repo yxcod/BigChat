@@ -21,6 +21,10 @@ class PeerLink {
        a===172&&b>=16&&b<=31||a===100&&b>=64&&b<=127||a===198&&(b===18||b===19))return null;
     return ip;
   }
+  static family(line){
+    const address=PeerLink.publicAddress(line);
+    return address?(address.includes(':')?6:4):0;
+  }
   // LAN and older clients use a complete description. New public peers
   // exchange data-only SDP immediately, then discover routes in parallel.
   static description(sdp,route,lanAddresses=[],headerOnly=false){
@@ -80,6 +84,7 @@ class PeerLink {
     this.stop();
     if(!supported){this.status='服务端未开启直连';return;}
     this.seat=seat;
+    this.failures=0;this.lastFailure='';
     this.id=crypto.getRandomValues(new Uint32Array(2)).join('-');
     this.status=this.mode==='server'?'已指定中转':'等待对方协商';
     this.started=performance.now();
@@ -88,7 +93,7 @@ class PeerLink {
   }
   hello(){
     this.nextHello=performance.now()+1500;
-    this.signal('hello',JSON.stringify({id:this.id,mode:this.mode,trickle:1}));
+    this.signal('hello',JSON.stringify({id:this.id,mode:this.mode,trickle:1,families:1}));
   }
   poll(now){
     if(this.offlineUntil&&(!this.active||now>this.offlineUntil)){this.stop();return;}
@@ -117,7 +122,8 @@ class PeerLink {
     if(kind==='hello'){
       if(!Object.prototype.hasOwnProperty.call(PeerLink.labels,m.mode)||this.remote?.id===m.id)return;
       this.clear();
-      this.remote={id:m.id,mode:m.mode,trickle:m.trickle===1};
+      this.remote={id:m.id,mode:m.mode,trickle:m.trickle===1,families:m.families===1};
+      this.failures=0;
       this.routes=PeerLink.plan(this.mode,m.mode);
       this.hello();
       if(!this.routes.length){
@@ -156,6 +162,8 @@ class PeerLink {
     const a=this.attempt={index,route,n:offer?.n??++this.serial,nextPing:0,renew:0,
       trickle:route==='p2p'&&this.remote.trickle,
       local:new Set(),other:new Set(),outgoing:[],incoming:[],
+      preferV6:route==='p2p'&&this.remote.trickle&&this.remote.families,
+      familyGrace:performance.now()+400,
       deadline:performance.now()+(route==='lan'?4000:12000)};
     this.status=route==='lan'?'探测局域网':'探测公网 P2P';
     this.connect(a,offer).catch(()=>this.fail(a,true,'连接协商失败'));
@@ -163,14 +171,32 @@ class PeerLink {
   localIce(a,line){
     if(a!==this.attempt||!PeerLink.publicAddress(line)||a.local.has(line)||a.local.size>=16)return;
     a.local.add(line);
+    if(a.preferV6)this.flushIce(a);
     if(a.published)this.notify(a,'ice',line);
     else a.outgoing.push(line);
   }
   addIce(a,line){
     if(!PeerLink.publicAddress(line)||a.other.has(line)||a.other.size>=16)return;
     a.other.add(line);
-    if(a.accepted)this.applyIce(a,line);
-    else a.incoming.push(line);
+    a.incoming.push(line);
+    this.flushIce(a);
+  }
+  // Give global IPv6 a short head start, without serial 12s v6/v4 timeouts.
+  // Never give a v4-only WebView a v6 candidate. Revisit it on late local ICE.
+  flushIce(a){
+    if(a!==this.attempt||!a.accepted)return;
+    const families=new Set([...a.local].map(PeerLink.family));
+    const remaining=a.familyGrace-performance.now();
+    const waitV4=a.preferV6&&remaining>0&&(!a.gathered||families.has(6));
+    if(waitV4&&!a.flushTimer)a.flushTimer=setTimeout(()=>{
+      a.flushTimer=null;this.flushIce(a);
+    },Math.ceil(remaining));
+    a.incoming=a.incoming.filter(line=>{
+      const family=PeerLink.family(line);
+      if(a.preferV6&&(family===6&&!families.has(6)||family===4&&waitV4))return true;
+      this.applyIce(a,line);
+      return false;
+    });
   }
   async applyIce(a,line){
     try{
@@ -186,7 +212,7 @@ class PeerLink {
     await a.pc.setRemoteDescription({type,sdp:filtered});
     if(this.attempt!==a)return;
     a.accepted=true;
-    for(const line of a.incoming.splice(0))this.applyIce(a,line);
+    this.flushIce(a);
   }
   async connect(a,offer){
     const wan=a.route==='p2p';
@@ -195,8 +221,11 @@ class PeerLink {
     if(wan&&!urls.length){this.fail(a,true,'未配置 STUN');return;}
     const pc=a.pc=this.create({iceServers:urls.map(url=>({urls:url}))});
     if(a.trickle){
-      pc.onicecandidate=e=>this.localIce(a,e.candidate?.candidate);
-      pc.onicecandidateerror=()=>{a.stunError=true;};
+      pc.onicecandidate=e=>{
+        if(!e.candidate){a.gathered=true;this.flushIce(a);}
+        else this.localIce(a,e.candidate.candidate);
+      };
+      pc.onicecandidateerror=e=>{a.stunError=e.errorCode||true;};
     }
     pc.oniceconnectionstatechange=()=>{
       if(pc.iceConnectionState==='failed'||pc.iceConnectionState==='closed')this.fail(a);
@@ -252,6 +281,8 @@ class PeerLink {
         a.sent=null;
         if(this.active)this.jitter=.75*this.jitter+.25*Math.abs(ms-this.rtt);
         this.rtt=ms;
+        if(!this.active&&a.route==='p2p')this.selectedFamily(a);
+        this.failures=0;
         this.active=a.route;
         this.status='双向直连已验证';
         a.deadline=now+1800;
@@ -272,12 +303,35 @@ class PeerLink {
   send(input){
     return !!this.active&&this.write(this.attempt,{input});
   }
+  async selectedFamily(a){
+    // Only publish the family of the selected pair. Never log IPs or SDP.
+    try{
+      const stats=await a.pc.getStats();
+      if(this.attempt!==a)return;
+      let pair;
+      stats.forEach(s=>{
+        if(s.type==='transport'&&s.selectedCandidatePairId)pair=stats.get(s.selectedCandidatePairId);
+        if(!pair&&s.type==='candidate-pair'&&s.nominated&&s.state==='succeeded')pair=s;
+      });
+      const remote=stats.get(pair?.remoteCandidateId);
+      const ip=remote?.address||remote?.ip;
+      if(ip)a.family=ip.includes(':')?'IPv6':'IPv4';
+    }catch(_){/* Some WebViews redact transport stats. */}
+  }
+  get detail(){
+    const a=this.attempt;
+    if(!a?.trickle)return this.lastFailure;
+    if(this.active)return a.family||'双向心跳正常';
+    return '候选 本端 '+a.local.size+' / 对方 '+a.other.size;
+  }
   failure(a){
     if(this.active)return '直连中断';
     if(!a.trickle)return '直连未通';
     if(!a.accepted)return '对方未完成协商';
     if(!a.local.size)return a.stunError?'STUN 不可达':'未取得公网地址';
     if(!a.other.size)return '对方无公网地址';
+    if(a.preferV6&&![...a.other].some(line=>
+      [...a.local].some(l=>PeerLink.family(l)===PeerLink.family(line))))return '无共同公网地址族';
     if(a.invalidIce)return '候选地址不可用';
     const own=new Set([...a.local].map(PeerLink.publicAddress));
     return [...a.other].some(x=>own.has(PeerLink.publicAddress(x)))?
@@ -286,6 +340,7 @@ class PeerLink {
   fail(a,notify=true,reason=this.failure(a)){
     if(a!==this.attempt)return;
     if(this.offlineUntil){this.stop();return;}
+    if(a.route==='p2p')this.lastFailure=reason;
     if(notify)this.notify(a,'failed');
     this.clear();
     if(!this.seat&&a.index+1<this.routes.length)this.begin(a.index+1);
@@ -293,11 +348,13 @@ class PeerLink {
   }
   fallback(reason='直连未通'){
     this.status=reason+'，已中转';
-    this.retry=performance.now()+20000;
+    const delay=reason==='直连中断'?1000:Math.min(60000,10000*2**Math.min(this.failures++,3));
+    this.retry=performance.now()+delay;
   }
   clear(){
     const a=this.attempt,wasActive=this.active;
     this.attempt=null;this.active=null;this.rtt=null;this.jitter=0;this.retry=Infinity;
+    clearTimeout(a?.flushTimer);
     a?.cancel?.();
     a?.dc?.close();
     a?.pc?.close();

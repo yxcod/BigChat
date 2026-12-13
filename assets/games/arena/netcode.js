@@ -396,7 +396,11 @@ const ArenaNet=(Arena=>{
       details.push('最长帧间隔    '+ms(this.worst),
         '输入到推演    '+ms(play.drawAt!=null&&now-play.drawAt<5000?play.drawDelay:null));
       this.worst=0;
-      if(peer)details.push('设置 · '+PeerLink.labels[peer.mode],peer.status);
+      if(peer){
+        details.push('设置 · '+PeerLink.labels[peer.mode],peer.status);
+        if(peer.detail)details.push(peer.detail);
+        if(peer.lastFailure&&peer.detail!==peer.lastFailure&&!direct)details.push('上次 · '+peer.lastFailure);
+      }
       return {color,label:'● '+path+'  ·  '+status+'  ·  '+fps+' FPS',details:details.join('\n')};
     }
   }

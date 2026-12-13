@@ -147,6 +147,8 @@ test('public negotiation starts without addresses and exchanges late ICE across 
   }
   await flush();
   assert.deepEqual(accepted[0],[]);
+  // Both WebViews have now completed gathering without global v6.
+  for(const a of [first,second])a.pc.onicecandidate({candidate:null});
   pending[0]();
   await flush();
   assert.deepEqual(accepted[0],[late]);
@@ -192,4 +194,44 @@ test('brief signalling failure keeps a healthy peer, but not past expiry or stop
   assert.equal(peer.active,null);
   peer.streamReady(1,true);
   assert.equal(peer.seat,1);
+});
+
+test('dual-stack peers prefer IPv6, release IPv4, and skip unusable IPv6 on v4-only Wi-Fi',async t=>{
+  const {peer}=harness('p2p');
+  t.after(()=>peer.stop());
+  const hello=id=>peer.message({kind:'hello',data:JSON.stringify({id,mode:'p2p',trickle:1,families:1})});
+  const v4='candidate:4 1 udp 100 203.0.113.9 43100 typ srflx';
+  const v6='candidate:6 1 udp 100 2001:db8::9 43100 typ srflx';
+  for(const dual of [false,true]){
+    hello(dual?'dual':'v4');
+    await tick();
+    const a=peer.attempt,added=[];
+    a.accepted=true;
+    a.pc.addIceCandidate=async c=>added.push(c.candidate);
+    peer.addIce(a,v4);peer.addIce(a,v6);
+    peer.localIce(a,v4);
+    assert.deepEqual(added,[]);
+    if(dual)peer.localIce(a,v6);
+    a.pc.onicecandidate({candidate:null});
+    assert.deepEqual(added,dual?[v6]:[v4]);
+    a.familyGrace=0;peer.flushIce(a);
+    assert.deepEqual(added,dual?[v6,v4]:[v4]);
+    assert.doesNotMatch(peer.detail,/203|2001/);
+    peer.fail(a);
+    assert.match(peer.detail,/同出口/);
+  }
+});
+test('a route change cannot reuse a stale candidate pair report',async t=>{
+  const {peer}=harness('p2p');
+  t.after(()=>peer.stop());
+  await tick();
+  const a=peer.attempt;
+  a.pc.getStats=async()=>new Map([['t',{type:'transport',selectedCandidatePairId:'pair'}],
+    ['pair',{remoteCandidateId:'r'}],['r',{address:'2001:db8::1'}]]);
+  await peer.selectedFamily(a);
+  assert.equal(a.family,'IPv6');
+  peer.select('server');
+  a.family=null;
+  await peer.selectedFamily(a);
+  assert.equal(a.family,null);
 });
