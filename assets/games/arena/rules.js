@@ -64,6 +64,13 @@ const Arena = (() => {
       (heroes[f.id].moves[3].kind!==Bolt||f.orb<0);
   }
   const clamp=x=>Math.max(48,Math.min(952,x));
+  const retreatSpeed=f=>Math.max(1,Math.floor(heroes[f.id].speed/3));
+  const walkSpeed=f=>heroes[f.id].speed+(f.buff===Haste?3:0);
+  const axis=keys=>Number(!!(keys&R))-Number(!!(keys&L));
+  function groundVelocity(f){
+    if(f.pose===GUARD)return -f.dir*retreatSpeed(f);
+    return f.pose===WALK?walkSpeed(f)*axis(f.held):0;
+  }
   const boost=(f,damage)=>f.buff===Fury?Math.floor(damage*1.5):damage;
   function fighter(id,x,dir){
     const hp=heroes[id].hp;
@@ -111,12 +118,12 @@ const Arena = (() => {
       const back=dir>0?L:R;
       if(!f.y&&(keys===back||keys===LEGACY_GUARD)){
         pose(f,GUARD);
-        f.x-=dir*Math.max(1,Math.floor(hero.speed/3));
+        f.x-=dir*retreatSpeed(f);
       }else{
         if(!f.y&&(keys&JUMP))f.vy=16;
         const air=f.y||f.vy;
-        const dx=Number(!!(keys&R))-Number(!!(keys&L));
-        f.x+=(hero.speed+(f.buff===Haste?3:0))*dx;
+        const dx=axis(keys);
+        f.x+=walkSpeed(f)*dx;
         const action=keys&SKILL?(keys&LOW?2:0):keys&ALT?1:-1;
         const cool=action===2?'secretCool':action===1?'altCool':'cool';
         const skill=hero.moves[action];
@@ -298,6 +305,6 @@ const Arena = (() => {
     if(dist<260&&Math.random()<.23)return forward|JUMP;
     return forward;
   }
-  return {Match,previewStep,bot,rate,countdown,endTick,intermission,pressureLimit,fatigueTicks,heroes,casts,Dash,Bolt,Wave};
+  return {Match,previewStep,groundVelocity,clamp,bot,rate,countdown,endTick,intermission,pressureLimit,fatigueTicks,heroes,casts,Dash,Bolt,Wave};
 })();
 if(typeof module!=='undefined')module.exports=Arena;

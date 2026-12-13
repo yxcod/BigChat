@@ -29,11 +29,15 @@ const ArenaArt=(()=>{
   }
   resize();
   window.addEventListener('resize',resize);
+  // Upper-body anchors in 128ths of a cel, measured per fighter. Cel 1 is
+  // a crouch, not a passing stride. Keep a common ground line for both feet.
+  const runAnchors=[[63,69],[54,59],[63,67],[62,68],[66,67],[61,66],[65,68]];
+  const strideTicks=6;
   function frame(p,result){
     if(result===1)return 15;
     if(result===-1)return 14;
     switch(p.pose){
-      case 1:return [2,3,2,1][Math.floor(p.age/5)%4];
+      case 1:return 2+Math.floor((p.stride??p.age)/strideTicks)%2;
       case 2:return 4;
       case 3:return p.age<3?5:6;
       case 4:return p.age<3?8:p.age<=7?9:10;
@@ -166,7 +170,8 @@ const ArenaArt=(()=>{
     const k=frame(p,result),image=sprites[p.id];
     // Ground and waist registration for each hand-drawn animation cel.
     const col=k%4,row=k>>2;
-    const origin=[.45,.45,.45,.40,.46,.47,.46,.31,.45,.44,.45,.46,.43,.50,.40,.48][k];
+    const running=k===2||k===3;
+    const origin=running?runAnchors[p.id][k-2]/128:[.45,.45,0,0,.46,.47,.46,.31,.45,.44,.45,.46,.43,.50,.40,.48][k];
     const foot=[.98,.98,.98,.98,.98,.98,.83,.87,.96,.96,.96,.96,.97,.97,.97,.97][k];
     const hero=Arena.heroes[p.id],color=hero.color;
     const skill=hero.moves[Arena.casts.indexOf(p.pose)];
@@ -201,7 +206,8 @@ const ArenaArt=(()=>{
     if(image.complete&&image.naturalWidth){
       const w=image.naturalWidth/4,h=image.naturalHeight/4;
       g.save();
-      const lift=k===0?Math.sin(t*.006)*1.6:0;
+      const lift=running?-size*.015*Math.sin(Math.PI*(p.stride??p.age)/strideTicks)**2:
+        k===0?Math.sin(t*.006)*1.6:0;
       if(!result&&p.pose===2){
         const recoil=p.blocked&&p.hit>=0?Math.max(0,1-(tick-p.hit)/9):0;
         g.translate(-9*recoil,Math.sin(p.age*.34)*1.8);

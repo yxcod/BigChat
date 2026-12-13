@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const Arena = require('../../../assets/games/arena/rules.js');
-const {keys, camera, decode, Playback} = require('../../../assets/games/arena/netcode.js');
+const {keys, camera, decode, Playback, MotionView} = require('../../../assets/games/arena/netcode.js');
 
 const LEFT=1, RIGHT=2, JUMP=8, STRIKE=16, SKILL=32, UP=64, LOW=128, ALT=256;
 function snapshot(seat=0) {
@@ -264,4 +264,133 @@ test('cached simulation rewinds for a late remote action and limits a long outag
   p.receive(replayFrame(m),5000);
   assert.equal(p.remote.length,0);
   assert.equal(p.sample(5000).tick,501);
+});
+
+test('a late server ack outside the edge window cannot rewind a held direction',()=>{
+  // A real 10 Hz trace: tick 156 missed input 153. At tick 162 that input
+  // is acknowledged but no longer in the last eight ticks of replay data.
+  const step=1000/Arena.rate;
+  for(const seat of [0,1])for(const guarding of [false,true]){
+    const net=new Playback(),m=new Arena.Match(0,1);
+    m.tick=m.roundTick=150;
+    net.ping=0;
+    const key=i=>keys(guarding?LEFT:RIGHT,i);
+    const sync=()=>net.receive(replayFrame(m,seat),(m.tick-150)*step);
+    function press(tick,seq){
+      net.input(key(seat),(tick-150)*step);
+      assert.equal(net.remoteInput({at:tick,round:m.round,keys:key(1-seat),seq}),true);
+    }
+    sync();
+    press(153,1);
+    const stale=replayFrame(m,seat);
+    stale.tick=stale.roundTick=156;
+    net.receive(stale,6*step);
+    press(161,2);
+    const before=net.sample(11*step);
+    while(m.tick<162){
+      if(m.tick===153)for(const i of [0,1]){
+        m.input(i,key(i));m.fighters[i].ack=1;
+      }
+      m.step();
+    }
+    sync();
+    const after=net.sample(12*step);
+    for(const i of [0,1]){
+      const expected=(i===0?1:-1)*(guarding?-1:5);
+      assert.equal(after.fighters[i].x-before.fighters[i].x,expected);
+      assert.equal(after.fighters[i].x,m.fighters[i].x+expected);
+    }
+  }
+});
+
+test('motion follows the display clock through repeated ticks, double ticks and small rollbacks',()=>{
+  for(const hz of [60,90,120])for(const seat of [0,1]){
+    const motion=new MotionView(),m=snapshot(seat);
+    const f=m.fighters[seat],start=f.x;
+    Object.assign(f,{pose:1,held:keys(RIGHT,seat)});
+    let last;
+    for(let frame=0;frame<hz;frame++){
+      const tick=Math.floor(frame*60/hz);
+      m.tick=150+tick-(frame===8?1:0);
+      f.x=start+(seat?-5:5)*(m.tick-150-(tick>=12?3:0));
+      const original=f.x;
+      const draw=camera(motion.sample(m,frame*1000/hz),seat).fighters[seat];
+      assert.equal(f.x,original);
+      assert.equal(f.stride,undefined);
+      if(last){
+        const dx=draw.x-last.x;
+        assert.ok(dx>0&&dx<1.46*5*60/hz, JSON.stringify({frame,hz,seat,dx}));
+        assert.ok(draw.stride>last.stride);
+      }
+      last=draw;
+    }
+    assert.ok(Math.abs(last.x-camera(m,seat).fighters[seat].x)<3);
+  }
+});
+
+test('motion holds on stalls, converges at rest and never smooths impacts or round changes',()=>{
+  const motion=new MotionView(),m=snapshot(),[p,q]=m.fighters;
+  let now=0;
+  function draw(){
+    now+=1000/60;
+    return motion.sample(m,now).fighters[0];
+  }
+  Object.assign(p,{pose:1,held:RIGHT});
+  const start=draw().x;
+  const projected=draw().x;
+  assert.ok(projected>start&&projected<start+5);
+  for(let i=0;i<40;i++)assert.equal(draw().x,projected);
+  m.tick++;Object.assign(p,{pose:0,held:0});
+  for(let i=0;i<10;i++)draw();
+  assert.equal(draw().x,p.x);
+  for(const change of [
+    {pose:2,held:LEFT},{pose:4},{pose:3,y:15},{hit:151,hp:113},
+    {x:48},{x:550},{x:q.x-64},{dir:-1},{fatigue:12},
+  ]){
+    motion.reset();
+    Object.assign(p,{x:320,y:0,pose:1,held:RIGHT,hit:-1,dir:1,fatigue:0});
+    draw();m.tick++;
+    Object.assign(p,{x:313},change);
+    const shown=draw();
+    assert.equal(shown.x,p.x);
+    assert.equal(shown.hp,p.hp);
+    assert.equal(shown.pose,p.pose);
+  }
+  p.fatigue=0;
+  m.round++;p.x+=15;
+  assert.equal(draw().x,p.x);
+  m.roundWinner=1;
+  assert.equal(motion.sample(m,now+16),m);
+  assert.equal(motion.last,null);
+});
+
+test('sparse checkpoints bracket early input without extending the server rollback window',()=>{
+  const step=1000/Arena.rate;
+  for(const at of [152,154,155]){
+    const m=new Arena.Match(0,1),net=new Playback();
+    m.tick=m.roundTick=150;
+    m.fighters.forEach(f=>f.ack=0);
+    net.ping=0;
+    net.receive(replayFrame(m),0);
+    net.input(RIGHT,(at-150)*step);
+    for(let i=1;i<=12;i++){
+      m.step();
+      if(i%6===0)net.receive(replayFrame(m),i*step);
+    }
+    const drawn=net.sample(12*step);
+    assert.equal(drawn.fighters[0].x,m.fighters[0].x+5*(163-Math.max(154,at)));
+  }
+});
+
+test('a repeated tick while pushing keeps both bodies moving without changing their spacing',()=>{
+  const motion=new MotionView(),m=snapshot(),[p,q]=m.fighters;
+  Object.assign(p,{pose:1,held:RIGHT,x:400});
+  q.x=464;
+  motion.sample(m,0);
+  const [a,b]=motion.sample(m,16.7).fighters;
+  assert.ok(a.x>400&&a.x<402);
+  assert.equal(b.x-a.x,64);
+  assert.equal(q.x,464);
+  q.hit=m.tick;
+  assert.equal(motion.sample(m,33.3).fighters[0].x,400);
 });

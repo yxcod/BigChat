@@ -32,7 +32,20 @@ const ArenaNet=(Arena=>{
   }
   const stepMs=1000/Arena.rate;
   const maxLead=12; // Legacy servers cannot reconcile full predictions.
+  const replayWindow=8; // arena::Timeline input history, in ticks.
   const replayLimit=45; // Keep playing through short stalls, never simulate indefinitely.
+  // A later snapshot can acknowledge an input retroactively applied BEFORE
+  // the seed (or already outside the eight-tick edge window). Replaying that
+  // seed would discard confirmed movement until the next checkpoint.
+  function coversAcks(seed,state){
+    const ack=seed.fighters.map(f=>f.ack??0);
+    for(const [tick,seat,,seq] of state.replay.edges??[]){
+      if(tick<seed.tick)continue;
+      if(seq!==ack[seat]%2147483647+1)return false;
+      ack[seat]=seq;
+    }
+    return state.fighters.every((p,i)=>p.ack==null||ack[i]===p.ack);
+  }
   class Playback {
     constructor(){
       this.sequence=0;this.corrections=0;
@@ -68,7 +81,7 @@ const ArenaNet=(Arena=>{
       const s=this.state;
       if(!s?.replay||s.closed||s.winnerSeat!==-2||s.roundWinner!==-2||round!==s.round||
          !Number.isInteger(keys)||keys<0||keys>1023||(keys&192)===192||
-         !Number.isInteger(at)||at<s.tick-8||at>Math.min(s.tick+replayLimit,this.cursor(this.lastNow)+8)||
+         !Number.isInteger(at)||at<s.tick-replayWindow||at>Math.min(s.tick+replayLimit,this.cursor(this.lastNow)+8)||
          !Number.isInteger(seq)||seq<1||seq>2147483647||this.remote.length>=64)return false;
       const last=this.remote[this.remote.length-1];
       if(seq<=(last?.seq??s.fighters[1-s.seat].ack??0)||at<(last?.at??0))return false;
@@ -100,7 +113,9 @@ const ArenaNet=(Arena=>{
             this.clockOrigin+=Math.max(-1.5,Math.min(1.5,this.skew*.06));
         }
         this.history.push(state);
-        while(this.history[0].tick<state.tick-8)this.history.shift();
+        // At 10 Hz an in-window input can fall just before the oldest
+        // in-window checkpoint. Keep one bounding snapshot to replay from.
+        while(this.history[1]?.tick<=state.tick-replayWindow)this.history.shift();
         const seen=this.predictions.get(state.tick);
         if(seen&&state.fighters.some((p,i)=>
           [p.x,p.y,p.hp,p.pose,p.rage,p.hit].some((x,j)=>seen[i][j]!==x)))this.corrections++;
@@ -117,7 +132,7 @@ const ArenaNet=(Arena=>{
       const cutoff=now-(ack==null?90:state.replay?950:420);
       while(this.pending[0]?.time<cutoff)this.pending.shift();
       const confirmed=state.fighters[1-state.seat].ack??0;
-      while(this.remote.length&&(this.remote[0].seq<=confirmed||this.remote[0].at<state.tick-8))
+      while(this.remote.length&&(this.remote[0].seq<=confirmed||this.remote[0].at<state.tick-replayWindow))
         this.remote.shift();
       if(state.roundWinner!==-2||state.winnerSeat!==-2||state.closed)this.pending.length=this.remote.length=0;
       return true;
@@ -143,8 +158,11 @@ const ArenaNet=(Arena=>{
       }
       // Most animation frames only advance by one step. Rebuild only after a
       // new checkpoint or an input that belongs to an already simulated tick.
+      // The extra seed supplies history only. Apply late local inputs no
+      // earlier than the server can still accept them.
+      const earliest=s.tick-replayWindow;
       if(!this.cache){
-        const first=Math.min(this.pending[0]?.at??s.tick,this.remote[0]?.at??s.tick);
+        const first=Math.max(earliest,Math.min(this.pending[0]?.at??s.tick,this.remote[0]?.at??s.tick));
         // A delayed acknowledgement can cross multiple received snapshots.
         // Rewind before our first unconfirmed edge, then replay actual inputs
         // from both seats and predict continuation of the last held directions.
@@ -152,8 +170,11 @@ const ArenaNet=(Arena=>{
         if(first<s.tick){
           for(let i=this.history.length-1;i>=0;i--){
             const f=this.history[i];
-            if(f.tick<s.tick-8)break;
-            if(f.tick<=first){seed=f;break;}
+            if(f.tick<s.tick-2*replayWindow)break;
+            if(f.tick<=first){
+              if(coversAcks(f,s))seed=f;
+              break;
+            }
           }
         }
         const sim=new Arena.Match(seed.fighters[0].id,seed.fighters[1].id);
@@ -176,7 +197,7 @@ const ArenaNet=(Arena=>{
           const [,seat,mask]=edges[a++];
           sim.input(seat,mask);
         }
-        while(b<this.pending.length&&this.pending[b].at<=sim.tick){
+        while(b<this.pending.length&&Math.max(earliest,this.pending[b].at)<=sim.tick){
           sim.input(s.seat,this.pending[b++].mask);
         }
         while(c<this.remote.length&&this.remote[c].at<=sim.tick){
@@ -250,6 +271,75 @@ const ArenaNet=(Arena=>{
       return this.last;
     }
   }
+  // Match ticks are discrete and rollback may replace a position mid-stride.
+  // Only the canvas sees this continuous track. Never seed a replay with it.
+  class MotionView {
+    reset(){this.last=null;}
+    sample(state,now){
+      if(state.closed||state.winnerSeat!==-2||state.roundWinner!==-2||
+         state.roundTick<Arena.countdown||state.fighters[0].pressure==null){
+        this.reset();
+        return state;
+      }
+      const prev=this.last;
+      const dt=prev?(now-prev.time)/stepMs:0;
+      const continuous=prev&&dt>0&&dt<=4&&prev.round===state.round&&prev.seat===state.seat&&
+        state.tick>=prev.tick&&state.tick-prev.tick<=6;
+      const advanced=continuous&&state.tick===prev.tick?prev.advanced:now;
+      const [a,b]=state.fighters;
+      const contact=a.y<85&&b.y<85&&Math.abs(a.x-b.x)<=64;
+      const travel=(from,to,velocity)=>{
+        // A repeated tick is normal on a fast screen. Stop projecting once
+        // the simulation has not advanced for roughly two ticks.
+        const step=velocity*dt;
+        const target=from+step;
+        const error=to-target;
+        if(Math.abs(error)>32)return to;
+        if(now-advanced>=stepMs*1.95)return from;
+        const limit=Math.abs(step)*.45;
+        return target+Math.max(-limit,Math.min(limit,error*.24*dt));
+      };
+      const fighters=state.fighters.map((p,i)=>{
+        // Solo matches update the same objects in place between calls.
+        const last=continuous&&prev.fighters[i];
+        const out={...p,stride:0};
+        if(!last||contact||last.id!==p.id||last.dir!==p.dir||last.hit!==p.hit||
+           p.y||last.y||p.fatigue||p.x<=48||p.x>=952)return out;
+        const velocity=Arena.groundVelocity(p);
+        if(velocity&&last.pose===p.pose&&velocity===Arena.groundVelocity(last)){
+          out.x=Arena.clamp(travel(last.x,p.x,velocity));
+          out.stride=last.stride+Math.abs((out.x-last.x)/velocity);
+        }else if(p.pose===0&&last.pose<=2&&Math.abs(last.x-p.x)<24){
+          const offset=(last.x-p.x)*Math.pow(.58,dt);
+          if(Math.abs(offset)>.25)out.x+=offset;
+        }
+        return out;
+      });
+      // During continuous body pushing the rules move both fighters by
+      // the same rounded midpoint delta. Move the pair as one rigid unit.
+      if(contact&&continuous&&prev.contact&&state.fighters.every((p,i)=>{
+        const last=prev.fighters[i];
+        return !p.y&&!last.y&&p.pose<=2&&p.pose===last.pose&&p.hit===last.hit&&
+          p.dir===last.dir&&p.id===last.id&&p.x>48&&p.x<952&&
+          Arena.groundVelocity(p)===Arena.groundVelocity(last);
+      })){
+        const speed=Math.floor((Arena.groundVelocity(a)+Arena.groundVelocity(b))/2);
+        if(speed){
+          const offset=travel(prev.fighters[0].x,a.x,speed)-a.x;
+          if(state.fighters.every(p=>p.x+offset>=48&&p.x+offset<=952)){
+            fighters.forEach((p,i)=>{
+              p.x+=offset;
+              p.stride=prev.fighters[i].stride+Math.abs((p.x-prev.fighters[i].x)/speed);
+            });
+          }
+        }
+      }else if(!contact&&a.y<85&&b.y<85&&Math.abs(fighters[0].x-fighters[1].x)<64){
+        fighters[0].x=a.x;fighters[1].x=b.x;
+      }
+      this.last={time:now,advanced,contact,round:state.round,seat:state.seat,tick:state.tick,fighters};
+      return {...state,fighters};
+    }
+  }
   class Meter {
     constructor(){
       this.start=null;this.frames=this.updates=0;
@@ -297,6 +387,6 @@ const ArenaNet=(Arena=>{
       return {color,label:'● '+path+'  ·  '+status+'  ·  '+fps+' FPS',details:details.join('\n')};
     }
   }
-  return {decode,keys,camera,Playback,Meter};
+  return {decode,keys,camera,Playback,MotionView,Meter};
 })(typeof module!=='undefined'?require('./rules.js'):Arena);
 if(typeof module!=='undefined')module.exports=ArenaNet;

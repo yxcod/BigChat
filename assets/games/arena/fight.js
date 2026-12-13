@@ -2,6 +2,7 @@
 const $=id=>document.getElementById(id);
 const params=new URLSearchParams(location.search);
 const online=params.get('mode')==='online';
+const motion=new ArenaNet.MotionView();
 const playback=online?new ArenaNet.Playback():null;
 const host=msg=>window.GameHost?.postMessage(JSON.stringify(msg));
 const meter=online?new ArenaNet.Meter():null;
@@ -119,6 +120,7 @@ function selectFighter(){
 }
 function start(id,rival=opponent){
   if(rival<0)rival=(id+1+Math.floor(Math.random()*(Arena.heroes.length-1)))%Arena.heroes.length;
+  motion.reset();
   matchNumber++;
   match=new Arena.Match(id,rival);
   lastHud=-1;seat=0;clock=0;ai=0;finishAt=0;
@@ -198,6 +200,7 @@ window.gameControl=kind=>{
   }
 };
 window.gameVisible=value=>{
+  motion.reset();
   visible=value;release();last=performance.now();
   cancelAnimationFrame(raf);
   if(value&&ready)raf=requestAnimationFrame(loop);
@@ -322,7 +325,10 @@ function loop(t){
   }
   if(online&&held&&t-lastSent>=120&&playable())send(held);
   if(view){
-    const display=online?ArenaNet.camera(playback.sample(performance.now()),seat):view;
+    const state=online?playback.sample(performance.now()):view;
+    // Legacy previews already interpolate and do not expose a running tick.
+    const animate=online?state.replay:!menu;
+    const display=ArenaNet.camera(animate?motion.sample(state,t):state,seat);
     ArenaArt.draw(display,seat,t,dt);
     hud(t,display);
     if(online){
