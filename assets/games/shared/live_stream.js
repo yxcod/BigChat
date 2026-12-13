@@ -19,7 +19,7 @@ class LiveStream {
       }
       return;
     }
-    if(now-this.last>4500){this.drop();return;}
+    if(now-this.last>4500){this.drop(this.bound?'同步超时':'鉴权超时');return;}
     if(this.bound&&this.socket.readyState===1){
       if(now-this.sent<3000)return;
       this.sent=now;
@@ -29,13 +29,13 @@ class LiveStream {
   bind({url,bind,roomId,seat}){
     if(!this.timer||this.socket)return;
     let socket;
-    try{socket=this.connect(url);}catch(_){return;}
+    try{socket=this.connect(url);}catch(_){this.drop('连接失败');return;}
     this.socket=socket;this.roomId=roomId;
     this.last=performance.now();this.sent=-Infinity;
     socket.onopen=()=>{
-      if(this.socket===socket)socket.send(JSON.stringify(bind));
+      if(bind&&this.socket===socket)socket.send(JSON.stringify(bind));
     };
-    socket.onclose=socket.onerror=()=>{if(this.socket===socket)this.drop();};
+    socket.onclose=socket.onerror=()=>{if(this.socket===socket)this.drop(this.bound?'连接中断':'专线握手失败');};
     socket.onmessage=e=>{
       if(this.socket!==socket)return;
       let msg;
@@ -62,11 +62,11 @@ class LiveStream {
       return true;
     }catch(_){this.drop();return false;}
   }
-  drop(){
+  drop(reason=''){
     const socket=this.socket;
     this.socket=null;this.bound=false;
     this.next=performance.now()+1500;
-    this.link(false);
+    this.link(false,reason);
     socket?.close();
   }
   stop(){

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'arena_frame_bridge.dart';
 import 'game_room.dart';
+import 'game_stream_bridge.dart';
 import 'game_players.dart';
 import '../../utils/storageUtil.dart';
 
@@ -22,12 +23,24 @@ class GameRuntime {
   final void Function(String, GameData) onLocalResult;
   final Future<GameData?> Function()? streamInfo;
   final void Function()? onStreamFrame;
+  final _stream = GameStreamBridge();
   int? _bridgeMs;
   Future<void> _openStream() async {
     final info = await streamInfo?.call();
-    if (_closed || info == null) return;
+    if (_closed || _server == null) return;
+    if (info == null) {
+      await controller
+          ?.runJavaScript('window.streamUnavailable?.()')
+          .catchError((_) {});
+      return;
+    }
+    final endpoint = {
+      'url': _stream.prepare(_server!.port, info),
+      'seat': info['seat'],
+      'roomId': info['roomId'],
+    };
     await controller
-        ?.runJavaScript('window.bindStream?.(${jsonEncode(info)})')
+        ?.runJavaScript('window.bindStream?.(${jsonEncode(endpoint)})')
         .catchError((_) {});
   }
 
@@ -115,6 +128,10 @@ class GameRuntime {
   };
 
   Future<void> _serve(HttpRequest req) async {
+    if (req.uri.path.startsWith('/stream/')) {
+      await _stream.serve(req);
+      return;
+    }
     final res = req.response;
     try {
       final name = req.uri.pathSegments.join('/');
@@ -328,6 +345,7 @@ class GameRuntime {
     }
     _closed = true;
     _frames?.dispose();
+    _stream.clear();
     players?.clear();
     _server?.close(force: true);
     controller = null;

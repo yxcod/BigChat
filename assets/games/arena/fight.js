@@ -7,12 +7,13 @@ const host=msg=>window.GameHost?.postMessage(JSON.stringify(msg));
 const meter=online?new ArenaNet.Meter():null;
 const live=online?new LiveStream({
   host,receive:s=>window.setGameState(s),
-  link:up=>{
-    meter.path=up?'游戏直连':'兼容通道';
+  link:(up,reason)=>{
+    meter.path=up?'游戏专线':('兼容通道 '+(reason||''));
     meter.ping=meter.jitter=meter.bridge=null;playback.ping=null;
   },
   pong:(ms,now)=>{meter.pong(ms,now);playback.ping=ms;}
 }):null;
+window.streamUnavailable=()=>{if(meter&&!live.bound)meter.path='兼容通道 · 未获授权';};
 window.bindStream=info=>live?.bind(info);
 window.closeStream=()=>live?.stop();
 window.addEventListener('pagehide',window.closeStream);
