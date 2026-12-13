@@ -106,4 +106,69 @@ void main() {
     },
     timeout: const Timeout(Duration(seconds: 6)),
   );
+  test(
+    'late authenticated pongs survive newer snapshots without accepting duplicate packets',
+    () async {
+      final server = await RawDatagramSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      server.writeEventsEnabled = false;
+      final grant = List.generate(32, (i) => i + 65);
+      List<int> mac(List<int> key, List<int> data) =>
+          Hmac(sha256, key).convert(data).bytes.take(16).toList();
+      final key = mac(grant, utf8.encode('game-udp-v1/key/r'));
+      final id = mac(grant, utf8.encode('game-udp-v1/id/r'));
+      final completed = Completer<void>();
+      final ticks = <int>[];
+      final client = GameUdpChannel(
+        host: '127.0.0.1',
+        port: server.port,
+        room: 'r',
+        grant: ascii.decode(grant),
+        onFrame: (raw) => ticks.add(jsonDecode(raw)['state']['tick']),
+        onStatus: (rtt) {
+          if (rtt != null && ticks.isNotEmpty) completed.complete();
+        },
+      );
+      addTearDown(() {
+        client.close();
+        server.close();
+      });
+      var probes = 0;
+      server.listen((event) {
+        if (event != RawSocketEvent.read) return;
+        final d = server.receive()!;
+        void send(int n, List<int> body) {
+          final raw = [...id, 0, 0, 0, n, ...body];
+          server.send(
+            Uint8List.fromList([...raw, ...mac(key, raw)]),
+            d.address,
+            d.port,
+          );
+        }
+
+        final pong = [65, ...d.data.sublist(16, 20), ...List.filled(8, 23)];
+        if (++probes == 1) {
+          send(1, pong);
+        } else if (probes == 2) {
+          final frame = [
+            70,
+            ...utf8.encode(
+              '{"type":"arenaFrame","roomId":"r","state":{"tick":12}}',
+            ),
+          ];
+          send(3, frame);
+          send(2, pong);
+          send(2, pong);
+          send(3, frame);
+        }
+      });
+      await client.start();
+      await completed.future.timeout(const Duration(seconds: 2));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(ticks, [12]);
+      expect(client.active, isTrue);
+    },
+  );
 }

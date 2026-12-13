@@ -28,7 +28,10 @@ class GameUdpChannel {
   RawDatagramSocket? _socket;
   InternetAddress? _address;
   Timer? _timer;
-  int _sent = 0, _received = 0, _probe = 0, _started = 0;
+  int _sent = 0, _probe = 0, _started = 0;
+  // Snapshots and probe replies share the server counter but can overtake
+  // each other. Each kind must independently reject duplicates and replays.
+  int _lastFrameCounter = 0, _lastPongCounter = 0;
   int _frameAt = -10000, _pongAt = -10000;
   int? _rtt;
   int _reliableUntil = 0;
@@ -149,7 +152,9 @@ class GameUdpChannel {
     }
     final view = ByteData.sublistView(data);
     final counter = view.getUint32(16);
-    if (counter <= _received) return;
+    final isPong = data[20] == 65;
+    if (!isPong && data[20] != 70) return;
+    if (counter <= (isPong ? _lastPongCounter : _lastFrameCounter)) return;
     final end = data.length - 16;
     final tag = _mac(_key, Uint8List.sublistView(data, 0, end));
     var diff = 0;
@@ -157,9 +162,10 @@ class GameUdpChannel {
       diff |= (_id[i] ^ data[i]) | (tag[i] ^ data[end + i]);
     }
     if (diff != 0) return;
-    _received = counter;
     final now = _clock.elapsedMilliseconds;
-    if (data[20] == 65 && end == 33 && view.getUint32(21) == _probe) {
+    if (isPong) {
+      if (end != 33 || view.getUint32(21) != _probe) return;
+      _lastPongCounter = counter;
       _pongAt = now;
       _rtt = now - _started;
       _cookie.setRange(0, 8, data, 25);
@@ -167,7 +173,7 @@ class GameUdpChannel {
         _reported = active;
         onStatus(active ? _rtt : null);
       }
-    } else if (data[20] == 70 && now - _pongAt < 1100) {
+    } else if (now - _pongAt < 1100) {
       final raw = utf8.decode(Uint8List.sublistView(data, 21, end));
       final frame = jsonDecode(raw);
       if (frame is! Map ||
@@ -177,6 +183,7 @@ class GameUdpChannel {
           frame['state']['tick'] is! int) {
         return;
       }
+      _lastFrameCounter = counter;
       if (now - _frameAt > 180) _reliableUntil = now + 1000;
       _frameAt = now;
       if (!_reported) {
