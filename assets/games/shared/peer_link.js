@@ -84,7 +84,7 @@ class PeerLink {
     this.stop();
     if(!supported){this.status='服务端未开启直连';return;}
     this.seat=seat;
-    this.failures=0;this.lastFailure='';
+    this.failures=0;
     this.id=crypto.getRandomValues(new Uint32Array(2)).join('-');
     this.status=this.mode==='server'?'已指定中转':'等待对方协商';
     this.started=performance.now();
@@ -122,6 +122,7 @@ class PeerLink {
     if(kind==='hello'){
       if(!Object.prototype.hasOwnProperty.call(PeerLink.labels,m.mode)||this.remote?.id===m.id)return;
       this.clear();
+      this.lastFailure=this.lastCandidates='';
       this.remote={id:m.id,mode:m.mode,trickle:m.trickle===1,families:m.families===1};
       this.failures=0;
       this.routes=PeerLink.plan(this.mode,m.mode);
@@ -334,7 +335,7 @@ class PeerLink {
   }
   get detail(){
     const a=this.attempt;
-    if(!a?.trickle)return this.lastFailure;
+    if(!a?.trickle)return this.lastCandidates;
     if(this.active)return a.family||'双向心跳正常';
     const has6=set=>[...set].some(line=>PeerLink.family(line)===6);
     return 'IPv6 候选 本端'+(has6(a.local)?'有':'无')+' / 对方'+(has6(a.other)?'有':'无');
@@ -355,7 +356,11 @@ class PeerLink {
   fail(a,notify=true,reason=this.failure(a)){
     if(a!==this.attempt)return;
     if(this.offlineUntil){this.stop();return;}
-    if(a.route==='p2p')this.lastFailure=reason;
+    if(a.route==='p2p'){
+      this.lastFailure=reason;
+      // Keep only the family summary for the HUD after ICE is torn down.
+      this.lastCandidates=a.trickle&&!this.active?this.detail:'';
+    }
     if(notify)this.notify(a,'failed');
     this.clear();
     if(!this.seat&&a.index+1<this.routes.length)this.begin(a.index+1);
@@ -378,6 +383,7 @@ class PeerLink {
   stop(){
     clearInterval(this.timer);
     this.timer=null;this.remote=null;this.offlineUntil=null;
+    this.lastFailure=this.lastCandidates='';
     this.clear();
     this.status='等待游戏专线';
   }

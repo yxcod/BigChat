@@ -498,3 +498,21 @@ test('performance label uses verified UDP latency and returns to reliable server
   m.udp(null);
   assert.match(m.sample(2000,10,play).label,/WebSocket 中转.*99 ms/);
 });
+
+test('UDP fallback shows one failure reason and the last IPv6 summary',t=>{
+  const {Meter}=require('../../../assets/games/arena/netcode.js');
+  global.PeerLink=require('../../../assets/games/shared/peer_link.js');
+  t.after(()=>delete global.PeerLink);
+  const meter=new Meter(), net=new Playback();
+  meter.path='游戏专线';
+  meter.udp(72);
+  const peer={mode:'p2p',status:'公网穿透超时，已回退',lastFailure:'公网穿透超时',
+    detail:'IPv6 候选 本端有 / 对方无'};
+  meter.sample(0,0,net,peer);
+  const report=meter.sample(1000,45,net,peer);
+  assert.match(report.label,/UDP 中转.*72 ms/);
+  assert.equal(report.details.match(/公网穿透超时/g).length,1);
+  assert.ok(report.details.includes(peer.detail));
+  peer.status='探测公网 P2P';
+  assert.match(meter.sample(2000,45,net,peer).details,/上次 · 公网穿透超时/);
+});

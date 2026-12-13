@@ -406,8 +406,9 @@ const ArenaNet=(Arena=>{
       this.worst=0;
       if(peer){
         details.push('设置 · '+PeerLink.labels[peer.mode],peer.status);
-        if(peer.detail)details.push(peer.detail);
-        if(peer.lastFailure&&peer.detail!==peer.lastFailure&&!direct)details.push('上次 · '+peer.lastFailure);
+        const {detail,lastFailure}=peer;
+        if(detail)details.push(detail);
+        if(lastFailure&&!direct&&!peer.status.includes(lastFailure))details.push('上次 · '+lastFailure);
       }
       return {color,label:'● '+path+'  ·  '+status+'  ·  '+fps+' FPS',details:details.join('\n')};
     }

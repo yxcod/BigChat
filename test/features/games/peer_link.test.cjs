@@ -216,10 +216,16 @@ test('dual-stack peers prefer IPv6, release IPv4, and skip unusable IPv6 on v4-o
     assert.deepEqual(added,dual?[v6]:[v4]);
     a.familyGrace=0;peer.flushIce(a);
     assert.deepEqual(added,dual?[v6,v4]:[v4]);
-    assert.doesNotMatch(peer.detail,/203|2001/);
+    const candidates=peer.detail;
+    assert.equal(candidates,'IPv6 候选 本端'+(dual?'有':'无')+' / 对方有');
     peer.fail(a);
-    assert.match(peer.detail,/同出口/);
+    assert.match(peer.status,/同出口/);
+    assert.equal(peer.detail,candidates);
+    assert.doesNotMatch(peer.detail,/203|2001/);
   }
+  peer.select('server');
+  assert.equal(peer.detail,'');
+  assert.equal(peer.lastFailure,'');
 });
 test('a route change cannot reuse a stale candidate pair report',async t=>{
   const {peer}=harness('p2p');
