@@ -4,6 +4,14 @@ const params=new URLSearchParams(location.search);
 const online=params.get('mode')==='online';
 const playback=online?new ArenaNet.Playback():null;
 const host=msg=>window.GameHost?.postMessage(JSON.stringify(msg));
+const meter=online?new ArenaNet.Meter():null;
+const diagnostics=$('performance');
+diagnostics.querySelector('button').onclick=e=>{
+  const panel=diagnostics.querySelector('output');
+  panel.hidden=!panel.hidden;
+  e.currentTarget.setAttribute('aria-expanded',String(!panel.hidden));
+};
+window.arenaBridgeTime=ms=>{if(meter)meter.bridge=ms;};
 const sides=[$('one'),$('two')];
 const vitals=sides.map(el=>({
   avatar:el.querySelector('i'),label:el.querySelector('b'),hp:el.querySelector('span'),
@@ -170,6 +178,7 @@ window.setGameState=packet=>{
   const now=performance.now();
   if(!playback.receive(next,now))return;
   if(view&&next.roundTick<view.roundTick)ArenaArt.reset();
+  meter.receive(next);
   view=next;seat=next.seat;arrived=now;
   if(menu==='loading'&&ready)show('','');
   if(next.winnerSeat!==-2)lastHud=-1;
@@ -268,6 +277,15 @@ function loop(t){
     const display=online?ArenaNet.camera(playback.sample(performance.now()),seat):view;
     ArenaArt.draw(display,seat,t,dt);
     hud(t,display);
+    if(online){
+      diagnostics.hidden=!!menu||view.winnerSeat!==-2;
+      const stats=meter.sample(t,t-arrived,playback);
+      if(stats){
+        diagnostics.style.setProperty('--signal',stats.color);
+        text(diagnostics.querySelector('span'),stats.label);
+        text(diagnostics.querySelector('output'),stats.details);
+      }
+    }
   }
   raf=requestAnimationFrame(loop);
 }

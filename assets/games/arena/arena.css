@@ -146,3 +146,8 @@ p{margin:8px auto 12px;color:#d6e0ff;font-size:clamp(13px,3.7vh,17px);line-heigh
   .settings p{margin:4px auto}
   .settings #panel button{padding:5px 12px;margin:2px;min-height:34px;font-size:14px}
 }
+#performance{position:absolute;right:2.3vw;top:clamp(56px,18vh,155px);text-align:right;pointer-events:none;font:600 clamp(10px,2.9vh,14px) -apple-system,sans-serif;font-variant-numeric:tabular-nums;--signal:#58f9bf}
+#performance button{pointer-events:auto;min-height:32px;padding:4px;background:transparent}
+#performance span{display:inline-block;color:var(--signal);padding:4px 8px;border:1px solid #aabfd24d;border-radius:12px;background:#0a1124da;box-shadow:0 2px 5px #0004}
+#performance output{display:block;margin-right:4px;padding:9px 12px;border-radius:10px;border:1px solid #aabfd24d;background:#081327ee;line-height:1.65;white-space:pre;text-align:left}
+.editing #performance{display:none}

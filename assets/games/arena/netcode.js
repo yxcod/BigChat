@@ -35,7 +35,7 @@ const ArenaNet=(Arena=>{
   class Playback {
     constructor(){
       this.sequence=0;
-      this.rtt=null;
+      this.rtt=null;this.ackAt=null;
       this.reset();
     }
     reset(){
@@ -65,7 +65,7 @@ const ArenaNet=(Arena=>{
       const index=this.pending.findIndex(item=>item.seq===ack);
       if(index>=0){
         const delay=now-this.pending[index].time;
-        if(delay>=0&&delay<=1000)this.rtt=this.rtt==null?delay:this.rtt*.75+delay*.25;
+        if(delay>=0){this.ackAt=now;this.rtt=this.rtt==null?delay:this.rtt*.75+delay*.25;}
         this.pending.splice(0,index+1);
       }
       // Pre-ack servers still get a short visual response, without replaying
@@ -132,6 +132,44 @@ const ArenaNet=(Arena=>{
       return this.last;
     }
   }
-  return {decode,keys,camera,Playback};
+  class Meter {
+    constructor(){
+      this.start=null;this.frames=this.updates=0;
+      this.ping=this.jitter=this.server=this.bridge=null;
+      this.path='兼容通道';
+    }
+    pong(ms,now){
+      if(ms<0||!Number.isFinite(ms))return;
+      if(this.ping!=null)this.jitter=(this.jitter??0)*.7+Math.abs(ms-this.ping)*.3;
+      this.ping=ms;this.pingAt=now;
+    }
+    receive(s){
+      this.updates++;
+      this.server=s.serverMs??null;
+    }
+    sample(now,age,play){
+      if(this.start==null)this.start=now;
+      this.frames++;
+      const dt=now-this.start;
+      if(dt<1000)return null;
+      const fps=Math.round(1000*this.frames/dt),hz=Math.round(1000*this.updates/dt);
+      this.start=now;this.frames=this.updates=0;
+      const stale=age>1500;
+      const ping=now-this.pingAt<5000?this.ping:null;
+      const ack=play.ackAt!=null&&now-play.ackAt<5000?play.rtt:null;
+      const ms=n=>n==null?'—':Math.round(n)+' ms';
+      const latency=ping??ack;
+      const color=stale||latency>150?'#ff8074':latency==null?'#c5d6ea':latency>75?'#ffcf60':'#58f9bf';
+      const status=stale?'同步中':(ping==null?'确认 ':'')+ms(latency);
+      const details=[this.path+'   ·   '+hz+' 帧/秒接收','网络往返    '+ms(ping),
+        '延迟波动    '+ms(ping==null?null:this.jitter),'操作确认    '+ms(ack),
+        '服务端推演    '+(this.server==null?'—':this.server.toFixed(2)+' ms'),
+        '距上次同步    '+ms(Math.max(0,age))];
+      if(this.bridge!=null)details.push('画面桥接    '+ms(this.bridge));
+      if(play.corrections!=null)details.push('回滚修正    '+play.corrections+' 次');
+      return {color,label:'● '+status+'  ·  '+fps+' FPS',details:details.join('\n')};
+    }
+  }
+  return {decode,keys,camera,Playback,Meter};
 })(typeof module!=='undefined'?require('./rules.js'):Arena);
 if(typeof module!=='undefined')module.exports=ArenaNet;

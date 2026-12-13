@@ -129,3 +129,18 @@ test('compact frames unpack without depending on a preceding frame',()=>{
   assert.equal(decode({...state,fightersV1:[row,[]]}),null);
   assert.equal(decode(snapshot()).fighters.length,2);
 });
+
+test('diagnostics distinguish network RTT from input confirmation and expire stale samples',()=>{
+  const {Meter}=require('../../../assets/games/arena/netcode.js');
+  const meter=new Meter(), net=new Playback();
+  meter.pong(40,1);meter.pong(55,2);
+  for(let i=0;i<60;i++){
+    if(i%2===0)meter.receive({serverMs:.34});
+    meter.sample(i*16,30,net);
+  }
+  const report=meter.sample(1000,20,net);
+  assert.match(report.label,/55 ms/);
+  assert.match(report.details,/30 帧/);
+  assert.match(report.details,/0.34 ms/);
+  assert.match(meter.sample(7200,2000,net).label,/同步中/);
+});
