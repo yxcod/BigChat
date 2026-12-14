@@ -535,3 +535,24 @@ test('diagnostics isolate routes, expire latency, separate generation from recei
   assert.match(meter.sample(2000,10,play).details,/0.0 次\/秒/);
   assert.match(meter.sample(11000,10,play).details,/均值  —/);
 });
+
+test('blaze reversal survives a checkpoint between retreat and throw on either seat',()=>{
+  for(const seat of [0,1]){
+    const m=new Arena.Match(0,0);
+    m.roundTick=m.tick=170;
+    m.input(seat,keys(LEFT,seat));m.step();
+    m.input(seat,0);m.step();
+    const state=replayFrame(m,seat);
+    state.replay.blaze=m.fighters.map(p=>p.reversal);
+    state.fighters.forEach(p=>delete p.reversal);
+    const net=new Playback();
+    net.receive(state,0);
+    net.input(keys(RIGHT|ALT,seat),1);
+    assert.equal(net.sample(16).fighters[seat].pose,Arena.blaze.WHEEL);
+    delete state.replay.blaze;
+    const old=new Playback();
+    old.receive(state,0);
+    old.input(UP|SKILL,1);
+    assert.equal(old.sample(16).fighters[seat].pose,6);
+  }
+});

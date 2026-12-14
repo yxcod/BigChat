@@ -1,5 +1,6 @@
 'use strict';
 const ArenaArt=(()=>{
+  const {DRAGON,WHEEL,TRAPPED,ECLIPSE,SEALED,LIFTED,eclipseDuration}=Arena.blaze;
   const canvas=document.getElementById('stage'),g=canvas.getContext('2d');
   const sprites=Arena.heroes.map(({file:name})=>{
     const img=new Image();
@@ -72,6 +73,10 @@ const ArenaArt=(()=>{
     if(result===1)return 15;
     if(result===-1)return 14;
     switch(p.pose){
+      case DRAGON:return p.age<4?5:p.age<22?15:p.age<32?6:5;
+      case WHEEL:return p.age<8?11:p.age<21?12:10;
+      case ECLIPSE:return p.age<6?11:p.age<26?15:p.age<41?12:5;
+      case TRAPPED:case SEALED:case LIFTED:return 13;
       case 1:return 2+Math.floor((p.stride??p.age)/strideTicks)%2;
       case 2:return 4;
       case 3:return p.age<3?5:6;
@@ -223,7 +228,11 @@ const ArenaArt=(()=>{
     const changed=lastPose[i]!==p.pose;
     lastPose[i]=p.pose;
     if(changed&&once(i,p.pose,tick-p.age)){
-      if(p.pose===13){
+      if(p.pose===ECLIPSE){
+        tone(120,720,.55);tone(54,180,.63);
+      }else if(p.pose===DRAGON)tone(140,950,.29);
+      else if(p.pose===WHEEL)tone(710,160,.37);
+      else if(p.pose===13){
         if(!fx.paintedCast(p))burst(x,y-size*.45,color,45);
         shake=9;
         tone(95,590,.3);tone(330,60,.56);
@@ -237,6 +246,7 @@ const ArenaArt=(()=>{
     g.save();
     g.translate(x,y);g.scale(p.dir,1);
     if(!result)fx.footwork(p,size,tick);
+    if(!result)fx.blazeActor(p,size,tick,false);
     if(!result&&p.buffLeft&&!fx.buff(p,size,tick))aura(p,color,t);
     if(!result&&skill&&!fx.cast(p,i,tick,size,skill))castEffect(p,skill,color,t);
     if(image.complete&&image.naturalWidth){
@@ -247,9 +257,13 @@ const ArenaArt=(()=>{
       if(!result&&p.pose===2){
         const recoil=p.blocked&&p.hit>=0?Math.max(0,1-(tick-p.hit)/9):0;
         g.translate(-9*recoil,Math.sin(p.age*.34)*1.8);
-      }else if(!result&&(p.pose===14||p.pose===15)){
+      }else if(!result&&p.pose===DRAGON&&k===15){
+        g.translate(size*.09,0);g.rotate(.09);
+      }else if(!result&&p.pose===ECLIPSE&&k===12){
+        g.rotate(.25);
+      }else if(!result&&(p.pose===14||p.pose===15||p.pose===LIFTED)){
         g.translate(0,-size*.48);
-        g.rotate(p.pose===14?-.76*Math.sin(Math.PI*p.age/p.lock):.12*Math.sin(p.age*.32));
+        g.rotate(p.pose===15?.12*Math.sin(p.age*.32):-.76*Math.sin(Math.PI*p.age/p.lock));
         g.translate(0,size*.48);
       }else if(!result&&p.pose===9&&p.age>=4&&p.age<=15){
         const rise=Math.sin(Math.PI*(p.age-3)/13);
@@ -270,11 +284,12 @@ const ArenaArt=(()=>{
       g.restore();
       if(!result&&!fx.melee(p,size)&&(p.pose===9||p.pose===10))trail(p,color);
     }
+    if(!result)fx.blazeActor(p,size,tick,true);
     if(!result&&p.pose===15&&!fx.frozen(p,size,tick))dizzy(t);
     if(p.pose===2&&!result)fx.shield(p,size,tick);
     if(p.pose===16&&!result)fx.tired(p,size,tick);
     g.restore();
-    if(!result && p.y<20 && own && p.pose!==15 && !p.fatigue){
+    if(!result && p.y<20 && own && p.pose!==15 && p.pose!==TRAPPED && p.pose!==SEALED && !p.fatigue){
       g.fillStyle='#ffed76';g.strokeStyle='#28142e';g.lineWidth=2;
       const top=y-size-5+Math.sin(t*.006)*3;
       g.beginPath();g.moveTo(x-10,top-13);g.lineTo(x+10,top-13);g.lineTo(x,top);g.closePath();g.fill();g.stroke();
@@ -287,8 +302,8 @@ const ArenaArt=(()=>{
     const blocked=p.blocked??!p.damage;
     g.save();
     const scale=Math.min(1,size/140)*(1+.25*Math.max(0,1-age/7));
-    const tx=Math.max(55,Math.min(945,x-28*p.dir));
-    g.translate(tx,Math.max(height*.26,y-size*.96-1.65*age));
+    const tx=Math.max(55,Math.min(945,x-(p.pose===LIFTED?106:28)*p.dir));
+    g.translate(tx,Math.max(height*(p.pose===LIFTED ? .33 : .26),y-size*.96-1.65*age));
     g.scale(scale,scale);
     g.globalAlpha=Math.min(1,(25-age)/7);
     g.fillStyle=blocked?'#affaff':p.damage>=20?'#ffb94e':'#ffebab';
@@ -308,6 +323,7 @@ const ArenaArt=(()=>{
       let dim=0;
       for(const p of state.fighters){
         if(p.pose===13)dim=Math.max(dim,Math.min(1,(p.age+2)/6,(38-p.age)/14));
+        if(p.pose===ECLIPSE)dim=Math.max(dim,Math.min(1,p.age/9,(eclipseDuration-p.age)/14));
       }
       if(dim>0){
         g.globalAlpha=dim;g.fillStyle='#05042489';g.fillRect(-10,-10,1020,height+20);
@@ -318,13 +334,17 @@ const ArenaArt=(()=>{
       const x=p.x,y=done?0:p.y;
       g.fillStyle='#07082099';g.beginPath();
       g.ellipse(x,floor+1,Math.max(1,size*.43-y*.13),11,0,0,Math.PI*2);g.fill();
-      return [x,floor-y*jump];
+      // Leave room for the raised fist and the lifted opponent below the HUD.
+      const rise=(p.pose===DRAGON||p.pose===LIFTED) ? .78 : 1;
+      return [x,floor-y*jump*rise];
     });
     if(!done)for(let i=0;i<2;i++)fx.finisher(state.fighters[i],i,state.tick,size,floor);
+    for(let i=0;i<2;i++)fx.prison(state.fighters[i],state.fighters[1-i],i,state.tick,size,floor,false,done,dt);
     for(const i of [1-seat,seat]){
       const p=state.fighters[i],result=done?(winner===i?1:-1):0;
       actor(p,i,...xy[i],t,result,i!==seat&&p.id===state.fighters[seat].id,i===seat,state.tick,state.fighters[1-i]);
     }
+    for(let i=0;i<2;i++)fx.prison(state.fighters[i],state.fighters[1-i],i,state.tick,size,floor,true,done,dt);
     if(!done)state.fighters.forEach((p,i)=>{
       fx.impact(p,i,...xy[i],size,state.tick,state.fighters[1-i]);
       damageNumber(p,...xy[i],state.tick);
@@ -341,17 +361,22 @@ const ArenaArt=(()=>{
     if(!done){
       g.globalCompositeOperation='source-over';
       state.fighters.forEach((p,i)=>{
-        if(p.pose!==13&&p.pose!==12)return;
-        const hero=Arena.heroes[p.id],ult=p.pose===13;
-        const x=i===seat?290:710,y=height*.273;
-        g.globalAlpha=Math.min(1,((ult?38:30)-p.age)/7);
+        const combo=p.pose===DRAGON?'烈焰升龙拳':p.pose===WHEEL?'焰轮囚阵':p.pose===ECLIPSE?'焰狱坠日':'';
+        if(p.pose!==13&&p.pose!==12&&!combo)return;
+        const hero=Arena.heroes[p.id],ult=p.pose===13||p.pose===ECLIPSE;
+        let x=i===seat?290:710;
+        const target=state.fighters[1-i];
+        if(p.pose===DRAGON)x=p.x<500?745:255;
+        if(p.pose===ECLIPSE)x=target.x<500?710:290;
+        const y=height*.273;
+        g.globalAlpha=Math.min(1,Math.max(0,((p.pose===ECLIPSE?eclipseDuration:ult?38:30)-p.age)/7));
         g.save();g.translate(x,y);g.transform(1,0,-.25,1,0,0);
         const band=g.createLinearGradient(-125,0,125,0);
         band.addColorStop(0,'transparent');band.addColorStop(.5,'#110c27');band.addColorStop(1,'transparent');
         g.fillStyle=band;g.fillRect(-125,-30,250,43);
         g.fillStyle=hero.color;g.fillRect(-71,10,142,2);
         g.fillStyle=ult?'#fff0a3':'#e1fffc';g.textAlign='center';g.font='900 26px sans-serif';
-        g.fillText((ult?'奥义  ':'秘技  ')+hero.moves[ult?3:2].name,0,0);g.restore();
+        g.fillText((ult?'奥义  ':'秘技  ')+(combo||hero.moves[ult?3:2].name),0,0);g.restore();
       });
     }
     g.globalAlpha=.7;

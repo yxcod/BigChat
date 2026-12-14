@@ -373,3 +373,110 @@ test('guarded projectile deals chip once and can end a round without awarding ra
   advance(m,8,HIT,RIGHT);
   assert.deepEqual([a.rage,b.hp,m.roundWinner],[0,0,0]);
 });
+
+test('blaze uppercut carries both fighters, lands once and shares the dash cooldown',()=>{
+  for(const seat of [0,1]){
+    const m=new Match(0,0),a=m.fighters[seat],b=m.fighters[1-seat];
+    advance(m,countdown);
+    a.x=b.x-96*a.dir;
+    m.input(seat,UP|SKILL);m.input(seat,0);
+    advance(m,10);
+    assert.equal(a.pose,17);
+    assert.equal(b.pose,22);
+    assert.equal(b.hp,b.maxHp-26);
+    assert.equal(b.y,a.y+28);
+    assert.equal(a.vy,b.vy);
+    assert.equal(a.cool,171);
+    advance(m,30);
+    assert.deepEqual([a.y,b.y,b.hp],[0,0,b.maxHp-26]);
+    advance(m,1,SKILL,SKILL);
+    assert.equal(a.pose,0);
+  }
+  const miss=new Match(0,1);
+  advance(miss,countdown);
+  advance(miss,16,UP|SKILL);
+  assert.ok(miss.fighters[0].y>0);
+  assert.equal(miss.fighters[1].hp,heroes[1].hp);
+});
+
+test('wheel reversal requires a fresh forward + alt after retreat and works after crossing sides',()=>{
+  for(const delay of [0,8,17]){
+    const m=new Match(0,2);
+    advance(m,countdown);
+    const [a,b]=m.fighters;
+    a.x=773;b.x=311;
+    m.input(0,RIGHT);m.input(0,0);
+    advance(m,delay);
+    m.input(0,LEFT|ALT);m.input(0,0);
+    m.step();
+    assert.equal(a.pose,delay<=16?18:11);
+    assert.equal(a.altCool,heroes[0].moves[1].cooldown);
+    advance(m,12);
+    assert.equal(a.orb>=0,delay<=16);
+    if(a.orb>=0)assert.equal(a.orbDir,-1);
+  }
+});
+
+function trapMatch(range=95,defense=0,before=()=>{}){
+  const m=new Match(0,2);
+  advance(m,countdown);
+  const [a,b]=m.fighters;
+  a.rage=100;b.x=a.x+range;
+  before(b);
+  advance(m,3,LEFT,defense);
+  advance(m,1,RIGHT|ALT,defense);
+  for(let n=0;n<70&&b.hit<0;n++)advance(m,1,0,defense);
+  return m;
+}
+test('a trapped fighter stays anchored for 90 ticks with five damage pulses, then regains control',()=>{
+  const m=trapMatch(470),[a,b]=m.fighters;
+  assert.equal(a.pose,0);
+  assert.equal(b.pose,19);
+  const x=b.x;
+  for(let age=1;age<90;age++){
+    advance(m,1,0,RIGHT|JUMP|HIT);
+    assert.deepEqual([b.pose,b.x,b.y,b.hp],[19,x,0,b.maxHp-10-3*Math.floor(age/15)]);
+  }
+  advance(m,1,0,RIGHT);
+  assert.notEqual(b.pose,19);
+  advance(m,1,ULT);
+  assert.equal(a.pose,13);
+});
+
+test('guard, armor and control resistance prevent imprisonment and its burn',()=>{
+  for(const m of [trapMatch(145,RIGHT),trapMatch(125,0,b=>{b.buff=4;b.buffLeft=240;}),
+      trapMatch(125,0,b=>{b.resist=120;})]){
+    const [,b]=m.fighters,hp=b.hp;
+    assert.notEqual(b.pose,19);
+    assert.ok(b.hp<b.maxHp);
+    advance(m,100);
+    assert.equal(b.hp,hp);
+  }
+});
+
+test('eclipse consumes a confirmed prison even during wheel recovery and replaces remaining pulses',()=>{
+  for(const delay of [0,15,89]){
+    const m=trapMatch(),[a,b]=m.fighters;
+    advance(m,delay);
+    assert.equal(a.canUlt,true);
+    const hp=b.hp;
+    advance(m,1,ULT);
+    assert.deepEqual([a.rage,a.pose,b.pose],[0,20,21]);
+    advance(m,36,ULT);
+    assert.equal(b.hp,hp);
+    advance(m,1);
+    assert.equal(b.hp,hp-80);
+    advance(m,80);
+    assert.equal(b.hp,hp-80);
+  }
+  const m=trapMatch(),[a,b]=m.fighters;
+  a.rage=99;
+  advance(m,1,ULT);
+  assert.equal(b.pose,19);
+  assert.equal(a.rage,99);
+  b.hp=3;
+  advance(m,14);
+  assert.equal(m.roundWinner,0);
+  advance(m,intermission);
+  assert.deepEqual(m.fighters.map(f=>[f.pose,f.reversal,f.orb]),[[0,0,-1],[0,0,-1]]);
+});

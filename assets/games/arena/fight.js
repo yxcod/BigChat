@@ -2,6 +2,8 @@
 const $=id=>document.getElementById(id);
 const params=new URLSearchParams(location.search);
 const online=params.get('mode')==='online';
+const {TRAPPED,SEALED,LIFTED}=Arena.blaze;
+const blazeEnabled=()=>!online||!!view?.replay?.blaze;
 const motion=new ArenaNet.MotionView();
 const playback=online?new ArenaNet.Playback():null;
 const host=msg=>window.GameHost?.postMessage(JSON.stringify(msg));
@@ -179,6 +181,10 @@ function settings(){
     '<b>'+first.name+'</b> '+describe(first)+'　<b>'+second.name+'</b> '+describe(second)+'<br>'+
     '<b>秘技 '+secret.name+'</b>　下推＋'+first.name+'　'+describe(secret)+'<br>'+
     '<b>大招 '+ultimate.name+'</b>　'+hero.ultimate+'<br>'+
+    (hero.file==='blaze'&&blazeEnabled()?
+      '<b>烈焰升龙拳</b>　上推＋炎突，挑空敌人。<br>'+
+      '<b>焰轮囚阵</b>　后退后迅速前推＋焰轮，困敌灼烧 1.5 秒。<br>'+
+      '<b>焰狱坠日</b>　囚阵困敌时满怒按大招，消耗囚阵造成 80 伤害。<br>':'')+
     '普攻命中 +20 怒气，击飞或眩晕 −15。满怒后点击金色大招键。超时按剩余生命比例判胜。';
   const defense=oldGuard?'旧版房间 · 单独向后推摇杆原地格挡':
     '<b>后退格挡</b>　只向后推摇杆，承受约 15% 伤害。<br>连续 4 击被挡，进攻方疲劳 0.5 秒。停手超过 0.75 秒清零。';
@@ -296,7 +302,8 @@ function hud(t,display){
       }
       const status=p.fatigue?'疲劳 '+(Math.ceil(p.fatigue*10/Arena.rate)/10).toFixed(1)+'s':
         p.pose===2?(oldGuard?'格挡':'后退格挡'):p.pressure?'被挡 '+p.pressure+'/'+Arena.pressureLimit:
-        p.pose===14?'击飞':p.pose===15?'眩晕 '+((p.lock-p.age)/60).toFixed(1)+'s':
+        p.pose===TRAPPED?'焰囚 '+(Math.ceil((p.lock-p.age)/6)/10).toFixed(1)+'s':
+        p.pose===SEALED?'坠日':p.pose===14||p.pose===LIFTED?'击飞':p.pose===15?'眩晕 '+((p.lock-p.age)/60).toFixed(1)+'s':
         p.buffLeft?['','','','','霸体','疾速','增伤','回复'][p.buff]+' '+Math.ceil(p.buffLeft/60)+'s':
         p.resist?'抗控':'';
       text(v.status,ended||pause?'':status);
@@ -319,7 +326,12 @@ function hud(t,display){
       $(id).classList.toggle('cool',remaining>0);
       text($(label),remaining?(Math.ceil(remaining/6)/10).toFixed(1):move.name);
     }
-    cooldown('power','skill',low?p.secretCool:p.cool,hero.moves[low?2:0]);
+    const blaze=!p.id&&blazeEnabled();
+    const dragon=blaze&&!low&&(held&64);
+    const eclipse=!p.id&&display.fighters[1-seat].pose===TRAPPED;
+    text($('ultimateLabel'),eclipse?'坠日':'大招');
+    $('ultimate').classList.toggle('eclipse',eclipse);
+    cooldown('power','skill',low?p.secretCool:p.cool,dragon?{name:'升龙'}:hero.moves[low?2:0]);
     cooldown('alt','skill2',p.altCool,hero.moves[1]);
     ArenaPad.update(display,seat);
   }

@@ -105,6 +105,7 @@ class GameRuntime {
     'elements.webp': 'image/webp',
     'duel.webp': 'image/webp',
     'crowns.webp': 'image/webp',
+    'solar.webp': 'image/webp',
   };
   static const _mahjongFiles = {
     'game.html': 'text/html; charset=utf-8',

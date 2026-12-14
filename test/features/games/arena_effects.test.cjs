@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const Arena = require('../../../assets/games/arena/rules.js');
-const sheets=['elements.webp','duel.webp','crowns.webp'];
+const sheets=['elements.webp','duel.webp','crowns.webp','solar.webp'];
 
 // Execute the actual renderer with a recording context. Syntax checks alone
 // cannot catch a missing variable in a spell that only runs on specific frames.
@@ -182,6 +182,11 @@ test('local elemental layers follow combat ticks without blocking readiness or c
       const sheet=sheets.indexOf(image.src);
       if(sheet<0)return;
       const [x,y,w,h]=coords;
+      if(sheet===3){
+        assert.ok(w>0&&h>0&&x>=0&&y>=0&&x+w<=1254&&y+h<=1254);
+        tiles.push(27+Math.floor((x+w/2)/418)+3*Math.floor((y+h/2)/418));
+        return;
+      }
       assert.equal(w,256);assert.equal(h,256);
       assert.ok(x>=0&&y>=0&&x<=512&&y<=512);
       tiles.push(sheet*9+(x+3*y)/256);
@@ -250,7 +255,27 @@ test('local elemental layers follow combat ticks without blocking readiness or c
   Object.assign(guard.fighters[0],{pose:6,age:10,orbSlot:0,orb:490});
   assert.ok(draw(guard).includes(13));
   assert.ok(!draw(guard).includes(17));
-  assert.equal(atlases,3);
+  assert.equal(atlases,4);
+  for(const dt of [16,33]){
+    art.reset();
+    const combo=new Arena.Match(0,2);
+    combo.tick=combo.roundTick=180;
+    const [a,b]=combo.fighters;
+    a.rage=100;
+    combo.input(0,1);combo.step();combo.input(0,258);
+    const seen=new Set();
+    for(let n=0;n<205;n++){
+      combo.step();
+      combo.input(0,b.pose===Arena.blaze.TRAPPED&&b.age===9?512:0);
+      for(const tile of draw(combo,dt))seen.add(tile);
+    }
+    for(const id of [27,28,29,32,33,34,35])assert.ok(seen.has(id),'missing layer '+id);
+    assert.deepEqual(draw(combo),[]);
+    combo.input(0,96);
+    for(let i=0;i<10;i++)combo.step();
+    const upper=draw(combo,dt);
+    assert.ok(upper.includes(30)&&upper.includes(31));
+  }
 
   // Advance real attacks, including the first 20 ticks after recovery.
   // A player can walk out of their own visual tail and attack normally.

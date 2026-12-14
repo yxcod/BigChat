@@ -223,7 +223,12 @@ const ArenaNet=(Arena=>{
         sim.tick=seed.tick;sim.roundTick=seed.roundTick;sim.round=seed.round;
         sim.score=seed.score.slice();sim.draws=seed.replay.draws;
         const extra=seed.replay.extra;
+        // The optional pair doubles as a server capability flag. Older
+        // rooms still resolve Up+Skill and forward+Alt as ordinary casts.
+        const reversal=seed.replay.blaze;
+        sim.combos=Array.isArray(reversal);
         sim.fighters.forEach((p,i)=>Object.assign(p,seed.fighters[i],{
+          reversal:reversal?.[i]??0,
           orbDamage:extra[i*3],pressureUntil:extra[i*3+1],pressed:extra[i*3+2]
         }));
         this.cache={sim,a:0,b:0,c:0};
@@ -265,6 +270,7 @@ const ArenaNet=(Arena=>{
       if(elapsed>250)return this.renderedTick===s.tick?this.last:s;
       const seat=s.seat;
       const sim=new Arena.Match(s.fighters[0].id,s.fighters[1].id);
+      sim.combos=false;
       sim.tick=s.tick;
       for(let i=0;i<2;i++){
         const p=s.fighters[i],a=sim.fighters[i];

@@ -41,6 +41,137 @@ function arenaEffects(g,glow){
       g.drawImage(atlas,sx,sy,256,256,-w/2,-h/2,w,h);g.restore();
     }else g.drawImage(atlas,sx,sy,256,256,x-w/2,y-h/2,w,h);
   }
+  // Crops in the source painting's coordinates. Keep the near half of
+  // horizontal rings separate so the opponent stands inside them.
+  const solar=loadSheet('solar.webp'),aftermath=[null,null];
+  const {DRAGON,WHEEL,TRAPPED,ECLIPSE,LIFTED,eclipseHit,eclipseDuration}=Arena.blaze;
+  const crops=[
+    [5,0,398,399],[419,0,409,396],[835,90,419,245],
+    [0,408,409,390],[448,405,352,392],[817,488,437,256],
+    [0,802,322,445],[338,828,482,377],[834,860,420,317]
+  ];
+  function solarTile(id,x,y,w,h,opacity=1,angle=0,front=null){
+    if(opacity<=0||w<=0||h<=0)return;
+    if(!solar.ready){
+      // Keep the attack and its range readable during asynchronous decode.
+      if(front===true)return;
+      g.globalAlpha=clamp(opacity);
+      if(id===0||id===2||id===5){
+        g.beginPath();g.ellipse(x,y,w*.44,h*.32,0,0,tau);stroke('#ffac25',6);stroke('#fff3ad',2);
+      }else glow(x,y,Math.max(w,h)*.53,'#ff6817');
+      return;
+    }
+    const [sx,sy,sw,sh]=crops[id],scale=solar.img.naturalWidth/1254;
+    const t=front==null?0:id===2?.45:.58;
+    const offset=front?t:0,part=front===false?t:1-offset;
+    g.globalAlpha=clamp(opacity);
+    if(angle){g.save();g.translate(x,y);g.rotate(angle);x=y=0;}
+    g.drawImage(solar.img,sx*scale,(sy+sh*offset)*scale,sw*scale,sh*part*scale,
+      x-w/2,y+h*(offset-.5),w,h*part);
+    if(angle)g.restore();
+  }
+  function embers(a,width,height,strength){
+    if(lean||strength<=0)return;
+    for(let j=0;j<18;j++){
+      const t=(a*.028+j*.381)%1,x=Math.sin(j*13.77+t*.6)*width;
+      g.globalAlpha=Math.sin(t*Math.PI)*strength;
+      shard(x,-t*height,2+j%7,1.2,1.42+x*.002,j%3?'#ffab16':'#fff1a8');
+    }
+  }
+  function fireWheel(a,x,y,k){
+    const d=(98+4*Math.sin(a*.5))*k;
+    if(!lean)solarTile(0,x,y,d*1.13,d*1.13,.5,-a*.11);
+    solarTile(0,x,y,d,d,1,a*.21);
+  }
+  function blazeActor(p,size,tick,front){
+    const a=p.age;
+    if(p.pose!==DRAGON&&p.pose!==WHEEL&&p.pose!==ECLIPSE)return;
+    g.save();g.scale(size/150,size/150);
+    if(p.pose===DRAGON){
+      const k=clamp((a+1)/5),fade=clamp((26-a)/10);
+      if(front){
+        // Cel 15 raises the fist above the head. Keep the hot core on
+        // the knuckles while the outer flame bends with the swing.
+        const x=a<4?-9:48,y=a<4?-38:-131;
+        if(a<22)solarTile(4,x,y-13,52*k,71*k,fade,.14*Math.sin(a*.65));
+      }else if(a>=4&&a<27){
+        const h=148+p.y*.74;
+        solarTile(3,-1,-135+h*.45,149,h,fade,-.08);
+        if(!lean)solarTile(3,-16,-99+h*.38,159,h*.87,.92*fade,.07);
+        solarTile(5,-18,p.y*.73-9,157,62,clamp((16-a)/10));
+        embers(a,74,174,fade);
+      }
+    }else if(p.pose===WHEEL){
+      if(front&&a<9)fireWheel(a,29,-75,(a+1)/10);
+      if(!front&&a<18)solarTile(3,21,-67,106,103,Math.sin(a*Math.PI/18),.76);
+    }else if(!front){
+      const k=clamp(a/9)*clamp((eclipseDuration-a)/13);
+      solarTile(5,0,-8,196,77,k);
+      if(!lean)solarTile(0,-7,-79,174,174,.55*k,-a*.057);
+      embers(a,89,173,k);
+    }else if(a<eclipseHit){
+      solarTile(4,a<26?23:59,a<26?-147:-88,46,66,clamp(a/10));
+    }
+    g.restore();
+  }
+  // Anchor the impact at the victim's last sealed position. Only the
+  // fading art persists after release. No callbacks or gameplay timers.
+  function prison(target,caster,i,tick,size,floor,front,done,dt){
+    let mark=aftermath[i];
+    const active=caster.pose===ECLIPSE&&(!done||caster.age>=eclipseHit);
+    if(active&&!front){
+      const start=tick-caster.age;
+      if(!mark||(!done&&mark.start!==start))
+        mark=aftermath[i]={x:target.x,start,age:caster.age};
+      if(caster.age<=eclipseHit)mark.x=target.x;
+      mark.age=done?Math.max(caster.age,mark.age+dt*.06):caster.age;
+    }else if(!active&&mark&&!front){
+      mark.age=tick-mark.start;
+      if(mark.age<eclipseDuration||done)mark=aftermath[i]=null;
+    }
+    if(mark&&mark.age>=120){if(!active)aftermath[i]=null;return;}
+    if(!mark&&(done||target.pose!==TRAPPED))return;
+    g.save();g.translate(mark?mark.x:target.x,floor);g.scale(size/150,size/150);
+    if(!mark){
+      const a=target.age,k=clamp((a+2)/7),pulse=Math.sin(a*.32);
+      solarTile(5,0,-12,(192+pulse*9)*k,135+12*pulse,1,0,front);
+      solarTile(2,0,-34-5*pulse,127*k,39,.95,0,front);
+      if(!front)embers(a,92,143,k);
+    }else{
+      const a=mark.age,impact=a-eclipseHit;
+      if(impact<5){
+        const strength=clamp((5-impact)/5);
+        solarTile(5,0,-15,216,121,strength,0,front);
+        for(let j=0;j<3;j++){
+          const u=clamp((a-3*j)/13),w=(187+16*Math.sin(a*.18+j))*u;
+          const y=-15-(j*60+9)*(1-(1-u)**2)+3*Math.sin(a*.34+j);
+          solarTile(2,0,y,w,54,u*strength,.028*Math.sin(a*.21+j),front);
+        }
+        if(!front){
+          const t=clamp((a-22)/16),d=clamp(a/14)*(137+10*Math.sin(a*.27)+t*42);
+          const y=-202+181*t*t;
+          if(!lean)for(const s of [-1,1])
+            solarTile(6,83*s,-100,47,218,.67*strength*clamp(a/9),s*.07);
+          if(!lean)solarTile(0,0,y,d*1.14,d*1.14,.79*strength,-a*.09);
+          solarTile(1,0,y,d,d,strength,a*.048);
+          embers(a,123,256,strength);
+        }
+      }
+      if(impact>=0){
+        const k=clamp((impact+2)/7),fade=clamp((33-impact)/20);
+        if(!front){
+          solarTile(8,0,1,338+88*k,98+35*k,clamp((120-a)/48));
+          solarTile(6,0,-149,178+18*Math.sin(a*.6),343,fade);
+          solarTile(7,0,-68*k,299+205*k,219*k,clamp((24-impact)/16));
+          embers(a,192,283,clamp((102-a)/41));
+        }else{
+          solarTile(5,0,-10,173+267*k,117,fade);
+          if(impact<7)solarTile(7,0,-60,287,169,1-impact/7);
+        }
+      }
+    }
+    g.restore();
+  }
   // No timers or particle objects. A single world-space anchor per seat
   // survives the recovery animation. Rewinds and cancelled casts drop it.
   function finisher(p,i,tick,size,floor){
@@ -395,7 +526,7 @@ function arenaEffects(g,glow){
   // Keep the burst anchored at contact rather than dragging it with knockback.
   function impact(p,i,x,y,size,tick,attacker){
     const age=tick-p.hit;
-    if(p.hit<0||age<0||age>=17)return;
+    if(p.hit<0||age<0||age>=17||(p.pose===LIFTED&&age>5))return;
     const block=p.blocked??!p.damage;
     if(impactOrigins[i]?.tick!==p.hit){
       impactOrigins[i]={tick:p.hit,x:x+size*p.dir*(block ? .36 : .2),y:y-size*(attacker.pose===10 ? .18 : .53),dir:p.dir};
@@ -482,6 +613,10 @@ function arenaEffects(g,glow){
     const color=Arena.heroes[p.id].color,light=prism[p.id];
     const scale=(p.orbSlot===3?1.42:1)*Math.min(1,size/145);
     g.save();g.translate(p.orb,floor-size*.49);g.scale(scale*p.orbDir,scale);
+    if(!p.id&&p.orbSlot===1){
+      if(!lean&&elements.ready)tile(flame,-78,2,138,63,.88);
+      fireWheel(tick,0,0,1);g.restore();return;
+    }
     if(elements.ready&&duel.ready&&((p.id===1&&p.orbSlot===0)||(p.id===0&&p.orbSlot===2))){
       missile(p,tick);g.restore();return;
     }
@@ -575,7 +710,7 @@ function arenaEffects(g,glow){
     }
   }
   function reset(){
-    impactOrigins.fill(null);paths.fill(null);ultimates.fill(null);lean=0;
+    aftermath.fill(null);impactOrigins.fill(null);paths.fill(null);ultimates.fill(null);lean=0;
   }
-  return {budget,finisher,buff,melee,paintedCast,paintedHit,cast,frozen,shield,impact,tired,footwork,projectile,dash,crest,reset};
+  return {budget,blazeActor,prison,finisher,buff,melee,paintedCast,paintedHit,cast,frozen,shield,impact,tired,footwork,projectile,dash,crest,reset};
 }
