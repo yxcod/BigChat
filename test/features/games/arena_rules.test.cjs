@@ -240,19 +240,49 @@ test('control costs 15 rage, interrupts input and never chains through recovery 
   }
 });
 
-test('all seven heroes have two direct casts and a separate secret cooldown', () => {
+test('all seven heroes share the primary button cooldown across directional variants', () => {
   assert.equal(heroes.length,7);
   for(const hero of heroes.keys()){
-    const m=closeRange(hero);
-    const f=m.fighters[0];
-    for(const [key,pose,cd] of [[SKILL,6,'cool'],[ALT,11,'altCool'],[LOW|SKILL,12,'secretCool']]){
-      advance(m,1,key);
-      assert.ok(f[cd]>0);
-      assert.equal(f.pose,pose);
-      advance(m,35);
+    const moves=[[SKILL,6],[LOW|SKILL,12]];
+    if(hero===0)moves.push([UP|SKILL,17]);
+    const duration=heroes[hero].moves[0].cooldown;
+    for(const [first,start] of moves)for(const [next,end] of moves){
+      const m=new Match(hero,1),f=m.fighters[0];
+      advance(m,countdown);
+      advance(m,1,first);
+      assert.deepEqual([f.pose,f.cool,f.altCool],[start,duration,0]);
+      advance(m,40);
+      advance(m,1,next);
+      assert.deepEqual([f.pose,f.cool],[0,duration-41]);
+      advance(m,1,ALT);
+      assert.deepEqual([f.pose,f.cool,f.altCool],[11,duration-42,heroes[hero].moves[1].cooldown]);
+      advance(m,duration-44);
+      advance(m,1,next);
+      assert.deepEqual([f.pose,f.cool],[0,1]);
+      advance(m,1,next);
+      assert.deepEqual([f.pose,f.cool],[end,duration]);
     }
-    assert.ok(f.cool&&f.altCool&&f.secretCool);
-    assert.equal(f.rage,0);
+  }
+});
+
+test('blaze wave and flying wheel share the second button in both directions',()=>{
+  const duration=heroes[0].moves[1].cooldown;
+  for(const wheelFirst of [false,true]){
+    const m=new Match(0,1),f=m.fighters[0];
+    advance(m,countdown);
+    function cast(wheel){
+      if(wheel)m.input(0,LEFT);
+      advance(m,1,wheel?RIGHT|ALT:ALT);
+    }
+    cast(wheelFirst);
+    assert.deepEqual([f.pose,f.cool,f.altCool],[wheelFirst?18:11,0,duration]);
+    advance(m,40);
+    cast(!wheelFirst);
+    assert.ok(f.pose===0||f.pose===1);
+    assert.equal(f.altCool,duration-41);
+    advance(m,duration-42);
+    cast(!wheelFirst);
+    assert.deepEqual([f.pose,f.altCool],[wheelFirst?11:18,duration]);
   }
 });
 

@@ -149,6 +149,25 @@ function replayFrame(m,seat=0,edges=[]){
   const extra=m.fighters.flatMap(f=>[f.orbDamage,f.pressureUntil,f.pressed]);
   return structuredClone({...m,seat,replay:{draws:m.draws,extra,edges}});
 }
+test('rollback keeps a primary cooldown across a direction change on either seat',()=>{
+  for(const seat of [0,1])for(const first of [SKILL,UP|SKILL,LOW|SKILL]){
+    const m=new Arena.Match(0,0),net=new Playback();
+    m.tick=m.roundTick=180;
+    m.input(seat,first);m.step();m.input(seat,0);
+    for(let i=0;i<40;i++)m.step();
+    const state=replayFrame(m,seat);
+    state.replay.blaze=[0,0];
+    for(const f of state.fighters)f.secretCool=f.cool; // legacy wire alias
+    net.ping=0;
+    net.receive(state,0);
+    net.input(first===SKILL?LOW|SKILL:SKILL,0);
+    const predicted=net.sample(50);
+    const p=predicted.fighters[seat];
+    assert.equal(p.pose,0);
+    assert.equal(p.cool,140-(predicted.tick-state.tick));
+    assert.equal(p.altCool,0);
+  }
+});
 test('rollback predicts a contact, then corrects a late block without confirming a KO',()=>{
   const net=new Playback(), m=new Arena.Match(0,1);
   m.roundTick=m.tick=160;

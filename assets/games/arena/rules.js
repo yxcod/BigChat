@@ -14,48 +14,48 @@ const Arena = (() => {
   const bound=p=>p===TRAPPED||p===SEALED;
   const controlled=p=>bound(p)||p===LIFTED||p===LAUNCHED||p===STUNNED;
   // Power is speed, wave radius or buff duration. Control is stun ticks or negative launch speed.
-  const moveSpec=(name,kind,damage,power,control,cooldown)=>({name,kind,damage,power,control,cooldown});
+  const moveSpec=(name,kind,damage,power,control,cooldown=0)=>({name,kind,damage,power,control,cooldown});
   const heroes=[
     {file:'blaze',name:'赤霄',role:'强攻',style:'突进爆发高，远程牵制弱',color:'#ff7744',hp:265,speed:5,punch:11,tempo:16,
       moves:[moveSpec('炎突',Dash,22,15,0,180),
              moveSpec('焰轮',Wave,18,170,30,270),
-             moveSpec('赤焰波',Bolt,18,12,0,360),
+             moveSpec('赤焰波',Bolt,18,12,0),
              moveSpec('天火燎原',Dash,53,26,-13,0)],
       ultimate:'长距离突进击飞'},
     {file:'frost',name:'凌霜',role:'控场',style:'冰弹远攻，近身普攻偏弱',color:'#4fdcff',hp:280,speed:5,punch:9,tempo:16,
       moves:[moveSpec('冰魄',Bolt,18,11,0,180),
              moveSpec('霜环',Wave,16,182,-10,240),
-             moveSpec('凝冰刺',Dash,16,12,38,360),
+             moveSpec('凝冰刺',Dash,16,12,38),
              moveSpec('极寒封界',Bolt,32,17,96,0)],
       ultimate:'冰弹冻结 1.6 秒'},
     {file:'crag',name:'玄岳',role:'重装',style:'血厚重拳，移动与出拳慢',color:'#ffba45',hp:295,speed:4,punch:12,tempo:24,
       moves:[moveSpec('崩山',Wave,18,160,-12,300),
              moveSpec('撼地',Dash,16,11,34,360),
-             moveSpec('裂岩震',Wave,15,242,0,440),
+             moveSpec('裂岩震',Wave,15,242,0),
              moveSpec('金刚不坏',Armor,0,360,0,0)],
       ultimate:'6 秒霸体，伤害减半'},
     {file:'jade',name:'飞岚',role:'疾速',style:'快步连拳，血少单击轻',color:'#48edac',hp:260,speed:7,punch:10,tempo:12,
       moves:[moveSpec('穿风',Dash,22,19,0,132),
              moveSpec('风刃',Bolt,18,16,0,195),
-             moveSpec('回旋岚',Wave,23,165,-11,270),
+             moveSpec('回旋岚',Wave,23,165,-11),
              moveSpec('风行无影',Haste,0,420,0,0)],
       ultimate:'7 秒加速与快速连拳'},
     {file:'volt',name:'紫电',role:'爆发',style:'攻击凶猛，身板最脆',color:'#c081ff',hp:250,speed:6,punch:12,tempo:17,
       moves:[moveSpec('雷闪',Dash,21,17,24,186),
              moveSpec('电弧',Bolt,19,18,0,252),
-             moveSpec('轰雷阵',Wave,23,195,-12,330),
+             moveSpec('轰雷阵',Wave,23,195,-12),
              moveSpec('超载雷暴',Fury,0,390,0,0)],
       ultimate:'6.5 秒伤害提高一半'},
     {file:'tide',name:'逐浪',role:'续航',style:'攻守平衡，追击速度慢',color:'#35dbdc',hp:275,speed:4,punch:10,tempo:17,
       moves:[moveSpec('潮汐',Bolt,17,9,-10,195),
              moveSpec('逐流',Dash,20,14,0,216),
-             moveSpec('镇海印',Wave,19,192,42,360),
+             moveSpec('镇海印',Wave,19,192,42),
              moveSpec('沧海归元',Regen,0,360,0,0)],
       ultimate:'6 秒内回复最多 60 生命'},
     {file:'petal',name:'绯音',role:'牵制',style:'擅长中距控制，拳力较弱',color:'#ff82b7',hp:270,speed:6,punch:9,tempo:15,
       moves:[moveSpec('落樱',Wave,17,215,28,204),
              moveSpec('飞花',Bolt,16,13,0,198),
-             moveSpec('蝶舞步',Dash,18,17,-10,324),
+             moveSpec('蝶舞步',Dash,18,17,-10),
              moveSpec('花雨迷阵',Wave,37,354,78,0)],
       ultimate:'大范围眩晕 1.3 秒'}
   ];
@@ -80,7 +80,7 @@ const Arena = (() => {
   function fighter(id,x,dir){
     const hp=heroes[id].hp;
     return {id,x,dir,y:0,vy:0,hp,maxHp:hp,pose:IDLE,age:0,cool:0,orb:-1,orbDir:1,
-      rage:0,altCool:0,secretCool:0,orbSlot:0,orbDamage:0,buff:0,buffLeft:0,lock:0,resist:0,canUlt:false,
+      rage:0,altCool:0,orbSlot:0,orbDamage:0,buff:0,buffLeft:0,lock:0,resist:0,canUlt:false,
       pressure:0,pressureUntil:0,fatigue:0,blocked:false,reversal:0,
       held:0,pressed:0,lastInput:0,hit:-1,damage:0,connected:false,buffered:0,expires:0};
   }
@@ -94,7 +94,6 @@ const Arena = (() => {
     if(f.fatigue)f.fatigue--;
     if(f.cool)f.cool--;
     if(f.altCool)f.altCool--;
-    if(f.secretCool)f.secretCool--;
     if(f.resist)f.resist--;
     if(f.buffLeft){
       f.buffLeft--;
@@ -131,12 +130,15 @@ const Arena = (() => {
         const dx=axis(keys);
         f.x+=walkSpeed(f)*dx;
         const action=keys&SKILL?(keys&LOW?2:0):keys&ALT?1:-1;
-        const cool=action===2?'secretCool':action===1?'altCool':'cool';
+        // Direction selects the move. Its button owns the timer and duration.
+        const button=action===1?1:0;
+        const cool=button===1?'altCool':'cool';
         const skill=hero.moves[action];
         const wheel=combos&&!f.id&&action===1&&(keys&wheelBuffer);
         if(!air&&skill&&!f[cool]&&(f.orb<0||(!wheel&&skill.kind!==Bolt))){
           const dragon=combos&&!f.id&&action===0&&(keys&UP);
-          pose(f,wheel?WHEEL:dragon?DRAGON:casts[action]);f[cool]=skill.cooldown;
+          pose(f,wheel?WHEEL:dragon?DRAGON:casts[action]);
+          f[cool]=hero.moves[button].cooldown;
         }else if(keys&HIT)pose(f,air?KICK:keys&UP?RISING:keys&LOW?SWEEP:PUNCH);
         else pose(f,air?AIR:dx?WALK:IDLE);
       }
@@ -353,7 +355,7 @@ const Arena = (() => {
     if(Math.random()<[.32,.15,.04][level])return 0;
     if(ai.y&&dist<215)return forward|HIT;
     if(dist<=108&&Math.random()<.62)return HIT;
-    if(!ai.secretCool&&inRange(moves[2])&&Math.random()<[.17,.35,.6][level])return LOW|SKILL;
+    if(!ai.cool&&inRange(moves[2])&&Math.random()<[.17,.35,.6][level])return LOW|SKILL;
     if(!ai.altCool&&inRange(moves[1])&&Math.random()<.55)return ALT;
     if(!ai.cool&&inRange(moves[0])&&Math.random()<.66)return SKILL;
     if(dist<=108)return you.y||Math.random()<.52?UP|HIT:LOW|HIT;

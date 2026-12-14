@@ -179,7 +179,7 @@ function settings(){
   const guide=legacy?'旧版房间 · 每局 60 秒<br>上推＋攻击出上段，下推＋攻击扫腿，跳跃＋攻击飞踢。<br>服务器更新后开放七名斗士、双技能和大招。':
     '<b>'+hero.name+'</b>　上推＋攻击击飞　下推＋攻击扫腿　跳跃＋攻击飞踢<br>'+
     '<b>'+first.name+'</b> '+describe(first)+'　<b>'+second.name+'</b> '+describe(second)+'<br>'+
-    '<b>秘技 '+secret.name+'</b>　下推＋'+first.name+'　'+describe(secret)+'<br>'+
+    '<b>秘技 '+secret.name+'</b>　下推＋'+first.name+'　'+describe(secret)+'，与'+first.name+'共用冷却<br>'+
     '<b>大招 '+ultimate.name+'</b>　'+hero.ultimate+'<br>'+
     (hero.file==='blaze'&&blazeEnabled()?
       '<b>烈焰升龙拳</b>　上推＋炎突，挑空敌人。<br>'+
@@ -331,7 +331,7 @@ function hud(t,display){
     const eclipse=!p.id&&display.fighters[1-seat].pose===TRAPPED;
     text($('ultimateLabel'),eclipse?'坠日':'大招');
     $('ultimate').classList.toggle('eclipse',eclipse);
-    cooldown('power','skill',low?p.secretCool:p.cool,dragon?{name:'升龙'}:hero.moves[low?2:0]);
+    cooldown('power','skill',p.cool,dragon?{name:'升龙'}:hero.moves[low?2:0]);
     cooldown('alt','skill2',p.altCool,hero.moves[1]);
     ArenaPad.update(display,seat);
   }
