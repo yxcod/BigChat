@@ -182,7 +182,7 @@ function settings(){
     '<b>秘技 '+secret.name+'</b>　下推＋'+first.name+'　'+describe(secret)+'，与'+first.name+'共用冷却<br>'+
     '<b>大招 '+ultimate.name+'</b>　'+hero.ultimate+'<br>'+
     (hero.file==='blaze'&&blazeEnabled()?
-      ((!online||view?.strikes)?'<b>四连击</b>　连按或按住普攻，连中四击后崩拳击退（70%）或重砸击倒（30%）。<br>':'')+
+      ((!online||view?.strikes)?'<b>四连击</b>　连按或按住普攻，被挡也算一段。第四击为崩拳（70%）或重砸（30%），未被挡时击退或击倒。<br>':'')+
       '<b>烈焰升龙拳</b>　上推＋炎突，挑空敌人。<br>'+
       '<b>焰轮囚阵</b>　后退后迅速前推＋焰轮，困敌灼烧 1.5 秒。<br>'+
       '<b>焰狱坠日</b>　囚阵困敌时满怒按大招，消耗囚阵造成 80 伤害。<br>':'')+

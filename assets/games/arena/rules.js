@@ -279,6 +279,8 @@ const Arena = (() => {
     }
     attacker.pressure=attacker.buffered=0;
     attacker.fatigue=fatigueTicks;
+    // Exhaustion starts now. Let the blocking contact frame and recovery play.
+    if(attacker.pose===PUNCH&&Math.abs(attacker.chain)===4&&attacker.connected)return;
     if(!controlled(attacker.pose))pose(attacker,TIRED);
   }
   function burn(f,tick){
@@ -346,9 +348,10 @@ const Arena = (() => {
       const hits=[contact(b,a),contact(a,b)];
       for(let i=0;i<2;i++){
         const attacker=this.fighters[1-i];
-        if(hits[i]?.normal&&this.fighters[i].pose!==GUARD){
-          attacker.rage=Math.min(100,attacker.rage+20);
-          if(hits[i].blow&&Math.abs(hits[i].blow)<4)attacker.linkUntil=this.tick+linkWindow;
+        if(hits[i]?.normal){
+          // A guarded punch advances the string without granting rage or hit effects.
+          if(this.fighters[i].pose!==GUARD)attacker.rage=Math.min(100,attacker.rage+20);
+          if(attacker.chain&&Math.abs(attacker.chain)<4)attacker.linkUntil=this.tick+linkWindow;
         }
       }
       burn(a,this.tick);burn(b,this.tick);

@@ -54,7 +54,7 @@ test('countdown, a brief jump attack between ticks, and guard', () => {
   assert.equal(b.hp, 266);
   advance(m, 35);
   advance(m, 200, RIGHT | HIT, RIGHT);
-  assert.equal(b.hp, 260);
+  assert.equal(b.hp, 266-4*2); // Follow-through now brings the fourth punch into range.
   assert.equal(b.blocked, true);
   assert.equal(a.rage,0);
 });
@@ -351,7 +351,7 @@ test('four blocked hits give the defender 30 ticks to counter despite buffered i
   const m=edgeDuel(),[a,b]=m.fighters;
   a.rage=100;
   for(let n=1;n<=4;n++){
-    advance(m,n===1?4:16,HIT,RIGHT);
+    advance(m,n===1?4:n===4?19:16,HIT,RIGHT);
     assert.equal(b.hp,b.maxHp-2*n);
     assert.equal(a.pressure,n%4);
     assert.equal(a.fatigue,n===4?30:0);
@@ -535,8 +535,35 @@ test('Chixiao chooses one branch per string, with identical tap and hold timing 
   }
 });
 
-test('a gap, miss, intervening skill, received hit, or block breaks the string',()=>{
-  for(const reason of ['timeout','miss','skill','hit','guard']){
+test('guard advances either string, but never grants rage or applies heavy control',()=>{
+  for(const [seed,branch] of [[1,1],[12345,-1]])for(const seat of [0,1]){
+    // Each bit indicates whether the corresponding punch was guarded.
+    for(let mask=0;mask<16;mask++){
+      const m=new Match(0,0,seed),a=m.fighters[seat],b=m.fighters[1-seat];
+      advance(m,countdown);
+      a.x=seat?120:880;
+      b.x=seat?48:952;
+      let rage=0;
+      for(let i=0;i<4;i++){
+        const block=mask&(1<<i),defense=block?(seat?LEFT:RIGHT):0;
+        advance(m,[4,16,16,19][i],seat?defense:HIT,seat?HIT:defense);
+        if(!block)rage+=20;
+        assert.equal(b.hit,m.tick);
+        assert.deepEqual([a.chain,a.rage,b.blow],[branch*(i+1),rage,block?0:a.chain]);
+        if(block)assert.deepEqual([b.pose,b.damage,b.lock,b.resist],[2,2,0,0]);
+      }
+      assert.equal(a.linkUntil,0);
+      assert.equal(a.fatigue,mask===15?30:0);
+      if(mask&8){
+        advance(m,1,seat?HIT:0,seat?0:HIT);
+        assert.equal(b.pose,4);
+      }else assert.deepEqual([b.damage,b.pose],[20,branch>0?23:24]);
+    }
+  }
+});
+
+test('a gap, miss, intervening skill or received hit breaks the string',()=>{
+  for(const reason of ['timeout','miss','skill','hit']){
     const m=closeRange(0,1),[a,b]=m.fighters;
     advance(m,4,HIT);
     assert.ok(a.linkUntil>m.tick);
@@ -547,7 +574,6 @@ test('a gap, miss, intervening skill, received hit, or block breaks the string',
     }
     if(reason==='skill'){advance(m,12);advance(m,1,ALT);advance(m,31);}
     if(reason==='hit'){advance(m,8);advance(m,4,0,HIT);advance(m,10);}
-    if(reason==='guard'){advance(m,12);advance(m,4,HIT,RIGHT);advance(m,13);}
     assert.equal(a.linkUntil,0,reason);
     b.x=a.x+77;
     advance(m,4,HIT);
