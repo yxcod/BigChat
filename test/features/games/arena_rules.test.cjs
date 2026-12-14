@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {Match, bot, heroes, countdown, endTick, intermission, rate} =
+const {Match, bot, stopBot, heroes, countdown, endTick, intermission, rate} =
   require('../../../assets/games/arena/rules.js');
 
 const LEFT = 1, RIGHT = 2, JUMP = 8, HIT = 16, SKILL = 32, UP = 64, LOW = 128, ALT = 256, ULT = 512;
@@ -11,6 +11,34 @@ function advance(m, ticks, a = 0, b = 0) {
     m.step();
   }
 }
+
+test('stopping the bot cancels pending inputs, active dashes and projectiles only', () => {
+  for(const id of [0,1]){
+    const m=new Match(4,id);
+    const [player,cpu]=m.fighters;
+    advance(m,countdown);
+    advance(m,10,0,SKILL);
+    assert.ok(id===0?cpu.x<735:cpu.orb>=0);
+    m.input(1,HIT);
+    assert.ok(cpu.buffered);
+    const x=cpu.x,cool=cpu.cool;
+    stopBot(m);
+    assert.deepEqual([cpu.pressed,cpu.held,cpu.buffered,cpu.orb],[0,0,0,-1]);
+    assert.equal(cpu.cool,cool);
+    advance(m,50,RIGHT);
+    advance(m,15);
+    assert.ok(player.x>265);
+    assert.equal(player.hp,player.maxHp);
+    assert.equal(cpu.x,x);
+    advance(m,8,LOW|SKILL);
+    assert.ok(cpu.hp<cpu.maxHp);
+    assert.equal(cpu.pose,14);
+    stopBot(m);
+    advance(m,2);
+    assert.ok(cpu.y>0);
+    assert.equal(cpu.pose,14);
+  }
+});
 
 test('countdown, a brief jump attack between ticks, and guard', () => {
   const m = new Match(0, 1);

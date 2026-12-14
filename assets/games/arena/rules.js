@@ -280,6 +280,15 @@ const Arena = (() => {
       this.nextRound=this.tick+intermission;
     }
   }
+  // Solo practice only. Stop attacks already in progress without cancelling
+  // the player's hit reactions, airborne physics or any cooldowns.
+  function stopBot(match){
+    const f=match.fighters[1];
+    f.held=f.pressed=f.buffered=f.expires=0;
+    f.orb=-1;
+    if([WALK,GUARD,PUNCH,KICK,RISING,SWEEP,...casts].includes(f.pose))
+      pose(f,f.y||f.vy?AIR:IDLE);
+  }
   function bot(match,level){
     const [you,ai]=match.fighters;
     const dist=Math.abs(you.x-ai.x),forward=you.x<ai.x?L:R;
@@ -305,6 +314,6 @@ const Arena = (() => {
     if(dist<260&&Math.random()<.23)return forward|JUMP;
     return forward;
   }
-  return {Match,previewStep,groundVelocity,clamp,bot,rate,countdown,endTick,intermission,pressureLimit,fatigueTicks,heroes,casts,Dash,Bolt,Wave};
+  return {Match,previewStep,groundVelocity,clamp,bot,stopBot,rate,countdown,endTick,intermission,pressureLimit,fatigueTicks,heroes,casts,Dash,Bolt,Wave};
 })();
 if(typeof module!=='undefined')module.exports=Arena;

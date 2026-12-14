@@ -146,6 +146,12 @@ p{margin:8px auto 12px;color:#d6e0ff;font-size:clamp(13px,3.7vh,17px);line-heigh
   .settings p{margin:4px auto}
   .settings #panel button{padding:5px 12px;margin:2px;min-height:34px;font-size:14px}
 }
+#toggleAi{position:absolute;right:2.5vw;top:max(50px,1.4vh + min(6.8vw,13vh));height:44px;padding:0;background:transparent;color:#a5f5ff;font:700 clamp(12px,3.2vh,16px) -apple-system,sans-serif}
+#toggleAi span{display:flex;align-items:center;gap:7px;background:#0a152bea;border:1px solid currentColor;border-radius:18px;padding:5px 11px;box-shadow:0 2px 6px #0006}
+#toggleAi span::before{content:"";width:3px;height:10px;border-inline:3px solid currentColor}
+#toggleAi[aria-pressed=true] span{color:#352009;background:#ffda92;border-color:#fff1c5}
+#toggleAi[aria-pressed=true] span::before{width:0;height:0;border:6px solid transparent;border-left:9px solid currentColor;border-right:0}
+.editing #toggleAi{display:none}
 #performance{position:absolute;right:2.3vw;top:clamp(56px,18vh,155px);text-align:right;pointer-events:none;font:600 clamp(10px,2.9vh,14px) -apple-system,sans-serif;font-variant-numeric:tabular-nums;--signal:#58f9bf}
 #performance button{pointer-events:auto;min-height:32px;padding:4px;background:transparent}
 #performance span{display:inline-block;color:var(--signal);padding:4px 8px;border:1px solid #aabfd24d;border-radius:12px;background:#0a1124da;box-shadow:0 2px 5px #0004}

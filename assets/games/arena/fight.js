@@ -125,6 +125,7 @@ function selectionDetail(){
 }
 function selectFighter(){
   view=match=null;
+  $('toggleAi').hidden=true;
   show('select','<header><h1>选择斗士</h1><span>三局两胜　/　每局 90 秒</span></header>'+
     '<div class="roster">'+Arena.heroes.map((hero,id)=>
       '<button class="pick" data-hero="'+id+'" style="--accent:'+hero.color+';--art:url('+hero.file+'.webp)">'+
@@ -133,12 +134,28 @@ function selectFighter(){
     '<button id="cpu" data-cpu></button><button class="primary" data-play>出　战</button></div></div>');
   selectionDetail();
 }
+let aiPaused=false;
+function setAiPaused(paused){
+  aiPaused=paused;
+  ai=0;
+  if(paused)Arena.stopBot(match);
+  const button=$('toggleAi');
+  button.setAttribute('aria-pressed',String(paused));
+  text(button.querySelector('span'),paused?'恢复 AI':'暂停 AI');
+}
+if(!online)$('toggleAi').onclick=()=>{
+  if(!match||!playable())return;
+  setAiPaused(!aiPaused);
+  if(!aiPaused)ai=Arena.bot(match,level);
+};
 function start(id,rival=opponent){
   if(rival<0)rival=(id+1+Math.floor(Math.random()*(Arena.heroes.length-1)))%Arena.heroes.length;
   motion.reset();
   matchNumber++;
   match=new Arena.Match(id,rival);
-  lastHud=-1;seat=0;clock=0;ai=0;finishAt=0;
+  lastHud=-1;seat=0;clock=0;finishAt=0;
+  setAiPaused(false);
+  $('toggleAi').hidden=false;
   ArenaArt.reset();show('','');view=match;
   last=performance.now();tone(260,680,.21);
 }
@@ -308,6 +325,7 @@ function hud(t,display){
   }
   if(pause!==roundPaused){
     roundPaused=pause;
+    if(!online)$('toggleAi').hidden=pause;
     release();ai=0;
     if(pause&&!ended)tone(340,view.roundWinner===seat?820:180,.35);
   }
@@ -338,7 +356,7 @@ function loop(t){
     clock+=dt;
     while(clock>=1000/Arena.rate){
       clock-=1000/Arena.rate;
-      if(match.roundTick%[25,15,8][level]===0)ai=Arena.bot(match,level);
+      if(!aiPaused&&match.roundTick%[25,15,8][level]===0)ai=Arena.bot(match,level);
       match.input(0,held);match.input(1,ai);match.step();
       if(match.roundTick===0)ArenaArt.reset();
     }
