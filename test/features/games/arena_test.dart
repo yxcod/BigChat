@@ -25,6 +25,7 @@ void main() {
       'netcode.js',
       'rules.js',
       'paint.js',
+      'palette.js',
       'effects.js',
       'arena.css',
       'blaze.webp',

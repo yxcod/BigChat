@@ -83,7 +83,29 @@ test('each cast, guard impact and fatigue frame draws both actors with finite co
 
 test('mirror matches recolor only the opponent without canvas filters or per-frame readbacks',async()=>{
   const sources=[];
-  let reads=0, tint, denied=false;
+  let reads=0, tint, denied=false, jobs=0, closed=0, terminated=0;
+  const palette=fs.readFileSync(require.resolve('../../../assets/games/arena/palette.js'),'utf8');
+  class Worker {
+    constructor(file){assert.equal(file,'palette.js');jobs++;}
+    postMessage(data){
+      const self={postMessage:sheet=>this.onmessage({data:sheet})};
+      vm.runInNewContext(palette,{
+        self,OffscreenCanvas,
+        fetch:async url=>({blob:async()=>url}),
+        createImageBitmap:async url=>({url,width:1254,height:1254,close:noop}),
+      });
+      self.onmessage({data});
+    }
+    terminate(){terminated++;}
+  }
+  class OffscreenCanvas{
+    constructor(w,h){
+      this.width=w;this.height=h;
+      this.buffer=document.createElement('canvas').buffer;
+    }
+    getContext(){return this.buffer;}
+    transferToImageBitmap(){return {buffer:this.buffer,close:()=>closed++};}
+  }
   const noop=()=>{};
   const context=new Proxy({
     drawImage(source){sources.push(source);},
@@ -108,7 +130,7 @@ test('mirror matches recolor only the opponent without canvas filters or per-fra
   const code=['effects.js','paint.js'].map(file=>
     fs.readFileSync(require.resolve('../../../assets/games/arena/'+file),'utf8'));
   const art=vm.runInNewContext(code.join('\n')+'\nArenaArt',{
-    Arena,document,tone:noop,window:{addEventListener:noop},
+    Arena,document,tone:noop,window:{addEventListener:noop},Worker,OffscreenCanvas,
     innerWidth:780,innerHeight:366,devicePixelRatio:2,
     Image:class{complete=true;naturalWidth=1254;naturalHeight=1254;async decode(){}},
   });
@@ -122,18 +144,26 @@ test('mirror matches recolor only the opponent without canvas filters or per-fra
   assert.equal(reads,0);
   const [alternate,local]=draw(0,0,0);
   assert.equal(local,own);
-  assert.notEqual(alternate,own);
-  assert.equal(alternate.buffer.original,own);
+  assert.equal(alternate,own); // Warmup never waits on the other thread.
+  assert.equal(reads,0);
+  await new Promise(resolve=>setImmediate(resolve));
   assert.deepEqual(tint,[0,100,0,127,12,34,56,0]);
   const [again,secondSeat]=draw(0,0,1);
-  assert.equal(again,alternate);
+  assert.notEqual(again,alternate);
+  assert.equal(again.buffer.original.url,own.src);
+  assert.equal(draw(0,0,0)[0],again);
+  assert.equal(jobs,1);
   assert.equal(secondSeat,own);
   assert.equal(reads,1);
   assert.equal(draw(0,1,0)[0],other);
   denied=true;
+  assert.equal(draw(1,1,1)[0],other);
+  await new Promise(resolve=>setImmediate(resolve));
   const [fallback]=draw(1,1,1);
   assert.equal(fallback.buffer.original,other);
   assert.equal(fallback.buffer.fallback,'source-atop');
+  assert.equal(closed,1);
+  assert.equal(terminated,2);
   assert.equal(draw(1,1,0)[0],fallback);
   assert.equal(reads,2);
 });
@@ -144,7 +174,7 @@ test('local elemental layers follow combat ticks without blocking readiness or c
   const pending=new Promise(resolve=>{finish=resolve;});
   const gradient={addColorStop(){}};
   const ctx=new Proxy({
-    save(){depth++;},restore(){assert.ok(depth-->0);},
+    save(){depth++;},restore(){assert.ok(depth>0);depth--;},
     createLinearGradient:()=>gradient,createRadialGradient:()=>gradient,
     drawImage(image,...coords){
       assert.ok(coords.every(Number.isFinite));

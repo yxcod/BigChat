@@ -87,6 +87,7 @@ class GameRuntime {
     'game.html': 'text/html; charset=utf-8',
     'rules.js': 'application/javascript',
     'paint.js': 'application/javascript',
+    'palette.js': 'application/javascript',
     'effects.js': 'application/javascript',
     'fight.js': 'application/javascript',
     'netcode.js': 'application/javascript',

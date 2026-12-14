@@ -6,38 +6,40 @@ const ArenaArt=(()=>{
     img.src=name+'.webp';
     return img;
   });
-  // Some WKWebViews accept ctx.filter assignments but draw the original
-  // pixels. Bake the opponent palette once and keep only one alternate atlas.
+  // Never read back pixels or create a full bitmap on the input thread.
+  // Show the normal sprite during warmup, then swap the opponent only.
   let alternate;
-  function opponentAtlas(image){
-    if(alternate?.source===image)return alternate.sheet;
+  function tint(image){
     const sheet=document.createElement('canvas');
     sheet.width=image.naturalWidth;
     sheet.height=image.naturalHeight;
     const ctx=sheet.getContext('2d');
     if(!ctx)return image;
     ctx.drawImage(image,0,0);
-    try{
-      // RGB matrix for the original hue-rotate(100deg). Preserve the alpha
-      // edges of the sprite as well as all sixteen animation cells.
-      const pixels=ctx.getImageData(0,0,sheet.width,sheet.height);
-      const data=pixels.data;
-      for(let i=0;i<data.length;i+=4){
-        if(!data[i+3])continue;
-        const r=data[i],g=data[i+1],b=data[i+2];
-        data[i]  =-.13343*r+.13502*g+.99840*b;
-        data[i+1]= .39081*r+.80338*g-.19420*b;
-        data[i+2]=-.52506*r+1.54330*g-.01824*b;
-      }
-      ctx.putImageData(pixels,0,0);
-    }catch{
-      // Readback may be unavailable. Tint only the opaque part of the sheet.
-      ctx.globalCompositeOperation='source-atop';
-      ctx.fillStyle='rgba(0,104,77,.48)';
-      ctx.fillRect(0,0,sheet.width,sheet.height);
-    }
-    alternate={source:image,sheet};
+    ctx.globalCompositeOperation='source-atop';
+    ctx.fillStyle='rgba(0,104,77,.48)';
+    ctx.fillRect(0,0,sheet.width,sheet.height);
     return sheet;
+  }
+  function opponentAtlas(image){
+    if(alternate?.source===image)return alternate.sheet;
+    alternate?.worker?.terminate();
+    alternate?.sheet.close?.();
+    const entry=alternate={source:image,sheet:image,worker:null};
+    function finish(bitmap){
+      entry.worker?.terminate();entry.worker=null;
+      if(alternate===entry)entry.sheet=bitmap||tint(image);
+      else bitmap?.close();
+    }
+    if(typeof Worker==='undefined'||typeof OffscreenCanvas==='undefined'){
+      finish();
+    }else try{
+      const worker=entry.worker=new Worker('palette.js');
+      worker.onmessage=({data})=>finish(data);
+      worker.onerror=()=>finish();
+      worker.postMessage(image.src);
+    }catch{finish();}
+    return entry.sheet;
   }
   let height,floor,size,jump,shake=0;
   const sparks=[];
