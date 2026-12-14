@@ -218,7 +218,7 @@ test('rage caps at five normals and a held premature ultimate cannot auto-fire',
   advance(m,1);
   assert.deepEqual([a.rage,a.canUlt,a.pose],[0,false,13]);
   advance(m,40,ULT);
-  assert.equal(b.hp,265-6*11-53);
+  assert.equal(b.hp,265-(9+10+12+20+9+10)-53);
   assert.equal(a.rage,0);
 });
 
@@ -358,7 +358,7 @@ test('four blocked hits give the defender 30 ticks to counter despite buffered i
   }
   assert.equal(a.canUlt,false);
   advance(m,4,ULT|JUMP|ALT,HIT);
-  assert.equal(a.hp,a.maxHp-11);
+  assert.equal(a.hp,a.maxHp-9);
   assert.equal(b.rage,20);
   advance(m,25,LEFT|JUMP|HIT|SKILL);
   assert.deepEqual([a.fatigue,a.pose,a.y,a.rage,a.cool,a.altCool],[1,16,0,100,0,0]);
@@ -509,4 +509,79 @@ test('eclipse consumes a confirmed prison even during wheel recovery and replace
   assert.equal(m.roundWinner,0);
   advance(m,intermission);
   assert.deepEqual(m.fighters.map(f=>[f.pose,f.reversal,f.orb]),[[0,0,-1],[0,0,-1]]);
+});
+
+test('Chixiao chooses one branch per string, with identical tap and hold timing on both seats',()=>{
+  for(const [seed,branch] of [[1,1],[12345,-1]])for(const seat of [0,1])for(const tap of [false,true]){
+    const m=new Match(0,0,seed);
+    advance(m,countdown);
+    const a=m.fighters[seat],b=m.fighters[1-seat];
+    a.x=b.x-a.dir*108;
+    const hits=[];
+    let branchSeed;
+    for(let i=0;i<=54;i++){
+      const key=!tap||i%16===0?HIT:0;
+      advance(m,1,seat?0:key,seat?key:0);
+      branchSeed??=m.strikeSeed;
+      assert.equal(m.strikeSeed,branchSeed);
+      if(b.hit===m.tick)hits.push([i,b.blow,b.damage]);
+    }
+    assert.deepEqual(hits,[[3,branch,9],[19,2*branch,10],[35,3*branch,12],[54,4*branch,20]]);
+    assert.deepEqual([a.rage,b.hp,b.lock,b.pose],[80,214,branch>0?24:32,branch>0?23:24]);
+    const x=b.x;
+    advance(m,b.lock);
+    assert.equal(b.pose,0);
+    assert.equal(b.x,branch>0?x+55*a.dir:x);
+  }
+});
+
+test('a gap, miss, intervening skill, received hit, or block breaks the string',()=>{
+  for(const reason of ['timeout','miss','skill','hit','guard']){
+    const m=closeRange(0,1),[a,b]=m.fighters;
+    advance(m,4,HIT);
+    assert.ok(a.linkUntil>m.tick);
+    if(reason==='timeout')advance(m,31);
+    if(reason==='miss'){
+      b.x=900;
+      advance(m,12);advance(m,1,HIT);advance(m,16);
+    }
+    if(reason==='skill'){advance(m,12);advance(m,1,ALT);advance(m,31);}
+    if(reason==='hit'){advance(m,8);advance(m,4,0,HIT);advance(m,10);}
+    if(reason==='guard'){advance(m,12);advance(m,4,HIT,RIGHT);advance(m,13);}
+    assert.equal(a.linkUntil,0,reason);
+    b.x=a.x+77;
+    advance(m,4,HIT);
+    assert.equal(Math.abs(b.blow),1,reason);
+  }
+});
+
+test('only an unguarded fourth punch earns the heavy hit and control respects immunity',()=>{
+  for(const defense of ['guard','whiff','armor','resist']){
+    const m=closeRange(0,2),[a,b]=m.fighters;
+    advance(m,49,HIT);
+    assert.equal(a.rage,60);
+    const hp=b.hp;
+    if(defense==='whiff')b.x=910;
+    if(defense==='armor'){b.buff=4;b.buffLeft=50;}
+    if(defense==='resist')b.resist=55;
+    advance(m,12,HIT,defense==='guard'?RIGHT:0);
+    assert.ok(![23,24].includes(b.pose));
+    const damage={guard:2,whiff:0,armor:10,resist:20}[defense];
+    assert.equal(b.hp,hp-damage);
+    assert.equal(a.rage,damage>=10?80:60);
+    assert.equal(a.linkUntil,0);
+  }
+});
+
+test('fixed stream of ten thousand starters approaches the 70/30 split',()=>{
+  const m=new Match(0,1,87621);
+  let straight=0;
+  for(let i=0;i<10000;i++){
+    m.resetRound(0,1);
+    m.roundTick=countdown;
+    advance(m,1,HIT);
+    if(m.fighters[0].chain===1)straight++;
+  }
+  assert.ok(straight>6800&&straight<7200);
+  console.log('Chixiao starters: A',straight,'C',10000-straight);
 });

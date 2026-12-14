@@ -10,16 +10,22 @@ const ArenaNet=(Arena=>{
     'lastInput','vy','connected','buffered','expires'
   ];
   function decode(state){
-    if(!state?.fightersV1)return state;
+    if(!state?.fightersV1&&!state?.strikes)return state;
     const pair=state.fightersV1;
-    if(!Array.isArray(pair)||pair.length!==2||
-       pair.some(row=>!Array.isArray(row)||row.length!==fields.length))return null;
-    const fighters=pair.map(row=>{
+    if(pair&&(!Array.isArray(pair)||pair.length!==2||
+       pair.some(row=>!Array.isArray(row)||row.length!==fields.length)))return null;
+    const fighters=pair?pair.map(row=>{
       const p={};
       for(let i=0;i<fields.length;i++)p[fields[i]]=row[i];
       return p;
+    }):state.fighters?.map(p=>({...p}));
+    const data=state.strikes;
+    if(!data)return {...state,fighters};
+    if(!Array.isArray(data)||data.length!==7||fighters?.length!==2)return null;
+    fighters.forEach((p,i)=>{
+      p.chain=data[1+3*i];p.linkUntil=data[2+3*i];p.blow=data[3+3*i];
     });
-    return {...state,fighters};
+    return {...state,fighters,strikeSeed:data[0]};
   }
   function keys(mask,seat){
     return seat===1?(mask&~3)|((mask&1)<<1)|((mask&2)>>1):mask;
@@ -219,7 +225,7 @@ const ArenaNet=(Arena=>{
             if(f.tick<=first)break;
           }
         }
-        const sim=new Arena.Match(seed.fighters[0].id,seed.fighters[1].id);
+        const sim=new Arena.Match(seed.fighters[0].id,seed.fighters[1].id,seed.strikeSeed??0);
         sim.tick=seed.tick;sim.roundTick=seed.roundTick;sim.round=seed.round;
         sim.score=seed.score.slice();sim.draws=seed.replay.draws;
         const extra=seed.replay.extra;
@@ -269,7 +275,7 @@ const ArenaNet=(Arena=>{
       if(s.replay)return this.rollback(now);
       if(elapsed>250)return this.renderedTick===s.tick?this.last:s;
       const seat=s.seat;
-      const sim=new Arena.Match(s.fighters[0].id,s.fighters[1].id);
+      const sim=new Arena.Match(s.fighters[0].id,s.fighters[1].id,s.strikeSeed??0);
       sim.combos=false;
       sim.tick=s.tick;
       for(let i=0;i<2;i++){
@@ -301,7 +307,7 @@ const ArenaNet=(Arena=>{
       const fighters=s.fighters.map((p,i)=>{
         const a=sim.fighters[i],last=this.last?.fighters[i];
         // Never predict the end of a hit reaction, stun, launch or fatigue.
-        if(p.pose===7||p.pose===14||p.pose===15||p.fatigue)return p;
+        if(p.pose===7||p.pose===14||p.pose===15||p.pose===Arena.blaze.REELING||p.pose===Arena.blaze.KNOCKED||p.fatigue)return p;
         // Only smooth small network corrections. Hit reactions, knockback,
         // round changes and large corrections apply immediately.
         if(last&&s.tick!==this.renderedTick&&p.hit===last.hit&&
@@ -312,7 +318,7 @@ const ArenaNet=(Arena=>{
         }
         // Damage, scores, meters, cooldowns and ultimate eligibility stay
         // authoritative even if the predicted move would make contact.
-        return {...p,x:a.x,y:a.y,dir:a.dir,age:a.age,pose:a.pose,
+        return {...p,x:a.x,y:a.y,dir:a.dir,age:a.age,pose:a.pose,chain:a.chain,
           orb:a.orb,orbDir:a.orbDir,orbSlot:a.orbSlot};
       });
       this.renderedTick=s.tick;

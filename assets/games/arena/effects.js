@@ -318,6 +318,7 @@ function arenaEffects(g,glow){
     tile(cold?snowball:fireball,-1,0,d,d,1,cold?tick*.093:pulse*.15);
   }
   function melee(p,size){
+    if(p.pose===4&&p.chain)return true;
     if(p.id>1||!duel.ready||!elements.ready)return false;
     const a=p.age,rise=p.pose===9,low=p.pose===10;
     if(!rise&&!low&&p.pose!==4&&p.pose!==5)return false;
@@ -523,12 +524,58 @@ function arenaEffects(g,glow){
     return p.damage===damage||(id===4&&p.damage===Math.floor(damage*1.5))||
       (p.buff===4&&paintedCast(attacker)&&p.damage===Math.ceil(damage/2));
   }
+  // Small contact stars on hits one to three. Only a confirmed fourth
+  // contact lights up the full horizontal burst or the floor fracture.
+  function strikeImpact(p,i,x,y,size,age,attacker){
+    const n=Math.abs(p.blow),slam=p.blow===-4;
+    if(age>=(n===4?25:6))return;
+    const dir=attacker.x<x?1:-1;
+    if(impactOrigins[i]?.tick!==p.hit||impactOrigins[i].blow!==p.blow){
+      const level=slam ? .09 : p.blow===2 ? .43 : n===3 ? .73 : n===4 ? .55 : .62;
+      impactOrigins[i]={tick:p.hit,blow:p.blow,x:x-dir*size*(n===4&&!slam ? .035 : .14),y:y-size*level,dir};
+    }
+    const origin=impactOrigins[i];
+    g.save();g.translate(origin.x,origin.y);g.scale(origin.dir*size/150,size/150);
+    if(n===4){
+      const u=clamp(age/13),fade=1-u*u;
+      if(slam){
+        solarTile(8,0,12,197+106*u,61+25*u,clamp((25-age)/15));
+        solarTile(7,0,-21,131+115*u,96+24*u,fade);
+        if(!lean){
+          solarTile(3,-9,-58,60,153,clamp((9-age)/6),2.64);
+          embers(age,103,106,fade);
+        }
+      }else{
+        if(elements.ready)tile(flame,-41,2,109,45,fade*.84);
+        solarTile(7,36,0,102+65*u,100+59*u,fade,Math.PI/2);
+        if(!lean){
+          solarTile(4,0,0,61,84,fade,-Math.PI/2);
+          g.globalAlpha=fade*.8;
+          for(let j=0;j<9;j++){
+            const angle=(j-4)*.26;
+            shard(34+u*90*Math.cos(angle),Math.sin(angle)*(33+u*71),18-12*u,1.8,angle,'#ffce48');
+          }
+        }
+      }
+    }
+    const flash=clamp(1-age/(n===4?9:6));
+    if(flash>0){
+      g.globalAlpha=flash;
+      for(let j=0;j<6;j++){
+        const a=j*tau/6+p.blow*.27;
+        const r=(j%2?12:21)*(n===4?2.2:.69+.11*n)*flash;
+        shard(Math.cos(a)*r*.55,Math.sin(a)*r*.55,r,n===4?5:2.6,a,j%2?'#ffaa28':'#fff5c2');
+      }
+    }
+    g.restore();
+  }
   // Keep the burst anchored at contact rather than dragging it with knockback.
   function impact(p,i,x,y,size,tick,attacker){
     const age=tick-p.hit;
+    if(p.blow&&!p.blocked&&age>=0)return strikeImpact(p,i,x,y,size,age,attacker);
     if(p.hit<0||age<0||age>=17||(p.pose===LIFTED&&age>5))return;
     const block=p.blocked??!p.damage;
-    if(impactOrigins[i]?.tick!==p.hit){
+    if(impactOrigins[i]?.tick!==p.hit||impactOrigins[i].blow){
       impactOrigins[i]={tick:p.hit,x:x+size*p.dir*(block ? .36 : .2),y:y-size*(attacker.pose===10 ? .18 : .53),dir:p.dir};
     }
     const origin=impactOrigins[i],heavy=p.damage>=16;

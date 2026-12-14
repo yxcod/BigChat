@@ -575,3 +575,25 @@ test('blaze reversal survives a checkpoint between retreat and throw on either s
     assert.equal(old.sample(16).fighters[seat].pose,6);
   }
 });
+
+test('named and compact checkpoints continue the same fourth hit without a second roll',()=>{
+  for(const seed of [1,12345])for(const seat of [0,1]){
+    const m=new Arena.Match(0,0,seed);
+    m.roundTick=m.tick=180;
+    m.fighters[0].x=401;m.fighters[1].x=488;
+    for(let i=0;i<44;i++){m.input(seat,STRIKE);m.step();}
+    const raw=replayFrame(m,seat);
+    raw.strikes=[m.strikeSeed,...m.fighters.flatMap(f=>[f.chain,f.linkUntil,f.blow])];
+    delete raw.strikeSeed;
+    for(const f of raw.fighters){delete f.chain;delete f.linkUntil;delete f.blow;}
+    const packet=decode(raw);
+    const play=new Playback();
+    play.ping=0;play.receive(packet,0);
+    const future=play.sample(185);
+    const [a,b]=[future.fighters[seat],future.fighters[1-seat]];
+    assert.deepEqual([a.chain,b.pose,b.hp],[seed===1?4:-4,seed===1?23:24,214]);
+    const packed=decode({fightersV1:[Array(32).fill(0),Array(32).fill(0)],strikes:raw.strikes});
+    assert.equal(packed.fighters[seat].chain,seed===1?3:-3);
+    assert.equal(packed.strikeSeed,m.strikeSeed);
+  }
+});

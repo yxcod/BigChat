@@ -10,9 +10,17 @@ const Arena = (() => {
   const casts=[SPECIAL,BURST,SECRET,FINISHER];
   const DRAGON=17,WHEEL=18,TRAPPED=19,ECLIPSE=20,SEALED=21,LIFTED=22;
   const reversalTicks=16,wheelBuffer=1024,wheelSpeed=13,trapTicks=90,eclipseHit=38,eclipseDuration=54;
-  const blaze={DRAGON,WHEEL,TRAPPED,ECLIPSE,SEALED,LIFTED,eclipseHit,eclipseDuration};
+  const REELING=23,KNOCKED=24,comboDamage=[0,9,10,12,20],linkWindow=rate/2;
+  const blaze={DRAGON,WHEEL,TRAPPED,ECLIPSE,SEALED,LIFTED,REELING,KNOCKED,eclipseHit,eclipseDuration};
+  // xorshift32 mirrors the match on the server, including on rollback.
+  function opener(match){
+    let x=match.strikeSeed;
+    x^=x<<13;x^=x>>>17;x^=x<<5;
+    match.strikeSeed=x>>>0;
+    return match.strikeSeed<3006477107?1:-1;
+  }
   const bound=p=>p===TRAPPED||p===SEALED;
-  const controlled=p=>bound(p)||p===LIFTED||p===LAUNCHED||p===STUNNED;
+  const controlled=p=>bound(p)||p===LIFTED||p===LAUNCHED||p===STUNNED||p===REELING||p===KNOCKED;
   // Power is speed, wave radius or buff duration. Control is stun ticks or negative launch speed.
   const moveSpec=(name,kind,damage,power,control,cooldown=0)=>({name,kind,damage,power,control,cooldown});
   const heroes=[
@@ -61,7 +69,8 @@ const Arena = (() => {
   ];
   const durations=[0,0,0,0,0,21,30,8,0,26,23,30,30,38,0,0,0,36,30,0,eclipseDuration];
   function duration(f){
-    if(f.pose===PUNCH)return f.buff===Haste?10:heroes[f.id].tempo;
+    if(f.pose===PUNCH)return Math.abs(f.chain)===4?26:f.buff===Haste?10:heroes[f.id].tempo;
+    if(f.pose===HURT&&Math.abs(f.blow)===3)return 12;
     return controlled(f.pose)?f.lock:durations[f.pose]||0;
   }
   function canUlt(f,trapped=false){
@@ -81,15 +90,17 @@ const Arena = (() => {
     const hp=heroes[id].hp;
     return {id,x,dir,y:0,vy:0,hp,maxHp:hp,pose:IDLE,age:0,cool:0,orb:-1,orbDir:1,
       rage:0,altCool:0,orbSlot:0,orbDamage:0,buff:0,buffLeft:0,lock:0,resist:0,canUlt:false,
-      pressure:0,pressureUntil:0,fatigue:0,blocked:false,reversal:0,
+      pressure:0,pressureUntil:0,fatigue:0,blocked:false,reversal:0,chain:0,linkUntil:0,blow:0,
       held:0,pressed:0,lastInput:0,hit:-1,damage:0,connected:false,buffered:0,expires:0};
   }
   function pose(p,value){
     if(p.pose!==value){p.pose=value;p.age=0;p.connected=false;}
   }
-  function move(f,dir,tick,combos){
+  function move(f,dir,match){
+    const {tick,combos}=match;
     const hero=heroes[f.id];
     f.age++;
+    if(f.blow&&tick-f.hit>32)f.blow=0;
     if(tick>f.pressureUntil)f.pressure=0;
     if(f.fatigue)f.fatigue--;
     if(f.cool)f.cool--;
@@ -139,9 +150,19 @@ const Arena = (() => {
           const dragon=combos&&!f.id&&action===0&&(keys&UP);
           pose(f,wheel?WHEEL:dragon?DRAGON:casts[action]);
           f[cool]=hero.moves[button].cooldown;
-        }else if(keys&HIT)pose(f,air?KICK:keys&UP?RISING:keys&LOW?SWEEP:PUNCH);
+        }else if(keys&HIT){
+          pose(f,air?KICK:keys&UP?RISING:keys&LOW?SWEEP:PUNCH);
+          if(!f.id&&f.pose===PUNCH&&match.strikeSeed){
+            f.chain=tick<=f.linkUntil?f.chain+Math.sign(f.chain):opener(match);
+            f.linkUntil=0;
+          }
+        }
         else pose(f,air?AIR:dx?WALK:IDLE);
       }
+    }else if(f.pose===PUNCH&&Math.abs(f.chain)>1&&f.age<=3){
+      f.x+=4*f.dir;
+    }else if(f.pose===REELING&&f.age>=6&&f.age<16){
+      f.x-=(16-f.age)*f.dir;
     }else if(f.pose===DRAGON){
       if(f.age===4)f.vy=15;
       if(f.age<=7&&!f.connected)f.x+=5*f.dir;
@@ -157,6 +178,7 @@ const Arena = (() => {
         f.orbDamage=boost(f,skill.damage);
       }
     }
+    if(f.chain&&f.pose!==PUNCH&&(f.pose>WALK||tick>f.linkUntil))f.chain=f.linkUntil=0;
     f.x=clamp(f.x);
     if(f.vy||f.y){
       f.y=Math.max(0,f.y+f.vy);
@@ -168,8 +190,9 @@ const Arena = (() => {
   function previewStep(match,seat,advanceOpponent){
     const [a,b]=match.fighters,d=a.x<=b.x?1:-1;
     const me=match.fighters[seat],other=match.fighters[1-seat],dir=seat?-d:d;
-    move(me,dir,++match.tick,match.combos);
-    if(advanceOpponent)move(other,-dir,match.tick,match.combos);
+    match.tick++;
+    move(me,dir,match);
+    if(advanceOpponent)move(other,-dir,match);
     if(me.y<85&&other.y<85&&Math.abs(me.x-other.x)<64){
       me.x=clamp(other.x-dir*64);
     }
@@ -195,7 +218,15 @@ const Arena = (() => {
       if(skill.kind===Wave&&Math.abs(dx)<=skill.power&&o.y<125)damage=skill.damage;
       control=skill.control;
     }else if(dx>=0){
-      if(f.pose===PUNCH&&f.age>=3&&f.age<=7&&dx<=108&&Math.abs(dy)<80)damage=hero.punch;
+      const start=Math.abs(f.chain)===4?6:3;
+      if(f.pose===PUNCH&&f.age>=start&&f.age<=start+4&&dx<=108&&Math.abs(dy)<80){
+        if(f.chain&&o.pose!==GUARD){
+          f.connected=true;
+          const lock=f.chain===4?24:f.chain===-4?32:0;
+          return {damage:comboDamage[Math.abs(f.chain)],control:lock,normal:true,effect:PUNCH,blow:f.chain};
+        }
+        damage=hero.punch;
+      }
       if(f.pose===KICK&&f.age>=2&&f.age<=16&&dx<=125&&dy>=-145&&dy<=70)damage=14;
       if(f.pose===RISING&&f.age>=4&&f.age<=13&&dx<=105&&dy<=150){damage=16;control=-11;}
       if(f.pose===SWEEP&&f.age>=5&&f.age<=12&&dx<=139&&o.y<28)damage=13;
@@ -207,19 +238,25 @@ const Arena = (() => {
   function takeHit(f,hit,away,tick){
     if(!hit||!f.hp)return;
     f.hit=tick;
+    f.blow=hit.blow||0;
     f.blocked=f.pose===GUARD;
     const damage=f.buff===Armor?Math.ceil(hit.damage/2):hit.damage;
     f.damage=f.blocked?Math.max(1,Math.floor((damage*15+50)/100)):damage;
     if(f.buff!==Armor&&!bound(f.pose)&&(f.blocked||(hit.effect!==WHEEL&&hit.effect!==DRAGON)))
-      f.x=clamp(f.x+away*(f.blocked?4:20));
+      f.x=clamp(f.x+away*(f.blocked?4:hit.blow?10:20));
     f.hp=Math.max(0,f.hp-f.damage);
     if(!f.hp){pose(f,DOWN);return;}
     if(f.blocked)return;
+    f.chain=f.linkUntil=0;
     f.pressure=0;
     if(f.buff===Armor||f.pose===FINISHER||f.pose===ECLIPSE||controlled(f.pose))return;
     if(hit.control&&!f.resist){
       f.rage=Math.max(0,f.rage-15);
-      if(hit.effect===WHEEL){
+      if(hit.effect===PUNCH){
+        f.dir=-away;f.lock=hit.control;
+        if(hit.blow<0)f.y=f.vy=0;
+        pose(f,hit.blow>0?REELING:KNOCKED);
+      }else if(hit.effect===WHEEL){
         f.y=f.vy=0;f.lock=trapTicks;pose(f,TRAPPED);
       }else if(hit.effect===DRAGON){
         f.dir=-away;f.y=hit.height+28;f.vy=-hit.control;f.lock=0;
@@ -246,7 +283,7 @@ const Arena = (() => {
   }
   function burn(f,tick){
     if(f.pose!==TRAPPED||!f.age||f.age%15)return;
-    f.hp=Math.max(0,f.hp-3);f.hit=tick;f.damage=3;f.blocked=false;
+    f.hp=Math.max(0,f.hp-3);f.hit=tick;f.damage=3;f.blocked=false;f.blow=0;
     if(!f.hp)pose(f,DOWN);
   }
   function ignite(f,target,dir){
@@ -255,7 +292,8 @@ const Arena = (() => {
     target.lock=eclipseHit+6;target.resist=Math.max(target.resist,target.lock+rate);
   }
   class Match {
-    constructor(first,second){
+    constructor(first,second,seed=(Math.random()*4294967296>>>0)||1){
+      this.strikeSeed=seed; // zero is reserved for pre-combo servers
       this.combos=true;
       this.tick=0;this.winnerSeat=-2;this.score=[0,0];this.draws=0;
       this.resetRound(first,second);
@@ -298,7 +336,7 @@ const Arena = (() => {
       }
       const d=a.x<=b.x?1:-1;
       ignite(a,b,d);ignite(b,a,-d);
-      move(a,d,this.tick,this.combos);move(b,-d,this.tick,this.combos);
+      move(a,d,this);move(b,-d,this);
       if(a.y<85&&b.y<85&&Math.abs(a.x-b.x)<64){
         const mid=Math.max(80,Math.min(920,Math.floor((a.x+b.x)/2)));
         if(bound(a.pose))b.x=clamp(a.x+d*64);
@@ -308,7 +346,10 @@ const Arena = (() => {
       const hits=[contact(b,a),contact(a,b)];
       for(let i=0;i<2;i++){
         const attacker=this.fighters[1-i];
-        if(hits[i]?.normal&&this.fighters[i].pose!==GUARD)attacker.rage=Math.min(100,attacker.rage+20);
+        if(hits[i]?.normal&&this.fighters[i].pose!==GUARD){
+          attacker.rage=Math.min(100,attacker.rage+20);
+          if(hits[i].blow&&Math.abs(hits[i].blow)<4)attacker.linkUntil=this.tick+linkWindow;
+        }
       }
       burn(a,this.tick);burn(b,this.tick);
       takeHit(a,hits[0],-d,this.tick);takeHit(b,hits[1],d,this.tick);
@@ -334,7 +375,7 @@ const Arena = (() => {
   // the player's hit reactions, airborne physics or any cooldowns.
   function stopBot(match){
     const f=match.fighters[1];
-    f.held=f.pressed=f.buffered=f.expires=f.reversal=0;
+    f.held=f.pressed=f.buffered=f.expires=f.reversal=f.chain=f.linkUntil=0;
     f.orb=-1;
     if([WALK,GUARD,PUNCH,KICK,RISING,SWEEP,DRAGON,WHEEL,ECLIPSE,...casts].includes(f.pose))
       pose(f,f.y||f.vy?AIR:IDLE);

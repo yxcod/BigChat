@@ -1,6 +1,6 @@
 'use strict';
 const ArenaArt=(()=>{
-  const {DRAGON,WHEEL,TRAPPED,ECLIPSE,SEALED,LIFTED,eclipseDuration}=Arena.blaze;
+  const {DRAGON,WHEEL,TRAPPED,ECLIPSE,SEALED,LIFTED,REELING,KNOCKED,eclipseDuration}=Arena.blaze;
   const canvas=document.getElementById('stage'),g=canvas.getContext('2d');
   const sprites=Arena.heroes.map(({file:name})=>{
     const img=new Image();
@@ -9,7 +9,10 @@ const ArenaArt=(()=>{
   });
   // Never read back pixels or create a full bitmap on the input thread.
   // Show the normal sprite during warmup, then swap the opponent only.
-  let alternate;
+  const strikes=new Image(),alternates=[null,null];
+  strikes.decoding='async';strikes.fetchPriority='low';strikes.src='strikes.webp';
+  let strikeReady=false;
+  strikes.decode().then(()=>{strikeReady=true;},()=>{});
   function tint(image){
     const sheet=document.createElement('canvas');
     sheet.width=image.naturalWidth;
@@ -23,13 +26,14 @@ const ArenaArt=(()=>{
     return sheet;
   }
   function opponentAtlas(image){
+    const index=image===strikes?1:0,alternate=alternates[index];
     if(alternate?.source===image)return alternate.sheet;
     alternate?.worker?.terminate();
     alternate?.sheet.close?.();
-    const entry=alternate={source:image,sheet:image,worker:null};
+    const entry=alternates[index]={source:image,sheet:image,worker:null};
     function finish(bitmap){
       entry.worker?.terminate();entry.worker=null;
-      if(alternate===entry)entry.sheet=bitmap||tint(image);
+      if(alternates[index]===entry)entry.sheet=bitmap||tint(image);
       else bitmap?.close();
     }
     if(typeof Worker==='undefined'||typeof OffscreenCanvas==='undefined'){
@@ -69,6 +73,22 @@ const ArenaArt=(()=>{
   // a crouch, not a passing stride. Keep a common ground line for both feet.
   const runAnchors=[[63,69],[54,59],[63,67],[62,68],[66,67],[61,66],[65,68]];
   const strideTicks=6;
+  // Crops, waist anchors and foot baselines from the separate punch atlas.
+  const punches=[
+    [28,4,366,405,179,402],[428,96,420,312,613,400],[878,8,340,401,1031,401],
+    [0,458,439,360,175,807],[449,425,345,394,602,809],[847,426,375,393,1009,808],
+    [50,836,332,416,201,1241],[425,823,359,425,596,1241],[806,931,425,317,996,1239]
+  ];
+  function strikeCel(p){
+    if(p.pose!==4||!p.chain||!strikeReady)return null;
+    const n=Math.abs(p.chain);
+    if(n===4){
+      if(p.age<6)return p.chain<0?punches[7]:null;
+      if(p.age>17)return null;
+      return punches[p.chain<0?8:3];
+    }
+    return p.age>=3&&p.age<10?punches[p.chain<0?n+3:n-1]:null;
+  }
   function frame(p,result){
     if(result===1)return 15;
     if(result===-1)return 14;
@@ -76,11 +96,11 @@ const ArenaArt=(()=>{
       case DRAGON:return p.age<4?5:p.age<22?15:p.age<32?6:5;
       case WHEEL:return p.age<8?11:p.age<21?12:10;
       case ECLIPSE:return p.age<6?11:p.age<26?15:p.age<41?12:5;
-      case TRAPPED:case SEALED:case LIFTED:return 13;
+      case TRAPPED:case SEALED:case LIFTED:case REELING:case KNOCKED:return 13;
       case 1:return 2+Math.floor((p.stride??p.age)/strideTicks)%2;
       case 2:return 4;
       case 3:return p.age<3?5:6;
-      case 4:return p.age<3?8:p.age<=7?9:10;
+      case 4:return Math.abs(p.chain)===4?(p.age<6?11:p.age<=17?9:10):p.age<3?8:p.age<=7?9:10;
       case 5:return p.age<2?6:7;
       case 6:case 11:case 12:case 13:{
         const kind=Arena.heroes[p.id].moves[Arena.casts.indexOf(p.pose)].kind;
@@ -109,6 +129,7 @@ const ArenaArt=(()=>{
     }
   }
   function reset(){
+    freeze=null;finishAge=0;
     sounds.forEach(s=>s.clear());
     fx.reset();sparks.length=0;lastHit.fill(-1);lastPose.fill(-1);shake=0;
   }
@@ -219,15 +240,19 @@ const ArenaArt=(()=>{
       lastHit[i]=p.hit;
       if(p.hit>=0&&tick-p.hit<10&&once(i,'hit',p.hit)){
         const blocked=p.blocked??!p.damage;
-        if(!fx.paintedHit(p,attacker))burst(x+28*p.dir,y-size*.54,blocked?'#63daff':'#ffb342',blocked?6:13);
-        shake=Math.max(shake,blocked?1:p.damage>15?8:4);
-        if(blocked){tone(1020,570,.09);tone(630,285,.16);}
+        const n=Math.abs(p.blow||0);
+        if(!n&&!fx.paintedHit(p,attacker))burst(x+28*p.dir,y-size*.54,blocked?'#63daff':'#ffb342',blocked?6:13);
+        shake=Math.max(shake,n===4?11:n?n:blocked?1:p.damage>15?8:4);
+        if(n===4){
+          tone(186,43,.21);tone(p.blow>0?92:70,32,.34);tone(610,88,.067);
+        }else if(n)tone(239-n*27,70-n*7,.062+.014*n);
+        else if(blocked){tone(1020,570,.09);tone(630,285,.16);}
         else tone(125,45,.14);
       }
     }
     const changed=lastPose[i]!==p.pose;
     lastPose[i]=p.pose;
-    if(changed&&once(i,p.pose,tick-p.age)){
+    if((changed||p.pose===4&&p.chain)&&once(i,p.pose,tick-p.age)){
       if(p.pose===ECLIPSE){
         tone(120,720,.55);tone(54,180,.63);
       }else if(p.pose===DRAGON)tone(140,950,.29);
@@ -241,6 +266,7 @@ const ArenaArt=(()=>{
       else if(p.pose===14)tone(145,520,.28);
       else if(p.pose===15)tone(940,455,.32);
       else if(p.pose===9||p.pose===10)tone(p.pose===9?200:620,p.pose===9?920:120,.17);
+      else if(p.pose===4&&Math.abs(p.chain)===4)tone(98,380,.105);
       else if(p.pose===4||p.pose===5)tone(240,70,.07);
     }
     g.save();
@@ -257,6 +283,18 @@ const ArenaArt=(()=>{
       if(!result&&p.pose===2){
         const recoil=p.blocked&&p.hit>=0?Math.max(0,1-(tick-p.hit)/9):0;
         g.translate(-9*recoil,Math.sin(p.age*.34)*1.8);
+      }else if(!result&&p.pose===KNOCKED){
+        const fall=Math.min(1,.78+p.age/11,(p.lock-p.age)/7);
+        g.translate(-size*.12*fall,size*(.055*fall-.055*Math.sin(fall*Math.PI)));
+        g.translate(0,-size*.45);g.rotate(-1.27*fall);g.translate(0,size*.45);
+      }else if(!result&&p.pose===REELING){
+        const recoil=Math.min(1,(p.lock-p.age)/10);
+        g.translate(0,-size*.45);g.rotate(-.31*recoil);g.translate(0,size*.45);
+      }else if(!result&&p.pose===7&&p.blow){
+        const recoil=Math.min(1,(8-p.age)/5);
+        g.translate(0,-size*.36);
+        g.rotate((p.blow===2 ? .24 : -.12)*Math.max(0,recoil));g.translate(0,size*.36);
+        if(p.blow===2)g.translate(0,-size*.068*Math.max(0,recoil));
       }else if(!result&&p.pose===DRAGON&&k===15){
         g.translate(size*.09,0);g.rotate(.09);
       }else if(!result&&p.pose===ECLIPSE&&k===12){
@@ -277,10 +315,19 @@ const ArenaArt=(()=>{
         g.translate(0,size*.12);
         g.rotate(.23);
       }else if(!result&&p.pose===4){
-        g.translate(Math.sin(p.age*Math.PI/hero.tempo)*size*.055,0);
+        g.translate(Math.sin(p.age*Math.PI/(Math.abs(p.chain)===4?26:hero.tempo))*size*.055,0);
       }
-      const sheet=mirror?opponentAtlas(image):image;
-      g.drawImage(sheet,col*w,row*h,w,h,-size*origin,-size*foot+lift,size,size);
+      const cel=!result&&strikeCel(p);
+      if(cel){
+        const [sx,sy,sw,sh,cx,base]=cel,scale=size/425;
+        const lunge=p.chain===3||p.chain===-3 ? size*.14 : 0;
+        if(p.chain===-3)g.rotate(.145);
+        g.drawImage(mirror?opponentAtlas(strikes):strikes,sx,sy,sw,sh,
+          (sx-cx)*scale+lunge,(sy-base)*scale,sw*scale,sh*scale);
+      }else{
+        const sheet=mirror?opponentAtlas(image):image;
+        g.drawImage(sheet,col*w,row*h,w,h,-size*origin,-size*foot+lift,size,size);
+      }
       g.restore();
       if(!result&&!fx.melee(p,size)&&(p.pose===9||p.pose===10))trail(p,color);
     }
@@ -289,7 +336,7 @@ const ArenaArt=(()=>{
     if(p.pose===2&&!result)fx.shield(p,size,tick);
     if(p.pose===16&&!result)fx.tired(p,size,tick);
     g.restore();
-    if(!result && p.y<20 && own && p.pose!==15 && p.pose!==TRAPPED && p.pose!==SEALED && !p.fatigue){
+    if(!result && p.y<20 && own && p.pose!==15 && p.pose!==TRAPPED && p.pose!==SEALED && p.pose!==KNOCKED && !p.fatigue){
       g.fillStyle='#ffed76';g.strokeStyle='#28142e';g.lineWidth=2;
       const top=y-size-5+Math.sin(t*.006)*3;
       g.beginPath();g.moveTo(x-10,top-13);g.lineTo(x+10,top-13);g.lineTo(x,top);g.closePath();g.fill();g.stroke();
@@ -312,13 +359,38 @@ const ArenaArt=(()=>{
     const label=(blocked?'格挡 ':'')+(p.damage?'-'+p.damage:'');
     g.strokeText(label,0,0);g.fillText(label,0,0);g.restore();
   }
+  // Hold just the two rendered poses. The input queue, match clock, HUD,
+  // effects and network playback continue advancing through impact.
+  let freeze=null,finishAge=0;
+  function contactFrame(pair,tick){
+    if(freeze){
+      const p=pair[freeze.seat];
+      if(p.hit===freeze.hit&&p.blow===freeze.blow&&tick>=p.hit&&tick<freeze.end&&
+          pair.every((f,i)=>f.pose===freeze.pair[i].pose&&f.hit===freeze.pair[i].hit))
+        return freeze.pair;
+      freeze=null;
+    }
+    for(let i=0;i<2;i++){
+      const p=pair[i];
+      if(!p.blow||p.blocked)continue;
+      const end=p.hit+[0,2,2,3,6][Math.abs(p.blow)];
+      if(tick<p.hit||tick>=end)continue;
+      freeze={seat:i,hit:p.hit,blow:p.blow,end,pair:pair.map(f=>({...f}))};
+      return freeze.pair;
+    }
+    return pair;
+  }
   function draw(state,seat,t,dt){
     fx.budget(dt,state.fighters[0].pose===13&&state.fighters[1].pose===13);
     g.clearRect(0,0,1000,height);
     g.save();
     if(shake>0){g.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake=Math.max(0,shake-dt*.03);}
     const winner=state.winnerSeat!==-2?state.winnerSeat:state.roundWinner;
-    const done=winner!==-2;
+    const ko=winner!==-2&&state.fighters.some(p=>!p.hp&&Math.abs(p.blow)===4);
+    finishAge=ko?finishAge+dt*.06:0;
+    const done=winner!==-2&&(!ko||finishAge>22);
+    const tick=ko?Math.max(...state.fighters.map(f=>f.hit))+Math.floor(finishAge):state.tick;
+    const pair=done?state.fighters:contactFrame(state.fighters,tick);
     if(!done){
       let dim=0;
       for(const p of state.fighters){
@@ -330,7 +402,7 @@ const ArenaArt=(()=>{
         g.globalAlpha=1;
       }
     }
-    const xy=state.fighters.map(p=>{
+    const xy=pair.map(p=>{
       const x=p.x,y=done?0:p.y;
       g.fillStyle='#07082099';g.beginPath();
       g.ellipse(x,floor+1,Math.max(1,size*.43-y*.13),11,0,0,Math.PI*2);g.fill();
@@ -341,13 +413,25 @@ const ArenaArt=(()=>{
     if(!done)for(let i=0;i<2;i++)fx.finisher(state.fighters[i],i,state.tick,size,floor);
     for(let i=0;i<2;i++)fx.prison(state.fighters[i],state.fighters[1-i],i,state.tick,size,floor,false,done,dt);
     for(const i of [1-seat,seat]){
-      const p=state.fighters[i],result=done?(winner===i?1:-1):0;
-      actor(p,i,...xy[i],t,result,i!==seat&&p.id===state.fighters[seat].id,i===seat,state.tick,state.fighters[1-i]);
+      const p=pair[i],result=done?(winner===i?1:-1):0;
+      actor(p,i,...xy[i],t,result,i!==seat&&p.id===pair[seat].id,i===seat,tick,pair[1-i]);
     }
     for(let i=0;i<2;i++)fx.prison(state.fighters[i],state.fighters[1-i],i,state.tick,size,floor,true,done,dt);
-    if(!done)state.fighters.forEach((p,i)=>{
-      fx.impact(p,i,...xy[i],size,state.tick,state.fighters[1-i]);
-      damageNumber(p,...xy[i],state.tick);
+    if(!done)pair.forEach((p,i)=>{
+      fx.impact(p,i,...xy[i],size,tick,pair[1-i]);
+      damageNumber(p,...xy[i],tick);
+      const n=Math.abs(p.blow||0),a=tick-p.hit;
+      if(n>=2&&a>=0&&a<22){
+        g.save();
+        g.globalAlpha=Math.min(1,(22-a)/7);
+        g.translate(i===seat?747:253,height*.303);
+        g.scale(Math.min(1,size/150),Math.min(1,size/150));
+        g.textAlign='center';g.lineJoin='round';g.lineWidth=5;g.strokeStyle='#2d1024';
+        g.font=n===4?'italic 900 32px sans-serif':'italic 900 23px sans-serif';
+        g.fillStyle=n===4?'#ffdb59':'#fff2d9';
+        g.strokeText(n+' HIT',0,0);g.fillText(n+' HIT',0,0);
+        g.restore();
+      }
     });
     g.globalCompositeOperation='lighter';
     const step=dt/16.67;

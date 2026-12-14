@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id);
 const params=new URLSearchParams(location.search);
 const online=params.get('mode')==='online';
-const {TRAPPED,SEALED,LIFTED}=Arena.blaze;
+const {TRAPPED,SEALED,LIFTED,REELING,KNOCKED}=Arena.blaze;
 const blazeEnabled=()=>!online||!!view?.replay?.blaze;
 const motion=new ArenaNet.MotionView();
 const playback=online?new ArenaNet.Playback():null;
@@ -70,7 +70,7 @@ function tone(a,b,length){
   node.type='triangle';
   node.frequency.setValueAtTime(a,t);node.frequency.exponentialRampToValueAtTime(b,t+length);
   gain.gain.setValueAtTime(.22,t);gain.gain.exponentialRampToValueAtTime(.001,t+length);
-  node.connect(gain).connect(audio.destination);node.start();node.stop(t+length);
+  node.connect(gain).connect(audio.destination);node.start(t);node.stop(t+length);
 }
 // Dispatch the first pad input before starting the browser audio context.
 document.addEventListener('pointerdown',()=>{
@@ -118,7 +118,7 @@ function selectionDetail(){
   for(const button of document.querySelectorAll('[data-hero]'))
     button.setAttribute('aria-pressed',String(+button.dataset.hero===pick));
   $('brief').style.setProperty('--accent',hero.color);
-  $('brief').innerHTML='<div class="stats"><b>'+hero.role+'</b>　生命 '+hero.hp+'　拳力 '+hero.punch+
+  $('brief').innerHTML='<div class="stats"><b>'+hero.role+'</b>　生命 '+hero.hp+'　拳力 '+(hero.file==='blaze'?'9–20':hero.punch)+
     '　移速 '+hero.speed+'　<span>'+hero.style+'</span></div>'+
     '<div class="tech">技能　'+hero.moves[0].name+' / '+hero.moves[1].name+
     '　　秘技　↓＋'+hero.moves[0].name+' · '+hero.moves[2].name+'</div>'+
@@ -182,6 +182,7 @@ function settings(){
     '<b>秘技 '+secret.name+'</b>　下推＋'+first.name+'　'+describe(secret)+'，与'+first.name+'共用冷却<br>'+
     '<b>大招 '+ultimate.name+'</b>　'+hero.ultimate+'<br>'+
     (hero.file==='blaze'&&blazeEnabled()?
+      ((!online||view?.strikes)?'<b>四连击</b>　连按或按住普攻，连中四击后崩拳击退（70%）或重砸击倒（30%）。<br>':'')+
       '<b>烈焰升龙拳</b>　上推＋炎突，挑空敌人。<br>'+
       '<b>焰轮囚阵</b>　后退后迅速前推＋焰轮，困敌灼烧 1.5 秒。<br>'+
       '<b>焰狱坠日</b>　囚阵困敌时满怒按大招，消耗囚阵造成 80 伤害。<br>':'')+
@@ -303,6 +304,7 @@ function hud(t,display){
       const status=p.fatigue?'疲劳 '+(Math.ceil(p.fatigue*10/Arena.rate)/10).toFixed(1)+'s':
         p.pose===2?(oldGuard?'格挡':'后退格挡'):p.pressure?'被挡 '+p.pressure+'/'+Arena.pressureLimit:
         p.pose===TRAPPED?'焰囚 '+(Math.ceil((p.lock-p.age)/6)/10).toFixed(1)+'s':
+        p.pose===REELING?'击退':p.pose===KNOCKED?'倒地':
         p.pose===SEALED?'坠日':p.pose===14||p.pose===LIFTED?'击飞':p.pose===15?'眩晕 '+((p.lock-p.age)/60).toFixed(1)+'s':
         p.buffLeft?['','','','','霸体','疾速','增伤','回复'][p.buff]+' '+Math.ceil(p.buffLeft/60)+'s':
         p.resist?'抗控':'';

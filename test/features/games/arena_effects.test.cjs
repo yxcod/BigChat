@@ -171,6 +171,7 @@ test('mirror matches recolor only the opponent without canvas filters or per-fra
 
 test('local elemental layers follow combat ticks without blocking readiness or changing simulation', async()=>{
   const tiles=[];
+  const poses=new Set();
   let depth=0,atlases=0,finish;
   const pending=new Promise(resolve=>{finish=resolve;});
   const gradient={addColorStop(){}};
@@ -179,6 +180,11 @@ test('local elemental layers follow combat ticks without blocking readiness or c
     createLinearGradient:()=>gradient,createRadialGradient:()=>gradient,
     drawImage(image,...coords){
       assert.ok(coords.every(Number.isFinite));
+      if(image.src==='strikes.webp'){
+        const [x,y,w,h]=coords;
+        assert.ok(x>=0&&y>=0&&x+w<=1254&&y+h<=1254);
+        poses.add(x+','+y);
+      }
       const sheet=sheets.indexOf(image.src);
       if(sheet<0)return;
       const [x,y,w,h]=coords;
@@ -256,6 +262,24 @@ test('local elemental layers follow combat ticks without blocking readiness or c
   assert.ok(draw(guard).includes(13));
   assert.ok(!draw(guard).includes(17));
   assert.equal(atlases,4);
+  for(const seed of [1,12345])for(const block of [false,true]){
+    art.reset();
+    const m=new Arena.Match(0,2,seed);
+    m.tick=m.roundTick=180;
+    m.fighters[1].x=m.fighters[0].x+85;
+    for(let i=0;i<90;i++){
+      m.input(0,i<55?16:0);
+      m.input(1,block&&i>=48?2:0);
+      m.step();
+      const layers=draw(m);
+      if(i<54)assert.deepEqual(layers,[]);
+      if(i===54){
+        if(block)assert.ok(!layers.some(id=>id>=27));
+        else assert.ok(layers.includes(34));
+      }
+    }
+  }
+  assert.equal(poses.size,9);
   for(const dt of [16,33]){
     art.reset();
     const combo=new Arena.Match(0,2);
