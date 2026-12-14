@@ -283,6 +283,22 @@ class GlobalUtil {
         );
   }
 
+  bool needsPrivateHistory(
+    String peer, {
+    required int updateTime,
+    required String lastMsgId,
+    required int unreadCount,
+  }) {
+    if (getLatestChatTimestamp(peer) < updateTime) return true;
+    // A local send or clock skew can put the cache ahead of an offline message.
+    final id = int.tryParse(lastMsgId);
+    return unreadCount > 0 &&
+        id != null &&
+        id > 0 &&
+        !_isMessageHidden(peer, id) &&
+        !getChatRecords(peer).any((message) => message.msgId == id);
+  }
+
   void _scheduleChatCacheWrite(String conversationId) {
     _chatCacheWriteTimers[conversationId]?.cancel();
     _chatCacheWriteTimers[conversationId] = Timer(
@@ -328,9 +344,14 @@ class GlobalUtil {
     String conversationId,
     List<Message> messages, {
     bool restoreUnread = false,
+    bool privateHistory = false,
   }) async {
     final visible = _filterHiddenMessages(conversationId, messages);
-    _chatStore.mergeMessages(conversationId, visible);
+    _chatStore.mergeMessages(
+      conversationId,
+      visible,
+      privateHistory: privateHistory,
+    );
     if (restoreUnread) {
       for (final message in visible) {
         // The unread endpoint is authoritative even when a previous socket
@@ -419,7 +440,7 @@ class GlobalUtil {
           .toList();
 
       // 保存到_chatRecords
-      await mergeChatRecords(userName, messages);
+      await mergeChatRecords(userName, messages, privateHistory: true);
 
       debugPrint('成功加载$count条聊天记录');
     } catch (e) {

@@ -88,7 +88,11 @@ class ChatStore {
     _chatRecords[conversationId] = messages;
   }
 
-  void mergeMessages(String conversationId, List<Message> messages) {
+  void mergeMessages(
+    String conversationId,
+    List<Message> messages, {
+    bool privateHistory = false,
+  }) {
     final merged = <int, Message>{
       for (final message in _chatRecords[conversationId] ?? const <Message>[])
         message.msgId: message,
@@ -99,6 +103,15 @@ class ChatStore {
       if (local?.status == MessageStatus.read &&
           local?.isMe == message.isMe &&
           local?.conversationId == message.conversationId) {
+        // A queued callback may have been lost at disconnect. Keep the local
+        // read state, but retry when this chat is visible and connected.
+        if (privateHistory &&
+            !message.isMe &&
+            !message.isRead &&
+            message.msgId > 0 &&
+            message.status == MessageStatus.sent) {
+          addUnreadMessage(conversationId, message.msgId);
+        }
         message.isRead = true;
         message.status = MessageStatus.read;
       }

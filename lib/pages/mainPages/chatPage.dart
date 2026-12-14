@@ -967,8 +967,7 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
         _notifyUnreadCountChanged();
       });
 
-      // 每次只比对服务端会话更新时间与本地最新消息。
-      // 时间未变时只读本地，不再请求完整聊天记录。
+      // 未读会话还需核对最后一条消息是否已补齐。
       await _loadChatRecordsForConversations(conversations, currentUserName);
       await _loadGroupChatRecordsForConversations(
         groupConversations,
@@ -1159,10 +1158,13 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
 
         try {
           await globalUtil.hydrateChatRecords(targetUserName);
-          final cachedTimestamp = globalUtil.getLatestChatTimestamp(
+          if (!mounted || globalUtil.userName != currentUserName) return;
+          if (globalUtil.needsPrivateHistory(
             targetUserName,
-          );
-          if (cachedTimestamp < conversation.updateTime) {
+            updateTime: conversation.updateTime,
+            lastMsgId: conversation.lastMsgId,
+            unreadCount: conversation.unreadCount,
+          )) {
             await globalUtil.loadChatRecords(targetUserName, 100);
           }
 
