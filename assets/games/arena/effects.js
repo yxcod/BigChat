@@ -5,40 +5,215 @@ function arenaEffects(g,glow){
   const tau=2*Math.PI;
   const impactOrigins=[null,null];
   const prism=['#ffdb67','#c3faff','#ffeb9b','#c4ffdf','#fbff81','#bffaff','#ffd3e7'];
-  // One optional local atlas. Never join the sprite/stream readiness barrier.
-  const atlas=new Image();
-  atlas.decoding='async';
-  atlas.fetchPriority='low';
-  atlas.src='elements.webp';
-  let painted=false,lean=0;
-  atlas.decode().then(()=>{painted=true;},()=>{});
+  // The new sheets are optional. Decode asynchronously and never wait on them
+  // when joining a room, sampling input or entering the fight.
+  function loadSheet(src){
+    const img=new Image();
+    img.decoding='async';
+    img.fetchPriority='low';
+    img.src=src;
+    const sheet={img,ready:false};
+    img.decode().then(()=>{sheet.ready=true;},()=>{});
+    return sheet;
+  }
+  const elements=loadSheet('elements.webp'),duel=loadSheet('duel.webp'),crowns=loadSheet('crowns.webp');
+  const sheets=[elements,duel,crowns];
+  let lean=0;
   const flame=0,bow=1,flare=2,lance=3,ice=4,mist=5,bolt=6,field=7,blast=8;
-  const paths=[null,null];
+  const blazeRing=9,fireball=10,fireArc=11,frostRing=12,snowball=13,iceArc=14,phoenix=15,seal=16,lotus=17;
+  const sun=18,stone=19,gale=20,wind=21,storm=22,surf=23,pool=24,bloom=25,petals=26;
+  const paths=[null,null],ultimates=[null,null];
   const clamp=t=>Math.min(1,Math.max(0,t));
-  function budget(dt){
+  function budget(dt,bothCasting){
     // Shed secondary layers immediately after a long frame. Stay lean for
     // a full second of healthy frames to avoid toggling on borderline devices.
     if(dt>20)lean=60;
     else if(lean)lean--;
+    if(bothCasting)lean=Math.max(lean,2);
   }
   function tile(id,x,y,w,h,opacity=1,angle=0){
     if(opacity<=0||w<=0||h<=0)return;
     g.globalAlpha=clamp(opacity);
-    const sx=(id%3)*256,sy=Math.floor(id/3)*256;
+    const atlas=sheets[Math.floor(id/9)].img;
+    const sx=(id%3)*256,sy=(Math.floor(id/3)%3)*256;
     if(angle){
       g.save();g.translate(x,y);g.rotate(angle);
       g.drawImage(atlas,sx,sy,256,256,-w/2,-h/2,w,h);g.restore();
     }else g.drawImage(atlas,sx,sy,256,256,x-w/2,y-h/2,w,h);
   }
+  // No timers or particle objects. A single world-space anchor per seat
+  // survives the recovery animation. Rewinds and cancelled casts drop it.
+  function finisher(p,i,tick,size,floor){
+    const active=p.pose===13;
+    let mark=ultimates[i];
+    if(active){
+      if(!mark||mark.start!==tick-p.age||mark.id!==p.id){
+        mark=ultimates[i]={id:p.id,start:tick-p.age,x:p.x,dir:p.dir};
+      }
+      mark.x=p.x;
+    }else if(!mark)return;
+    const a=tick-mark.start;
+    if(p.id!==mark.id||a>=58||a<0||(!active&&a<38)){
+      ultimates[i]=null;return;
+    }
+    if(!elements.ready||!(p.id<=1?duel.ready:crowns.ready))return;
+    const rise=1-(1-clamp((a+1)/11))**2;
+    const fade=clamp((58-a)/26),strength=rise*fade;
+    const pulse=Math.sin(a*.26),drift=clamp((a-15)/43);
+    g.save();g.translate(mark.x,floor);g.scale(size*mark.dir/150,size/150);
+    switch(p.id){
+      case 0:{
+        // The wings lift out of the dash. The fading plumes stay at takeoff
+        // and contact, even if the fighter moves away during the next attack.
+        const lift=clamp((a-9)/32);
+        tile(phoenix,-29-38*lift,-132-25*lift,318*rise,194*rise+18*pulse,
+          strength*(1-.26*lift),-.10-.18*lift);
+        tile(blazeRing,0,-12,248*rise,65+9*pulse,.84*strength);
+        if(!lean&&a>12){
+          const k=clamp((a-12)/8)*fade;
+          tile(flare,52,-37-38*drift,108+43*drift,94+87*drift,.83*k);
+        }
+        break;
+      }
+      case 1:{
+        const d=(205+28*drift)*rise;
+        tile(seal,-12,-95-18*drift,d,d,strength,-a*.035);
+        tile(lotus,0,-27,260*rise,103+14*pulse,.91*strength);
+        if(!lean)tile(mist,-26+54*drift,-24,272,75,.84*strength);
+        break;
+      }
+      case 2:{
+        tile(sun,0,-85,240*rise,240*rise,strength,a*.025);
+        for(let s=-1;s<=1;s+=2){
+          const k=clamp((a-3-s)/7)*fade;
+          tile(stone,s*(76+15*drift),-48*k,114,111*k,k,s*.2);
+        }
+        if(!lean)tile(sun,0,-7,287,64,.83*strength);
+        break;
+      }
+      case 3:{
+        tile(gale,0,-99-30*drift,(264+pulse*22)*rise,222*rise,strength,pulse*.07);
+        if(!lean)for(let j=0;j<3;j++){
+          const u=(a/21+j/3)%1;
+          tile(wind,-29-54*u,-17-152*u,261-48*u,76,.95*strength*Math.sin(Math.PI*u),-.11-u*.35);
+        }
+        break;
+      }
+      case 4:{
+        tile(storm,0,-90,234*rise,234*rise,strength,a*.07);
+        tile(field,0,-7,308*rise,74,strength);
+        if(!lean)for(let s=-1;s<=1;s+=2){
+          const u=(a+4*s+9)%12;
+          tile(bolt,s*(65+u*3),-122,102+u*2,267,strength*(1-u/12),s*.1);
+        }
+        break;
+      }
+      case 5:{
+        tile(pool,0,-5,313*rise,80+19*pulse,strength);
+        for(let s=-1;s<=1;s+=2){
+          g.save();g.scale(s,1);
+          const h=rise*(179+22*Math.sin(a*.22+s))-48*drift;
+          tile(surf,-75-21*drift,-h*.45,152,h,strength,.12*drift);
+          g.restore();
+        }
+        if(!lean)tile(mist,0,-26-57*drift,248,90,.6*strength);
+        break;
+      }
+      case 6:{
+        const range=Arena.heroes[p.id].moves[3].power*150/size;
+        const reach=range*clamp((a+1)/7);
+        tile(bloom,0,-59-20*drift,258*rise,158*rise,strength);
+        // Blossom wakes expand to the actual wave boundary. Only scattered
+        // petals linger after the active window.
+        for(let s=-1;s<=1;s+=2){
+          g.save();g.scale(s,1);
+          tile(petals,reach*.75,-62,reach*.55,174,clamp((29-a)/11),-.22);
+          if(!lean)tile(petals,reach*.42,-18,72,reach*.85,clamp((27-a)/10),1.52);
+          g.restore();
+        }
+        if(!lean)for(let j=0;j<16;j++){
+          const u=(a*.022+j*.37)%1,x=Math.sin(j*12.4+u)*reach*(1-drift*.4);
+          g.globalAlpha=strength*Math.sin(u*Math.PI);
+          g.fillStyle=j%2?'#fff2df':'#ff7fbe';
+          g.beginPath();g.ellipse(x,-15-u*175,7,3,a*.11+j,0,tau);g.fill();
+        }
+        break;
+      }
+    }
+    g.restore();
+  }
+  // Smaller moves share the same material palette but keep a separate silhouette.
+  function elementalCast(p,skill,run,size){
+    const a=p.age,cold=p.id===1,k=clamp((a+1)/6),fade=clamp((30-a)/12);
+    const ball=cold?snowball:fireball,arcId=cold?iceArc:fireArc;
+    const ring=cold?frostRing:blazeRing;
+    if(skill.kind===Arena.Dash){
+      const thrust=clamp((a-2)/4)*fade;
+      const trail=Math.min(run,220)*fade;
+      if(trail>0){
+        tile(cold?mist:flame,-trail*.5,-62,trail+42,88+8*Math.sin(a),fade);
+        if(!lean)tile(cold?ice:flame,-trail*.54,-14,trail,49,.79*fade);
+      }
+      tile(arcId,22,-73,90*k,154*k,fade,-.22+.32*thrust);
+      tile(cold?lance:fireball,52,-80,cold?132*thrust:88*thrust,58*thrust,fade);
+    }else if(skill.kind===Arena.Wave){
+      const span=skill.power*k*150/size;
+      const lift=clamp((a-2)/6)*fade;
+      tile(ring,0,-23*lift,span*2.16,38+98*lift,fade);
+      if(!lean){
+        tile(cold?seal:fireArc,0,-64,129*k,129*k,.84*fade,a*.16);
+        for(let s=-1;s<=1;s+=2){
+          tile(cold?ice:flare,s*span*.77,-48*lift,span*.58,128*lift,fade,s*.22);
+        }
+      }
+    }else{
+      const power=clamp((a+1)/9);
+      if(a<9)tile(ball,38,-77,65*power,65*power,1,a*.17);
+      tile(arcId,24,-75,58*k,115*k,clamp((19-a)/10),a*.06-.55);
+      if(!lean)tile(ring,0,-5,155*k,49,.68*clamp((22-a)/14));
+    }
+  }
+  function missile(p,tick){
+    const cold=p.id===1,pulse=Math.sin(tick*.53);
+    tile(cold?mist:flame,-63,0,150,53+6*pulse,.9);
+    if(!lean){
+      tile(cold?iceArc:fireArc,-22,0,58,85,.88,tick*.24);
+      for(let j=0;j<4;j++){
+        const u=(tick/18+j*.31)%1;
+        tile(cold?lance:fireball,-u*117,(j%2?1:-1)*(16+u*17),17,10,1-u,j+u);
+      }
+    }
+    const d=64+pulse*5;
+    tile(cold?snowball:fireball,-1,0,d,d,1,cold?tick*.093:pulse*.15);
+  }
+  function melee(p,size){
+    if(p.id>1||!duel.ready||!elements.ready)return false;
+    const a=p.age,rise=p.pose===9,low=p.pose===10;
+    if(!rise&&!low&&p.pose!==4&&p.pose!==5)return false;
+    const u=(a-1)/(rise?15:low?13:10);
+    if(u<=0||u>=1)return true;
+    const fade=Math.sin(u*Math.PI);
+    const cold=p.id===1;
+    const x=rise?50:low?50:62,y=rise?-19-123*u:low?-15:p.pose===4?-84:-59;
+    const angle=rise ? .98-u*2.9 : low ? 1.41 : 1.1*u-.66;
+    g.save();g.scale(size/150,size/150);
+    tile(cold?iceArc:fireArc,x,y,low?42:rise?95:48,rise||low?141:76,.92*fade,angle);
+    if(!lean)tile(cold?lance:flame,x+9,y,70,32,.83*fade,rise?-1.05:0);
+    g.restore();
+    return true;
+  }
   // Track the actual start and stop of the dash, including short hits at a wall.
-  function inferno(p,i,tick,size){
+  function dashDistance(p,i,tick,size){
     const a=p.age,start=tick-a;
     let path=paths[i];
     if(!path||path.start!==start||a<path.age){
       path=paths[i]={start,age:a,x:p.x,stop:null};
     }
     path.age=a;
-    const run=Math.max(0,(p.x-path.x)*p.dir)*150/size;
+    return Math.max(0,(p.x-path.x)*p.dir)*150/size;
+  }
+  function inferno(p,i,tick,size){
+    const a=p.age,run=dashDistance(p,i,tick,size),path=paths[i];
     if(path.stop==null&&(p.connected||a>=17))path.stop=a;
     const rest=path.stop==null?0:a-path.stop;
     const fade=clamp(1-rest/17)*clamp((38-a)/10);
@@ -94,15 +269,20 @@ function arenaEffects(g,glow){
     }
   }
   function paintedCast(p){
-    return painted&&((p.id===0||p.id===1)&&p.pose===13||p.id===4&&p.pose===12);
+    if(!elements.ready)return false;
+    if(p.pose===13)return p.id<2||crowns.ready;
+    return (p.id<2&&duel.ready&&Arena.casts.includes(p.pose))||(p.id===4&&p.pose===12);
   }
   function cast(p,i,tick,size,skill){
     if(!paintedCast(p))return false;
     g.save();
     g.scale(size/150,size/150);
-    if(p.id===0)inferno(p,i,tick,size);
+    if(p.id<2&&p.pose!==13){
+      const run=skill.kind===Arena.Dash?dashDistance(p,i,tick,size):0;
+      elementalCast(p,skill,run,size);
+    }else if(p.id===0)inferno(p,i,tick,size);
     else if(p.id===1)winter(p.age);
-    else thunder(p.age,skill.power*150/size);
+    else if(p.pose===12)thunder(p.age,skill.power*150/size);
     g.restore();
     return true;
   }
@@ -115,10 +295,11 @@ function arenaEffects(g,glow){
         tile(lance,-u*138,(j%2?1:-1)*(12+u*24),13+j*2,7+j,1-u,-u+j);
       }
     }
+    if(duel.ready)tile(seal,-28,0,92,92,.86,tick*.14);
     tile(lance,-13,0,111,60+5*pulse);
   }
   function frozen(p,size,tick){
-    if(!painted||p.lock!==Arena.heroes[1].moves[3].control)return false;
+    if(!elements.ready||p.lock!==Arena.heroes[1].moves[3].control)return false;
     const u=clamp((p.age+1)/7),fade=clamp((p.lock-p.age)/11);
     g.save();g.scale(size/150,size/150);
     if(!lean)tile(mist,0,-24,204,68+10*Math.sin(tick*.2),fade*.8);
@@ -129,6 +310,19 @@ function arenaEffects(g,glow){
     }
     g.restore();
     return true;
+  }
+  // Keep a small indicator for the actual buff duration. This follows
+  // the actor while the larger finisher art fades at its original position.
+  function buff(p,size,tick){
+    if(!crowns.ready||!elements.ready||p.id<2||p.id>5)return false;
+    if(p.pose===13)return true;
+    g.save();g.scale(size/150,size/150);
+    const pulse=Math.sin(tick*.14),opacity=.52+.12*pulse;
+    if(p.id===2)tile(sun,0,-56,137,137,opacity,tick*.023);
+    if(p.id===3)tile(wind,-37,-57,142,54+10*pulse,opacity,.14);
+    if(p.id===4)tile(field,0,-5,146,50+7*pulse,opacity+.15);
+    if(p.id===5)tile(pool,0,-5,161,46+7*pulse,opacity+.19);
+    g.restore();return true;
   }
   function stroke(color,width){
     g.strokeStyle=color;g.lineWidth=width;g.stroke();
@@ -153,6 +347,10 @@ function arenaEffects(g,glow){
     g.scale(size/150,size/150);
     g.translate(-24,-76);
     const r=83+2*Math.sin(p.age*.14)-flash*6;
+    if(p.id<2&&duel.ready){
+      tile(p.id?iceArc:fireArc,54,0,64,154,.72+flash*.28);
+      g.globalAlpha=1;
+    }
     const field=g.createRadialGradient(0,0,r*.48,0,0,r);
     field.addColorStop(0,'#0e54c800');
     field.addColorStop(.7,'#27bdff33');
@@ -186,7 +384,8 @@ function arenaEffects(g,glow){
   // Hits carry no move ID. Require an unambiguous signature, including
   // a late ice projectile after the caster has returned to idle.
   function paintedHit(p,attacker){
-    if(!painted||p.blocked)return false;
+    if(!elements.ready||p.blocked||!p.damage)return false;
+    if(duel.ready&&attacker.id<2)return true;
     const id=attacker.id;
     if(id!==0&&id!==1&&id!==4)return false;
     const damage=Arena.heroes[id].moves[id===4?2:3].damage;
@@ -208,13 +407,15 @@ function arenaEffects(g,glow){
     const scale=size/150*(block ? .76 : heavy ? 1.18 : .9);
     g.save();g.translate(origin.x,origin.y);g.scale(scale*origin.dir,scale);
     if(paintedHit(p,attacker)){
-      const radius=98+pop*112;
+      const ultimate=attacker.id<2&&p.damage===Arena.heroes[attacker.id].moves[3].damage;
+      const radius=attacker.id===4||ultimate?98+pop*112:55+pop*54;
       if(attacker.id===0){
         tile(flare,0,-14*pop,radius*1.17,radius,out);
       }else if(attacker.id===1){
+        if(duel.ready&&ultimate)tile(lotus,0,3,radius*1.28,radius*.85,out);
         tile(mist,0,-10*pop,radius,radius*.78,out,-f*.65);
-        if(!lean)for(let j=0;j<8;j++){
-          const a=j*2.4,dist=pop*(62+j*8);
+        if(!lean)for(let j=0;j<(ultimate?6:4);j++){
+          const a=j*2.4,dist=pop*(62+j*8)*(ultimate?1:.63);
           tile(lance,Math.cos(a)*dist,Math.sin(a)*dist+f*f*45,39-j,16,out,a+f);
         }
       }else tile(blast,0,0,radius,radius,out,.35*f);
@@ -281,7 +482,10 @@ function arenaEffects(g,glow){
     const color=Arena.heroes[p.id].color,light=prism[p.id];
     const scale=(p.orbSlot===3?1.42:1)*Math.min(1,size/145);
     g.save();g.translate(p.orb,floor-size*.49);g.scale(scale*p.orbDir,scale);
-    if(painted&&p.id===1&&p.orbSlot===3){
+    if(elements.ready&&duel.ready&&((p.id===1&&p.orbSlot===0)||(p.id===0&&p.orbSlot===2))){
+      missile(p,tick);g.restore();return;
+    }
+    if(elements.ready&&p.id===1&&p.orbSlot===3){
       frostShot(tick);g.restore();return;
     }
     g.globalCompositeOperation='lighter';
@@ -371,7 +575,7 @@ function arenaEffects(g,glow){
     }
   }
   function reset(){
-    impactOrigins.fill(null);paths.fill(null);lean=0;
+    impactOrigins.fill(null);paths.fill(null);ultimates.fill(null);lean=0;
   }
-  return {budget,paintedCast,paintedHit,cast,frozen,shield,impact,tired,footwork,projectile,dash,crest,reset};
+  return {budget,finisher,buff,melee,paintedCast,paintedHit,cast,frozen,shield,impact,tired,footwork,projectile,dash,crest,reset};
 }

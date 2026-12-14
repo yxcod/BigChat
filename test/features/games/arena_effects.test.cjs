@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const Arena = require('../../../assets/games/arena/rules.js');
+const sheets=['elements.webp','duel.webp','crowns.webp'];
 
 // Execute the actual renderer with a recording context. Syntax checks alone
 // cannot catch a missing variable in a spell that only runs on specific frames.
@@ -18,7 +19,7 @@ test('each cast, guard impact and fatigue frame draws both actors with finite co
     restore() { assert.ok(depth > 0); depth--; },
     drawImage(image, ...coords) {
       check(...coords);
-      if(image.src==='elements.webp')return;
+      if(sheets.includes(image.src))return;
       draws++; lastDraw = coords;
     },
     createLinearGradient: gradient,
@@ -178,11 +179,12 @@ test('local elemental layers follow combat ticks without blocking readiness or c
     createLinearGradient:()=>gradient,createRadialGradient:()=>gradient,
     drawImage(image,...coords){
       assert.ok(coords.every(Number.isFinite));
-      if(image.src!=='elements.webp')return;
+      const sheet=sheets.indexOf(image.src);
+      if(sheet<0)return;
       const [x,y,w,h]=coords;
       assert.equal(w,256);assert.equal(h,256);
       assert.ok(x>=0&&y>=0&&x<=512&&y<=512);
-      tiles.push((x+3*y)/256);
+      tiles.push(sheet*9+(x+3*y)/256);
     },
   },{get:(obj,key)=>obj[key]??(()=>{})});
   const code=['effects.js','paint.js'].map(file=>
@@ -193,7 +195,7 @@ test('local elemental layers follow combat ticks without blocking readiness or c
     Image:class{
       complete=true;naturalWidth=1254;naturalHeight=1254;
       decode(){
-        if(this.src==='elements.webp'){atlases++;return pending;}
+        if(sheets.includes(this.src)){atlases++;return pending;}
         return Promise.resolve();
       }
     },
@@ -246,6 +248,56 @@ test('local elemental layers follow combat ticks without blocking readiness or c
   Object.assign(guard.fighters[1],{pose:2,blocked:true,damage:5,hit:99});
   assert.deepEqual(draw(guard),[]);
   Object.assign(guard.fighters[0],{pose:6,age:10,orbSlot:0,orb:490});
-  assert.deepEqual(draw(guard),[]);
-  assert.equal(atlases,1);
+  assert.ok(draw(guard).includes(13));
+  assert.ok(!draw(guard).includes(17));
+  assert.equal(atlases,3);
+
+  // Advance real attacks, including the first 20 ticks after recovery.
+  // A player can walk out of their own visual tail and attack normally.
+  for(const [id,signature] of [15,16,18,20,22,23,25].entries()){
+    art.reset();
+    const m=new Arena.Match(id,id===2?0:2);
+    m.roundTick=m.tick=200;
+    const [p]=m.fighters;
+    p.rage=100;
+    m.input(0,512);
+    for(let a=0;a<=60;a++){
+      if(a===1)m.input(0,0);
+      if(a===38)m.input(0,2);
+      m.step();
+      const tiles=draw(m);
+      if(a===15||a===44)assert.ok(tiles.includes(signature),id+' at '+a);
+      if(a===44)assert.equal(p.pose,1);
+      if(a>=58)assert.ok(!tiles.includes(signature)||id===2);
+    }
+  }
+  for(const id of [0,1]){
+    const m=new Arena.Match(id,2);
+    const p=m.fighters[0];
+    for(const pose of [2,4,5,6,9,10,11,12]){
+      art.reset();
+      Object.assign(p,{pose,age:6});
+      assert.ok(draw(m).some(t=>t>=9&&t<=14),id+' pose '+pose);
+    }
+    p.pose=13;
+    draw(m);
+    m.tick+=38;
+    p.pose=0;
+    assert.ok(draw(m).length>0);
+    art.reset();
+    assert.deepEqual(draw(m),[]);
+  }
+  for(const id of Arena.heroes.keys()){
+    art.reset();
+    const m=new Arena.Match(id,(id+1)%7);
+    m.roundTick=m.tick=200;
+    for(const seat of [0,1]){
+      m.fighters[seat].rage=100;
+      m.input(seat,512);
+    }
+    for(let f=0;f<120;f++){
+      m.step();
+      draw(m);
+    }
+  }
 });

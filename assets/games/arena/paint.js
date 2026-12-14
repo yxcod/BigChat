@@ -237,7 +237,7 @@ const ArenaArt=(()=>{
     g.save();
     g.translate(x,y);g.scale(p.dir,1);
     if(!result)fx.footwork(p,size,tick);
-    if(!result&&p.buffLeft)aura(p,color,t);
+    if(!result&&p.buffLeft&&!fx.buff(p,size,tick))aura(p,color,t);
     if(!result&&skill&&!fx.cast(p,i,tick,size,skill))castEffect(p,skill,color,t);
     if(image.complete&&image.naturalWidth){
       const w=image.naturalWidth/4,h=image.naturalHeight/4;
@@ -268,7 +268,7 @@ const ArenaArt=(()=>{
       const sheet=mirror?opponentAtlas(image):image;
       g.drawImage(sheet,col*w,row*h,w,h,-size*origin,-size*foot+lift,size,size);
       g.restore();
-      if(!result&&(p.pose===9||p.pose===10))trail(p,color);
+      if(!result&&!fx.melee(p,size)&&(p.pose===9||p.pose===10))trail(p,color);
     }
     if(!result&&p.pose===15&&!fx.frozen(p,size,tick))dizzy(t);
     if(p.pose===2&&!result)fx.shield(p,size,tick);
@@ -298,14 +298,21 @@ const ArenaArt=(()=>{
     g.strokeText(label,0,0);g.fillText(label,0,0);g.restore();
   }
   function draw(state,seat,t,dt){
-    fx.budget(dt);
+    fx.budget(dt,state.fighters[0].pose===13&&state.fighters[1].pose===13);
     g.clearRect(0,0,1000,height);
     g.save();
     if(shake>0){g.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake=Math.max(0,shake-dt*.03);}
     const winner=state.winnerSeat!==-2?state.winnerSeat:state.roundWinner;
     const done=winner!==-2;
-    if(!done&&state.fighters.some(p=>p.pose===13&&p.age<30)){
-      g.fillStyle='#0504247a';g.fillRect(-10,-10,1020,height+20);
+    if(!done){
+      let dim=0;
+      for(const p of state.fighters){
+        if(p.pose===13)dim=Math.max(dim,Math.min(1,(p.age+2)/6,(38-p.age)/14));
+      }
+      if(dim>0){
+        g.globalAlpha=dim;g.fillStyle='#05042489';g.fillRect(-10,-10,1020,height+20);
+        g.globalAlpha=1;
+      }
     }
     const xy=state.fighters.map(p=>{
       const x=p.x,y=done?0:p.y;
@@ -313,6 +320,7 @@ const ArenaArt=(()=>{
       g.ellipse(x,floor+1,Math.max(1,size*.43-y*.13),11,0,0,Math.PI*2);g.fill();
       return [x,floor-y*jump];
     });
+    if(!done)for(let i=0;i<2;i++)fx.finisher(state.fighters[i],i,state.tick,size,floor);
     for(const i of [1-seat,seat]){
       const p=state.fighters[i],result=done?(winner===i?1:-1):0;
       actor(p,i,...xy[i],t,result,i!==seat&&p.id===state.fighters[seat].id,i===seat,state.tick,state.fighters[1-i]);

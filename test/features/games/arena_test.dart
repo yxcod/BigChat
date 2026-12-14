@@ -37,6 +37,8 @@ void main() {
       'petal.webp',
       'stage.webp',
       'elements.webp',
+      'duel.webp',
+      'crowns.webp',
       'cover.webp',
       'pk.webp',
       for (final hero in ArenaFighter.values) ...[
