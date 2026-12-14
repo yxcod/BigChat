@@ -90,60 +90,65 @@ class _CatalogHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(20),
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: Image.asset(
-              'assets/games/mahjong/moon.webp',
-              fit: BoxFit.cover,
-              alignment: const Alignment(0, .21),
-              excludeFromSemantics: true,
-            ),
-          ),
-          Container(
-            alignment: Alignment.centerLeft,
-            constraints: const BoxConstraints(minHeight: 140),
-            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                colors: [
-                  Color(0xfa032e2d),
-                  Color(0xc0083b36),
-                  Color(0x08073232),
-                ],
-                stops: [0, .42, .87],
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 140),
+        child: AspectRatio(
+          aspectRatio: 3,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Image.asset(
+                'assets/games/shared/catalog.webp',
+                fit: BoxFit.contain,
+                alignment: Alignment.centerRight,
+                excludeFromSemantics: true,
               ),
-            ),
-            child: const FractionallySizedBox(
-              widthFactor: .65,
-              child: FittedBox(
-                alignment: Alignment.centerLeft,
-                fit: BoxFit.scaleDown,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '棋逢好友',
-                      style: TextStyle(
-                        fontFamily: 'Kaiti SC',
-                        fontSize: 30,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 3,
-                        color: Color(0xffffe5aa),
-                      ),
-                    ),
-                    SizedBox(height: 8),
-                    Text(
-                      '单人练习  ·  邀友对战',
-                      style: TextStyle(fontSize: 14, color: Color(0xfff6f3df)),
-                    ),
-                  ],
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      Color(0xff101b54),
+                      Color(0xff101b54),
+                      Color(0x00101b54),
+                    ],
+                    stops: [0, .31, .43],
+                  ),
                 ),
               ),
-            ),
+              const FractionallySizedBox(
+                alignment: Alignment(-.84, 0),
+                widthFactor: .34,
+                child: FittedBox(
+                  alignment: Alignment.centerLeft,
+                  fit: BoxFit.scaleDown,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '全信游戏',
+                        style: TextStyle(
+                          fontSize: 32,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 2,
+                          color: Colors.white,
+                        ),
+                      ),
+                      SizedBox(height: 8),
+                      Text(
+                        '单人练习 · 邀友对战',
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: Color(0xffdeebff),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

@@ -41,7 +41,7 @@ void main() {
       GlobalNavigatorKey.navigatorState!.pop();
       await tester.pumpAndSettle();
       expect(messages, isEmpty);
-      await tester.tap(find.text('云月麻将'));
+      await tester.tap(find.text('全信麻将'));
       await tester.pumpAndSettle();
       expect(messages, [wide]);
       s.game = BuiltInGame.catalog['mahjong'];
@@ -95,7 +95,7 @@ void main() {
       4,
     );
     final parsed = GameInvite.parse(invite.content)!;
-    expect(parsed.game.name, '云月麻将');
+    expect(parsed.game.name, '全信麻将');
     expect(parsed.count, 3);
     expect(parsed.capacity, 4);
   });

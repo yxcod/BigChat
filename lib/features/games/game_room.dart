@@ -19,13 +19,13 @@ class BuiltInGame {
   static const catalog = {
     'arena': BuiltInGame(
       'arena',
-      '焰霜对决',
+      '全信对决',
       Icons.sports_martial_arts,
       description: '双人格斗 · 实时对战',
     ),
     'mahjong': BuiltInGame(
       'mahjong',
-      '云月麻将',
+      '全信麻将',
       Icons.style_rounded,
       description: '四人同桌 · 经典无花',
     ),
