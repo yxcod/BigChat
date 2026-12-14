@@ -188,6 +188,7 @@ class GameStreamBridge {
               final udp = _udp = GameUdpChannel(
                 host: Uri.parse(info['url'] as String).host,
                 port: port,
+                redundantInputs: message['udpInputs'] == 3,
                 room: info['roomId'] as String,
                 grant: grant,
                 onFrame: (frame) {

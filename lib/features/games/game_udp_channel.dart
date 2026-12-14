@@ -13,6 +13,7 @@ class GameUdpChannel {
     required this.port,
     required this.room,
     required String grant,
+    this.redundantInputs = false,
     required this.onFrame,
     required this.onStatus,
   }) : _id = _mac(utf8.encode(grant), utf8.encode('game-udp-v1/id/$room')),
@@ -20,6 +21,9 @@ class GameUdpChannel {
 
   final String host, room;
   final int port;
+  final bool redundantInputs;
+  final _recent = <({int seq, int at, int keys, int time})>[];
+  Timer? _retry;
   final void Function(String) onFrame;
   final void Function(int?) onStatus;
   final List<int> _id, _key;
@@ -133,13 +137,37 @@ class GameUdpChannel {
         keys > 1023) {
       return false;
     }
-    final data = Uint8List(49);
+    _retry?.cancel();
+    final now = _clock.elapsedMilliseconds;
+    if (_recent.isNotEmpty &&
+        (seq != _recent.last.seq % 0x7fffffff + 1 || at < _recent.last.at)) {
+      _recent.clear();
+    }
+    final changed = _recent.isEmpty ? keys != 0 : keys != _recent.last.keys;
+    _recent.removeWhere((e) => at - e.at > 8 || now - e.time > 135);
+    if (!redundantInputs || !changed) _recent.clear();
+    if (_recent.length == 3) _recent.removeAt(0);
+    _recent.add((seq: seq, at: at, keys: keys, time: now));
+    final data = Uint8List(37 + 12 * _recent.length);
     data[20] = 73; // I
-    ByteData.sublistView(data)
-      ..setUint32(21, seq)
-      ..setUint32(25, at)
-      ..setUint32(29, keys);
-    return _send(data);
+    final view = ByteData.sublistView(data);
+    var offset = 21;
+    for (final e in _recent) {
+      view
+        ..setUint32(offset, e.seq)
+        ..setUint32(offset + 4, e.at)
+        ..setUint32(offset + 8, e.keys);
+      offset += 12;
+    }
+    final sent = _send(data);
+    // A release may have no successor. Retry isolated edges once with a
+    // fresh datagram counter, never repeating periodic held-key refreshes.
+    if (sent && redundantInputs && changed) {
+      _retry = Timer(const Duration(milliseconds: 45), () {
+        if (active && _clock.elapsedMilliseconds - now < 120) _send(data);
+      });
+    }
+    return sent;
   }
 
   void _receive(Datagram packet) {
@@ -197,6 +225,7 @@ class GameUdpChannel {
   void close() {
     if (_closed) return;
     _closed = true;
+    _retry?.cancel();
     _timer?.cancel();
     _socket?.close();
     _clock.stop();
