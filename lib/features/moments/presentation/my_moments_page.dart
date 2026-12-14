@@ -671,6 +671,11 @@ class _SpaceProfileHeader extends StatelessWidget {
                 ),
                 if (!loadingSpace)
                   _SpaceDanmaku(messages: messages.take(5).toList()),
+                if (coverImageUrl.trim().isNotEmpty)
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => showFullscreenPhoto(context, coverImageUrl),
+                  ),
                 if (isOwner)
                   Positioned(
                     right: 14,
@@ -827,8 +832,10 @@ class _SpaceCover extends StatelessWidget {
         ),
       );
     }
+    final previewUrl = AppImageCache.thumbnailUrl(imageUrl);
     return CachedNetworkImage(
-      imageUrl: imageUrl,
+      imageUrl: previewUrl,
+      cacheKey: AppImageCache.cacheKey(previewUrl),
       cacheManager: AppImageCache.manager,
       fit: BoxFit.cover,
       placeholder: (_, _) => const ColoredBox(color: Color(0xFFDDF5E7)),
@@ -1427,41 +1434,34 @@ class _MomentMediaGrid extends StatelessWidget {
                     onLongPress: () => _showSaveMenu(context, path),
                   );
                 }
-                final imageProvider =
-                    path.startsWith('http://') || path.startsWith('https://')
-                    ? AppImageCache.provider(path)
+                final remote = _isRemote(path);
+                final preview = remote
+                    ? AppImageCache.thumbnailProvider(path)
                     : FileImage(File(path));
                 return GestureDetector(
                   key: ValueKey('moment_image_$index'),
-                  onTap: () => showFullscreenImage(
-                    context,
-                    imageProvider: imageProvider,
-                    onSave: () => _save(context, path),
-                  ),
+                  onTap: () => remote
+                      ? showFullscreenPhoto(
+                          context,
+                          path,
+                          onSave: () => _save(context, path),
+                        )
+                      : showFullscreenImage(
+                          context,
+                          imageProvider: preview,
+                          onSave: () => _save(context, path),
+                        ),
                   onLongPress: () => _showSaveMenu(context, path),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(7),
-                    child:
-                        path.startsWith('http://') ||
-                            path.startsWith('https://')
-                        ? CachedNetworkImage(
-                            cacheManager: AppImageCache.manager,
-                            imageUrl: path,
-                            cacheKey: AppImageCache.cacheKey(path),
-                            fit: BoxFit.cover,
-                            errorWidget: (_, _, _) => ColoredBox(
-                              color: context.appSearchBackground,
-                              child: const Icon(Icons.broken_image_outlined),
-                            ),
-                          )
-                        : Image.file(
-                            File(path),
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => ColoredBox(
-                              color: context.appSearchBackground,
-                              child: const Icon(Icons.broken_image_outlined),
-                            ),
-                          ),
+                    child: Image(
+                      image: preview,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => ColoredBox(
+                        color: context.appSearchBackground,
+                        child: const Icon(Icons.broken_image_outlined),
+                      ),
+                    ),
                   ),
                 );
               },

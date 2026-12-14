@@ -438,17 +438,17 @@ class _FriendDetailPageState extends State<FriendDetailPage> {
                         height: double.infinity,
                       )
                     : GestureDetector(
-                        onTap: () => showFullscreenImage(
+                        onTap: () => showFullscreenPhoto(
                           context,
-                          imageProvider: AppImageCache.provider(
-                            previewImages[index],
-                          ),
+                          previewImages[index],
                         ),
                         child: ClipRRect(
                           key: ValueKey('friend_moment_preview_image_$index'),
                           borderRadius: BorderRadius.circular(10),
                           child: Image(
-                            image: AppImageCache.provider(previewImages[index]),
+                            image: AppImageCache.thumbnailProvider(
+                              previewImages[index],
+                            ),
                             fit: BoxFit.cover,
                             errorBuilder: (_, _, _) => ColoredBox(
                               color: Colors.grey[200]!,

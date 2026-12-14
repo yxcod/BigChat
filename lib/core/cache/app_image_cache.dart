@@ -15,6 +15,30 @@ class AppImageCache {
     ),
   );
 
+  /// Keep the stored URL intact for full-screen viewing, sharing and saving.
+  /// Old messages and moments only have the original URL.
+  static String thumbnailUrl(String imageUrl) {
+    final uri = Uri.tryParse(imageUrl);
+    if (uri == null ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        (uri.queryParameters['userName'] ?? '').isEmpty) {
+      return imageUrl;
+    }
+    final photo =
+        uri.path.endsWith('/api/image/download') &&
+        (uri.queryParameters['imageName'] ?? '').isNotEmpty;
+    final groupResource =
+        uri.path.endsWith('/api/group/resource/download') &&
+        (uri.queryParameters['resourceId'] ?? '').isNotEmpty;
+    if (!photo && !groupResource) return imageUrl;
+    return uri
+        .replace(queryParameters: {...uri.queryParametersAll, 'thumb': '1'})
+        .toString();
+  }
+
+  static ImageProvider<Object> thumbnailProvider(String imageUrl) =>
+      provider(thumbnailUrl(imageUrl));
+
   /// Uses the server-side image identity instead of the authenticated URL.
   /// A renewed token therefore keeps hitting disk cache, while a changed
   /// imageName automatically creates a new cache entry.
@@ -31,12 +55,18 @@ class AppImageCache {
       return imageUrl;
     }
     final version = uri.queryParameters['version']?.trim() ?? '';
-    return 'server-image:${Uri.encodeComponent(ownerId)}:'
+    final kind = uri.queryParameters['thumb'] == '1'
+        ? 'server-thumb-v1'
+        : 'server-image';
+    return '$kind:${Uri.encodeComponent(ownerId)}:'
         '${Uri.encodeComponent(imageName)}'
         '${version.isEmpty ? '' : ':${Uri.encodeComponent(version)}'}';
   }
 
   static ImageProvider<Object> provider(String imageUrl) {
+    if (Uri.tryParse(imageUrl)?.queryParameters['privacy'] == '1') {
+      return NetworkImage(imageUrl);
+    }
     return CachedNetworkImageProvider(
       imageUrl,
       cacheKey: cacheKey(imageUrl),

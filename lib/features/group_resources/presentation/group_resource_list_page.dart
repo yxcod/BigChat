@@ -510,14 +510,17 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
             GestureDetector(
               onTap: () => showFullscreenImage(
                 context,
-                imageProvider: _imageProvider(item, url),
+                imageProvider: localPath == null
+                    ? AppImageCache.provider(url)
+                    : FileImage(File(localPath)),
+                previewProvider: _previewProvider(item, url),
                 onSave: () => _save(item),
               ),
               onLongPress: () => _showResourceActions(item),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(8),
                 child: Image(
-                  image: _imageProvider(item, url),
+                  image: _previewProvider(item, url),
                   fit: BoxFit.cover,
                   errorBuilder: (_, _, _) => ColoredBox(
                     color: context.appSurface,
@@ -702,7 +705,7 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
       return ClipRRect(
         borderRadius: BorderRadius.circular(8),
         child: Image(
-          image: _imageProvider(item, url),
+          image: _previewProvider(item, url),
           width: 48,
           height: 48,
           fit: BoxFit.cover,
@@ -746,10 +749,10 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
     return item.hasCover ? _repository.coverUrl(item.id) : null;
   }
 
-  ImageProvider<Object> _imageProvider(GroupResource item, String url) {
+  ImageProvider<Object> _previewProvider(GroupResource item, String url) {
     final localPath = _validLocalPath(item);
     return localPath == null
-        ? AppImageCache.provider(url)
+        ? AppImageCache.thumbnailProvider(url)
         : FileImage(File(localPath));
   }
 

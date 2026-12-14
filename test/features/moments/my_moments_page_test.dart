@@ -1,7 +1,9 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_base/features/moments/data/moments_repository.dart';
 import 'package:flutter_base/features/moments/domain/moment.dart';
 import 'package:flutter_base/features/moments/presentation/my_moments_page.dart';
+import 'package:flutter_base/shared/widgets/fullscreen_image_viewer.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -126,6 +128,56 @@ void main() {
     expect(find.text('朋友的公开记录'), findsOneWidget);
     expect(find.widgetWithText(SelectableText, '朋友的公开记录'), findsOneWidget);
     expect(find.byKey(const Key('moment_publish_fab')), findsNothing);
+  });
+
+  testWidgets('old moment requests a thumbnail until the photo is opened', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    const url =
+        'https://server/api/image/download?userName=friend&imageName=legacy.png&key=abc';
+    final repository = LocalMomentsRepository();
+    await repository.publish(
+      const MomentDraft(
+        authorId: 'friend',
+        authorName: '小李',
+        authorAvatarUrl: '',
+        content: '旧照片',
+        mediaPaths: [url],
+        visibility: MomentVisibility.public,
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MyMomentsPage(
+          repository: repository,
+          userId: 'friend',
+          displayName: '小李',
+          avatarUrl: '',
+          allowPublishing: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final tile = find.byKey(const ValueKey('moment_image_0'));
+    final photo = tester.widget<Image>(
+      find.descendant(of: tile, matching: find.byType(Image)),
+    );
+    final preview = photo.image as CachedNetworkImageProvider;
+    expect(Uri.parse(preview.url).queryParameters['thumb'], '1');
+    expect(find.byType(FullscreenImageViewer), findsNothing);
+    await tester.ensureVisible(tile);
+    await tester.tap(tile);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    final viewer = tester.widget<FullscreenImageViewer>(
+      find.byType(FullscreenImageViewer),
+    );
+    expect(viewer.previewProvider, preview);
+    expect((viewer.imageProvider as CachedNetworkImageProvider).url, url);
+    expect(viewer.imageProvider, isNot(preview));
+    expect(viewer.onSave, isNotNull);
   });
 
   testWidgets('friend moment media offers a bottom save action', (

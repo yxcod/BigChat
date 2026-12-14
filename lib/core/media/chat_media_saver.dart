@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:saver_gallery/saver_gallery.dart';
 
 import '../../utils/http.dart';
+import '../cache/app_image_cache.dart';
 
 class ChatMediaSaver {
   const ChatMediaSaver();
@@ -18,6 +19,14 @@ class ChatMediaSaver {
     late final Uint8List bytes;
     if (await local.exists()) {
       bytes = await local.readAsBytes();
+    } else if (AppImageCache.thumbnailUrl(source) != source &&
+        Uri.parse(source).queryParameters['privacy'] != '1') {
+      // Share the full-screen viewer's original download, never the tile.
+      final original = await AppImageCache.manager.getSingleFile(
+        source,
+        key: AppImageCache.cacheKey(source),
+      );
+      bytes = await original.readAsBytes();
     } else {
       final response = await HttpUtil().get(
         source,

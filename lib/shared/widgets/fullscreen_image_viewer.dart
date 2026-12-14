@@ -1,8 +1,22 @@
 import 'package:flutter/material.dart';
 
+import '../../core/cache/app_image_cache.dart';
+
+Future<void> showFullscreenPhoto(
+  BuildContext context,
+  String originalUrl, {
+  Future<void> Function()? onSave,
+}) => showFullscreenImage(
+  context,
+  imageProvider: AppImageCache.provider(originalUrl),
+  previewProvider: AppImageCache.thumbnailProvider(originalUrl),
+  onSave: onSave,
+);
+
 Future<void> showFullscreenImage(
   BuildContext context, {
   required ImageProvider imageProvider,
+  ImageProvider? previewProvider,
   Object? heroTag,
   Future<void> Function()? onSave,
 }) {
@@ -14,6 +28,7 @@ Future<void> showFullscreenImage(
       reverseTransitionDuration: const Duration(milliseconds: 140),
       pageBuilder: (_, _, _) => FullscreenImageViewer(
         imageProvider: imageProvider,
+        previewProvider: previewProvider,
         heroTag: heroTag,
         onSave: onSave,
       ),
@@ -29,11 +44,13 @@ class FullscreenImageViewer extends StatelessWidget {
   const FullscreenImageViewer({
     super.key,
     required this.imageProvider,
+    this.previewProvider,
     this.heroTag,
     this.onSave,
   });
 
   final ImageProvider imageProvider;
+  final ImageProvider? previewProvider;
   final Object? heroTag;
   final Future<void> Function()? onSave;
 
@@ -60,6 +77,52 @@ class FullscreenImageViewer extends StatelessWidget {
     if (action == true && context.mounted) await onSave?.call();
   }
 
+  Widget _placeholder({bool failed = false}) {
+    final preview = previewProvider;
+    final hasPreview = preview != null && preview != imageProvider;
+    if (!hasPreview) {
+      return Center(
+        child: failed
+            ? const Icon(
+                Icons.broken_image_outlined,
+                color: Colors.white70,
+                size: 52,
+              )
+            : const CircularProgressIndicator(color: Colors.white),
+      );
+    }
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Image(
+          image: preview,
+          fit: BoxFit.contain,
+          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+        ),
+        Align(
+          alignment: const Alignment(0, .9),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: Colors.black54,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Text(
+                failed ? '原图加载失败，点按关闭后可重试' : '正在加载原图…',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  decoration: TextDecoration.none,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final image = Image(
@@ -67,17 +130,9 @@ class FullscreenImageViewer extends StatelessWidget {
       fit: BoxFit.contain,
       frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
         if (wasSynchronouslyLoaded || frame != null) return child;
-        return const Center(
-          child: CircularProgressIndicator(color: Colors.white),
-        );
+        return _placeholder();
       },
-      errorBuilder: (_, _, _) => const Center(
-        child: Icon(
-          Icons.broken_image_outlined,
-          color: Colors.white70,
-          size: 52,
-        ),
-      ),
+      errorBuilder: (_, _, _) => _placeholder(failed: true),
     );
 
     return ColoredBox(

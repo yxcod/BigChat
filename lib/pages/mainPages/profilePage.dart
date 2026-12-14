@@ -507,6 +507,7 @@ class _ProfilePageState extends State<ProfilePage>
   }
 
   Widget _buildPreviewImage(String path) {
+    final previewUrl = AppImageCache.thumbnailUrl(path);
     final fallback = ColoredBox(
       color: context.appSearchBackground,
       child: Icon(Icons.broken_image_outlined, color: context.appTextSecondary),
@@ -516,8 +517,8 @@ class _ProfilePageState extends State<ProfilePage>
       child: path.startsWith('http://') || path.startsWith('https://')
           ? CachedNetworkImage(
               cacheManager: AppImageCache.manager,
-              imageUrl: path,
-              cacheKey: AppImageCache.cacheKey(path),
+              imageUrl: previewUrl,
+              cacheKey: AppImageCache.cacheKey(previewUrl),
               fit: BoxFit.cover,
               errorWidget: (_, _, _) => fallback,
             )

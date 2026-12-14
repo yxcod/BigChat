@@ -2972,16 +2972,9 @@ class GroupMessageBubble extends StatelessWidget {
   Widget _buildImageBubble(BuildContext context) {
     final imageUrl = _resolveImageUrl();
     return GestureDetector(
-      onTap: () => showFullscreenImage(
-        context,
-        imageProvider: message.isPrivacy
-            ? NetworkImage(imageUrl)
-            : AppImageCache.provider(imageUrl),
-      ),
+      onTap: () => showFullscreenPhoto(context, imageUrl),
       child: ChatImageBubble(
-        imageProvider: message.isPrivacy
-            ? NetworkImage(imageUrl)
-            : AppImageCache.provider(imageUrl),
+        imageProvider: AppImageCache.thumbnailProvider(imageUrl),
         borderRadius: BorderRadius.only(
           topLeft: const Radius.circular(16),
           topRight: const Radius.circular(16),

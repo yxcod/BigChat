@@ -2381,12 +2381,13 @@ class MessageBubble extends StatelessWidget {
 
   // 构建图片消息
   String _resolveImageUrl() {
-    late final String url;
-    if (message.isMe) {
-      url = globalUtil.getImageURL(globalUtil.userName ?? "", message.content);
-    } else {
-      url = globalUtil.getImageURL(friendInfo?.userName ?? "", message.content);
-    }
+    final url = AppMediaUrl.resolveMessageImage(
+      content: message.content,
+      senderId: message.isMe ? globalUtil.userName : friendInfo?.userName,
+      currentUserId: globalUtil.userName ?? '',
+      isMine: message.isMe,
+      buildServerUrl: globalUtil.getImageURL,
+    );
     return privacyAwareMediaUrl(url, privacy: message.isPrivacy);
   }
 
@@ -2434,9 +2435,7 @@ class MessageBubble extends StatelessWidget {
   Widget _buildImageMessage() {
     final imageURL = _resolveImageUrl();
     return ChatImageBubble(
-      imageProvider: message.isPrivacy
-          ? NetworkImage(imageURL)
-          : AppImageCache.provider(imageURL),
+      imageProvider: AppImageCache.thumbnailProvider(imageURL),
       borderRadius: BorderRadius.zero,
     );
   }
@@ -2575,11 +2574,9 @@ class MessageBubble extends StatelessWidget {
                       : message.messageType == MessageType.image
                       ? // 图片消息：使用不同的样式，没有背景色
                         GestureDetector(
-                          onTap: () => showFullscreenImage(
+                          onTap: () => showFullscreenPhoto(
                             context,
-                            imageProvider: message.isPrivacy
-                                ? NetworkImage(_resolveImageUrl())
-                                : AppImageCache.provider(_resolveImageUrl()),
+                            _resolveImageUrl(),
                           ),
                           child: Container(
                             margin: const EdgeInsets.symmetric(vertical: 2),
