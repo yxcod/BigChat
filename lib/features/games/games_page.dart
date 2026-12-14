@@ -8,6 +8,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import '../../utils/GlobalNavigatorKey.dart';
 import '../../utils/gloabl.dart';
 import 'arena_menu.dart';
+import 'arena_pick.dart';
 import 'game_catalog_view.dart';
 import 'game_room.dart';
 import 'game_icon.dart';
@@ -427,7 +428,7 @@ class _SessionPageState extends State<_SessionPage>
                             ),
                           if (!arena && room != null && room.hasBoard)
                             OpponentStrip(room: room, onChat: chat),
-                          if (arena && !board)
+                          if (arena && !board && !waiting)
                             Row(
                               mainAxisAlignment: MainAxisAlignment.end,
                               children: [
@@ -454,7 +455,19 @@ class _SessionPageState extends State<_SessionPage>
                             ),
                           if (waiting)
                             Expanded(
-                              child: _Lobby(room: room!, pick: pick),
+                              child: arena
+                                  ? ArenaPick(
+                                      key: ValueKey(room!.id),
+                                      room: room,
+                                      owner: s.owner,
+                                      command: s.command,
+                                      busy: s.sending,
+                                      onInvite: pick,
+                                      onChat: chat,
+                                      onHistory: history,
+                                      onLeave: leave,
+                                    )
+                                  : _Lobby(room: room!, pick: pick),
                             )
                           else if (closed && !room!.hasBoard)
                             Expanded(
@@ -603,8 +616,6 @@ class _DockAction extends StatelessWidget {
 }
 
 class _Lobby extends StatelessWidget {
-  String _fighterLabel(Object? id) => ArenaFighter.byId(id)?.label ?? '等待选角';
-
   final GameRoom room;
   final VoidCallback pick;
   const _Lobby({required this.room, required this.pick});
@@ -614,9 +625,8 @@ class _Lobby extends StatelessWidget {
     final ready = room.players.any(
       (p) => p['user'] == s.owner && p['ready'] == true,
     );
-    final arena = invite.game.id == 'arena';
     final heading = <Widget>[
-      if (!arena) Center(child: GameIcon(invite.game, size: 54)),
+      Center(child: GameIcon(invite.game, size: 54)),
       const SizedBox(height: 12),
       Text(
         invite.count < invite.capacity ? '等待玩家进入' : '等待玩家准备',
@@ -628,34 +638,6 @@ class _Lobby extends StatelessWidget {
         '玩家人数 ${invite.count}/${invite.capacity}',
         textAlign: TextAlign.center,
       ),
-      if (arena) ...[
-        const SizedBox(height: 10),
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 5,
-          runSpacing: 4,
-          children: [
-            for (final (id, fighter) in ArenaFighter.values.indexed)
-              ChoiceChip(
-                label: Text(fighter.title),
-                showCheckmark: false,
-                tooltip: fighter.label,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                visualDensity: VisualDensity.compact,
-                selected: room.players.any(
-                  (p) => p['user'] == s.owner && p['fighter'] == id,
-                ),
-                onSelected: ready || s.sending
-                    ? null
-                    : (selected) {
-                        if (selected) s.command('fighter', {'fighter': id});
-                      },
-              ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        const Text('准备后锁定角色', textAlign: TextAlign.center),
-      ],
       if (invite.game.id == 'gomoku' && room.state['rulesVersion'] == 2)
         Padding(
           padding: const EdgeInsets.only(top: 12),
@@ -704,7 +686,6 @@ class _Lobby extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
-          subtitle: arena ? Text(_fighterLabel(p['fighter'])) : null,
           trailing: Text(p['ready'] == true ? '已准备' : '未准备'),
         ),
     ];

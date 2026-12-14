@@ -36,6 +36,11 @@ void main() {
       'petal.webp',
       'stage.webp',
       'cover.webp',
+      'pk.webp',
+      for (final hero in ArenaFighter.values) ...[
+        'face_${hero.name}.webp',
+        if (hero.index >= 2) 'pick_${hero.name}.webp',
+      ],
     ]) {
       final bytes = await rootBundle.load('assets/games/arena/$file');
       expect(bytes.lengthInBytes, greaterThan(0), reason: file);
@@ -97,14 +102,13 @@ void main() {
     });
     presentGame();
     await tester.pumpAndSettle();
-    expect(find.text('等待玩家准备'), findsOneWidget);
-    expect(find.text('赤霄 · 近身突进'), findsOneWidget);
-    final chips = tester.widgetList<ChoiceChip>(find.byType(ChoiceChip));
-    expect(chips.length, 7);
-    expect(chips.last.selected, isTrue);
-    expect(chips.take(6).every((c) => !c.selected), isTrue);
-    expect(find.text('绯音 · 范围控制'), findsOneWidget);
-    expect(find.text('准备').hitTestable(), findsOneWidget);
+    expect(find.text('选择英雄'), findsOneWidget);
+    expect(find.text('已锁定'), findsOneWidget);
+    expect(find.text('近身突进'), findsOneWidget);
+    expect(find.text('范围控制'), findsOneWidget);
+    expect(tester.getCenter(find.text('范围控制')).dx, lessThan(284));
+    expect(tester.getCenter(find.text('近身突进')).dx, greaterThan(284));
+    expect(find.text('锁定英雄').hitTestable(), findsOneWidget);
     expect(find.text('聊天').hitTestable(), findsOneWidget);
     expect(find.text('悔棋'), findsNothing);
     expect(tester.takeException(), isNull);

@@ -97,7 +97,17 @@ class GameInvite {
 typedef GameData = Map<String, dynamic>;
 
 class GameRoom {
-  GameRoom(this.data);
+  GameRoom(this.data)
+    : _pickAge = data['pickRemainingMs'] is int ? (Stopwatch()..start()) : null;
+  // Keep time while the lobby is minimized. Every fresh room snapshot
+  // supplies a new server estimate, independent of device wall clocks.
+  final Stopwatch? _pickAge;
+  int? get pickRemainingMs {
+    if (_pickAge == null) return null;
+    return ((data['pickRemainingMs'] as int) - _pickAge.elapsedMilliseconds)
+        .clamp(0, 60000);
+  }
+
   final GameData data;
   String get id => data['roomId'];
   String get phase => data['phase'];
