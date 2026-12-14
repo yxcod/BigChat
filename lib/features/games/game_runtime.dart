@@ -125,6 +125,7 @@ class GameRuntime {
   };
   static const _shared = {
     'result.js': 'application/javascript',
+    'playout.js': 'application/javascript',
     'peer_link.js': 'application/javascript',
     'live_stream.js': 'application/javascript',
     'result.css': 'text/css',

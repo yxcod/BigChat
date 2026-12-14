@@ -233,7 +233,11 @@ window.setGameState=packet=>{
     document.body.classList.toggle('legacy',legacy);
   }
   const now=performance.now();
-  if(!playback.receive(next,now))return;
+  if(!playback.receive(next,now,{
+    route:peer.active??(meter.udpPing!=null?'udp':'ws'),
+    rtt:peer.active?peer.rtt:playback.ping,
+    jitter:peer.active?peer.jitter:meter.udpPing!=null?meter.udpJitter:meter.jitter
+  }))return;
   if(view&&next.roundTick<view.roundTick)ArenaArt.reset();
   meter.receive(next);
   view=next;seat=next.seat;arrived=now;
@@ -334,7 +338,7 @@ function loop(t){
     const state=online?playback.sample(performance.now()):view;
     // Legacy previews already interpolate and do not expose a running tick.
     const animate=online?state.replay:!menu;
-    const display=ArenaNet.camera(animate?motion.sample(state,t):state,seat);
+    const display=ArenaNet.camera(animate?motion.sample(state,t,playback):state,seat);
     ArenaArt.draw(display,seat,t,dt);
     hud(t,display);
     if(online){

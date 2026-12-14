@@ -30,6 +30,7 @@ const ArenaNet=(Arena=>{
       ...p,x:1000-p.x,dir:-p.dir,orb:p.orb<0?p.orb:1000-p.orb,orbDir:-p.orbDir
     }))};
   }
+  const Playout=typeof module!=='undefined'?require('../shared/playout.js'):GamePlayout;
   const stepMs=1000/Arena.rate;
   const maxLead=12; // Legacy servers cannot reconcile full predictions.
   const replayWindow=8; // arena::Timeline input history, in ticks.
@@ -53,6 +54,8 @@ const ArenaNet=(Arena=>{
       this.reset();
     }
     reset(){
+      this.buffer=new Playout(stepMs);
+      this.track=new Map();
       this.pending=[];
       this.remote=[];
       this.history=[];
@@ -90,7 +93,7 @@ const ArenaNet=(Arena=>{
       this.remote.push({seq,at,mask:keys});
       return true;
     }
-    receive(state,now){
+    receive(state,now,link){
       const prior=this.state;
       if(prior&&(state.tick<prior.tick||prior.winnerSeat!==-2))return false;
       if(prior&&state.tick===prior.tick&&state.winnerSeat===-2&&!state.closed)return false;
@@ -103,6 +106,8 @@ const ArenaNet=(Arena=>{
       const ack=state.fighters[state.seat].ack;
       if(!this.sequence&&ack>0)this.sequence=ack;
       if(state.replay){
+        this.buffer.observe(now,state.tick,link);
+        this.remember(state.tick,state.fighters[1-state.seat]);
         // The initial room snapshot can sit in the Flutter bridge while the
         // WebView starts. A received tick is a hard lower bound on server time.
         // Correct the origin itself: clamping cursor() alone leaves every
@@ -157,6 +162,30 @@ const ArenaNet=(Arena=>{
       const age=Math.max(0,now-this.arrival);
       const half=(this.ping??this.rtt??66)/2;
       return this.state.tick+Math.min(maxLead-1,Math.round((age+half)/stepMs));
+    }
+    // Only positions of the other seat enter the display history. Replaying
+    // a corrected tick overwrites the prediction, never the reverse.
+    remember(tick,p){
+      this.track.set(tick,{x:p.x,y:p.y,pose:p.pose,dir:p.dir,hit:p.hit});
+      if(this.track.size>24)
+        for(const t of this.track.keys())if(t<tick-12)this.track.delete(t);
+    }
+    buffered(state,now){
+      if(!state.replay||this.buffer.time==null)return state;
+      const delay=this.buffer.advance(now);
+      const at=state.tick-delay/stepMs,lo=Math.floor(at);
+      const a=this.track.get(lo),b=this.track.get(lo+1);
+      const i=1-state.seat,p=state.fighters[i],other=state.fighters[state.seat];
+      // Combat, facing changes and close contact take precedence over delay.
+      if(!a||!b||p.pose>3||p.fatigue||p.hp<=0||other.pose>3||
+         Math.abs(p.x-other.x)<120||p.x<=48||p.x>=952||
+         a.hit!==p.hit||b.hit!==p.hit||a.dir!==p.dir||b.dir!==p.dir||
+         a.pose>3||b.pose>3||(a.pose===3)!==(p.pose===3)||(b.pose===3)!==(p.pose===3))return state;
+      const x=a.x+(b.x-a.x)*(at-lo),y=a.y+(b.y-a.y)*(at-lo);
+      if(Math.abs(x-p.x)>60||Math.abs(y-p.y)>48||Math.abs(x-other.x)<80)return state;
+      const fighters=state.fighters.slice();
+      fighters[i]={...p,x,y};
+      return {...state,fighters};
     }
     rollback(now){
       const s=this.state;
@@ -214,6 +243,7 @@ const ArenaNet=(Arena=>{
           sim.input(1-s.seat,this.remote[c++].mask);
         }
         sim.step();
+        this.remember(sim.tick,sim.fighters[1-s.seat]);
         this.predictions.set(sim.tick,sim.fighters.map(p=>[p.x,p.y,p.hp,p.pose,p.rage,p.hit]));
       }
       // A predicted knockout may be undone by a late block. Never emit a
@@ -285,12 +315,13 @@ const ArenaNet=(Arena=>{
   // Only the canvas sees this continuous track. Never seed a replay with it.
   class MotionView {
     reset(){this.last=null;}
-    sample(state,now){
+    sample(state,now,play){
       if(state.closed||state.winnerSeat!==-2||state.roundWinner!==-2||
          state.roundTick<Arena.countdown||state.fighters[0].pressure==null){
         this.reset();
         return state;
       }
+      if(play)state=play.buffered(state,now);
       const prev=this.last;
       const dt=prev?(now-prev.time)/stepMs:0;
       const continuous=prev&&dt>0&&dt<=4&&prev.round===state.round&&prev.seat===state.seat&&
@@ -316,6 +347,36 @@ const ArenaNet=(Arena=>{
         // Solo matches update the same objects in place between calls.
         const last=continuous&&prev.fighters[i];
         const out={...p,stride:0};
+        const remote=play&&state.replay&&i!==state.seat;
+        // Follow the simulated arc, damping only the residual from a late
+        // checkpoint. Never extend a landing, hit reaction or airborne attack.
+        if(remote&&last&&!contact&&p.pose===3&&last.pose===3&&p.y&&last.y&&
+           p.hit===last.hit&&p.dir===last.dir&&p.x>48&&p.x<952&&
+           Math.abs(p.x-last.x)<60&&Math.abs(p.y-last.y)<50){
+          const decay=Math.pow(.56,dt);
+          const before=play.track.get(state.tick-1),after=play.track.get(state.tick);
+          if(!before||!after||before.pose!==3||after.pose!==3)return out;
+          const vx=after.x-before.x;
+          if(Math.abs(vx)>10)return out;
+          out.x=Arena.clamp(p.x+(last.x+vx*dt-p.x)*decay);
+          out.y=Math.max(0,p.y+(last.y+(after.y-before.y)*dt-p.y)*decay);
+          return out;
+        }
+        // A late reversal or stop can shift several ticks at once. Keep
+        // chasing the corrected trajectory without delaying a local turn.
+        if(remote&&last&&!contact&&last.hit===p.hit&&last.dir===p.dir&&
+           !p.fatigue&&!last.fatigue&&p.pose<=2&&last.pose<=2&&
+           p.x>48&&p.x<952&&Math.abs(p.x-last.x)<96&&
+           (p.pose!==last.pose||p.pose===0||last.chasing)){
+          const dx=p.x-last.x,step=Arena.groundVelocity(p)*dt;
+          const error=dx-step;
+          if(Math.abs(error)>.5){
+            out.x=Arena.clamp(last.x+step+error*(1-Math.pow(Math.abs(error)>15 ? .64 : .76,dt)));
+            out.chasing=true;
+            if(step)out.stride=last.stride+dt;
+          }
+          return out;
+        }
         if(!last||contact||last.id!==p.id||last.dir!==p.dir||last.hit!==p.hit||
            p.y||last.y||p.fatigue||p.x<=48||p.x>=952)return out;
         const velocity=Arena.groundVelocity(p);
