@@ -49,7 +49,7 @@ const ArenaNet=(Arena=>{
   }
   class Playback {
     constructor(){
-      this.sequence=0;this.corrections=0;
+      this.sequence=0;this.corrections=0;this.maxCorrection=0;
       this.rtt=null;this.ackAt=null;
       this.reset();
     }
@@ -131,6 +131,9 @@ const ArenaNet=(Arena=>{
         this.confirmed=this.confirmed.filter(([tick])=>tick>=floor&&tick<state.tick-replayWindow)
           .concat(state.replay.edges??[]);
         const seen=this.predictions.get(state.tick);
+        if(seen)state.fighters.forEach((p,i)=>{
+          this.maxCorrection=Math.max(this.maxCorrection,Math.hypot(p.x-seen[i][0],p.y-seen[i][1]));
+        });
         if(seen&&state.fighters.some((p,i)=>
           [p.x,p.y,p.hp,p.pose,p.rage,p.hit].some((x,j)=>seen[i][j]!==x)))this.corrections++;
         for(const tick of this.predictions.keys())if(tick<=state.tick)this.predictions.delete(tick);
@@ -416,12 +419,25 @@ const ArenaNet=(Arena=>{
   }
   class Meter {
     constructor(){
-      this.start=null;this.frames=this.updates=0;
-      this.worst=0;this.lastFrame=null;
+      this.samples=[];
+      this.longFrames=[];
+      this.previousCorrections=0;
+      this.resume();
       this.ping=this.jitter=this.server=this.bridge=null;
       this.path='兼容通道';
     }
-    udp(ms){
+    resume(){
+      this.start=this.lastFrame=this.arrived=this.ready=null;
+      this.frames=this.updates=this.receiveGap=this.readyGap=this.lock=0;
+    }
+    record(route,ms,now){
+      if(!Number.isFinite(ms)||ms<0)return;
+      this.samples.push({route,ms,now});
+      while(this.samples.length>96||this.samples[0].now<now-10000)this.samples.shift();
+    }
+    udp(ms,loss,now=performance.now()){
+      this.loss=ms!=null&&Number.isFinite(loss)&&loss>=0&&loss<=100?loss:null;
+      this.record('udp',ms,now);
       this.udpJitter=ms==null||this.udpPing==null?null:
         (this.udpJitter??0)*.7+Math.abs(ms-this.udpPing)*.3;
       this.udpPing=ms;
@@ -429,17 +445,28 @@ const ArenaNet=(Arena=>{
     pong(ms,now){
       if(ms<0||!Number.isFinite(ms))return;
       if(this.ping!=null)this.jitter=(this.jitter??0)*.7+Math.abs(ms-this.ping)*.3;
+      this.record('ws',ms,now);
       this.ping=ms;this.pingAt=now;
     }
-    receive(s){
+    receive(s,now=performance.now()){
       this.updates++;
+      if(this.arrived!=null)this.receiveGap=Math.max(this.receiveGap,now-this.arrived);
+      if(this.ready!=null&&s.readyUs!=null)
+        this.readyGap=Math.max(this.readyGap,(s.readyUs-this.ready)/1000);
+      this.ready=s.readyUs;this.arrived=now;
+      this.sim=s.simUs;
+      this.lock=Math.max(this.lock,s.lockUs??0);
       this.server=s.serverMs??null;
     }
     sample(now,age,play,peer){
-      if(this.lastFrame!=null)this.worst=Math.max(this.worst,now-this.lastFrame);
+      if(this.lastFrame!=null){
+        const gap=now-this.lastFrame;
+        if(gap>25)this.longFrames.push(now);
+        this.worst=Math.max(this.worst??0,gap);
+        this.frames++;
+      }
       this.lastFrame=now;
       if(this.start==null)this.start=now;
-      this.frames++;
       const dt=now-this.start;
       if(dt<1000)return null;
       const fps=Math.round(1000*this.frames/dt),hz=Math.round(1000*this.updates/dt);
@@ -455,23 +482,39 @@ const ArenaNet=(Arena=>{
       const latency=direct?peer.rtt:this.udpPing??ping??ack;
       const color=stale||latency>150?'#ff8074':latency==null?'#c5d6ea':latency>75?'#ffcf60':'#58f9bf';
       const status=stale?'同步中':(!direct&&!udp&&ping==null?'确认 ':'')+ms(latency);
-      const details=[this.path+'   ·   '+hz+' 帧/秒接收','WS 往返    '+ms(ping),
-        '延迟波动    '+ms(direct?peer.jitter:udp?this.udpJitter:ping==null?null:this.jitter),'操作确认    '+ms(ack),
-        '服务端推演    '+(this.server==null?'—':this.server.toFixed(2)+' ms'),
-        '距上次同步    '+ms(Math.max(0,age))];
-      if(this.udpPing!=null)details.push('UDP 往返    '+ms(this.udpPing));
-      if(this.bridge!=null)details.push('画面桥接    '+ms(this.bridge));
-      details.push(play.state?.replay?'回滚修正    '+play.corrections+' 次':'回滚未启用');
-      details.push('最长帧间隔    '+ms(this.worst),
-        '输入到推演    '+ms(play.drawAt!=null&&now-play.drawAt<5000?play.drawDelay:null));
-      this.worst=0;
+      const route=direct||(udp?'udp':'ws');
+      const values=this.samples.filter(v=>v.route===route&&v.now>=now-10000).map(v=>v.ms).sort((a,b)=>a-b);
+      const n=values.length,mean=n?values.reduce((a,b)=>a+b,0)/n:null;
+      const count=play.corrections??0,corrections=(count-this.previousCorrections)*1000/dt;
+      this.previousCorrections=count;
+      while(this.longFrames.length&&this.longFrames[0]<now-10000)this.longFrames.shift();
+      const precise=v=>v==null?'—':v.toFixed(2)+' ms';
+      const network=[
+        '10秒均值  '+ms(mean),'10秒 P95  '+ms(values[Math.ceil(n*.95)-1]),'10秒峰值  '+ms(values[n-1]),
+        'UDP 往返  '+ms(this.udpPing),'下行缺包  '+(this.loss==null?'—':this.loss.toFixed(1)+'%'),
+        'WS 往返  '+ms(ping),
+        '往返抖动  '+ms(direct?peer.jitter:udp?this.udpJitter:ping==null?null:this.jitter),
+        '对手缓冲  '+ms(play.state?.replay?play.buffer?.delay:null),'操作确认  '+ms(ack)];
+      const sync=[
+        '快照  '+hz+' 帧/秒接收','最大到达间隔  '+ms(this.receiveGap||null),'距上次同步  '+ms(Math.max(0,age)),
+        '推演  '+precise(this.sim==null?null:this.sim/1000),
+        '最大锁等待  '+precise(this.sim==null?null:this.lock/1000),
+        '生成间隔峰值  '+ms(this.readyGap||null),
+        '服务端处理  '+precise(this.server),
+        play.state?.replay?'回滚修正  '+corrections.toFixed(1)+' 次/秒':'回滚未启用',
+        '最大偏差  '+(play.state?.replay?Math.round(play.maxCorrection)+' 单位':'—'),
+        '10秒长帧 >25ms  '+this.longFrames.length,'最长帧间隔  '+ms(this.worst),
+        '输入到推演  '+ms(play.drawAt!=null&&now-play.drawAt<5000?play.drawDelay:null)];
+      if(this.bridge!=null)sync.push('画面桥接  '+ms(this.bridge));
+      play.maxCorrection=0;
+      this.worst=this.receiveGap=this.readyGap=this.lock=0;
       if(peer){
-        details.push('设置 · '+PeerLink.labels[peer.mode],peer.status);
+        network.push('设置 · '+PeerLink.labels[peer.mode],peer.status);
         const {detail,lastFailure}=peer;
-        if(detail)details.push(detail);
-        if(lastFailure&&!direct&&!peer.status.includes(lastFailure))details.push('上次 · '+lastFailure);
+        if(detail)network.push(detail);
+        if(lastFailure&&!direct&&!peer.status.includes(lastFailure))network.push('上次 · '+lastFailure);
       }
-      return {color,label:'● '+path+'  ·  '+status+'  ·  '+fps+' FPS',details:details.join('\n')};
+      return {color,label:'● '+path+'  ·  '+status+'  ·  '+fps+' FPS',pages:[network,sync],details:network.concat(sync).join('\n')};
     }
   }
   return {decode,keys,camera,Playback,MotionView,Meter};

@@ -51,7 +51,7 @@ class LiveStream {
         this.bound=true;this.wsAt=this.last=now;this.link(true,null,seat,msg.peerVersion);this.poll(now);
       }else if(this.bound&&msg?.type==='udpStatus'){
         this.usingUdp=Number.isFinite(msg.ms)&&msg.ms>=0;
-        this.udp(this.usingUdp?msg.ms:null);
+        this.udp(this.usingUdp?msg.ms:null,msg.loss,now);
       }else if(this.bound&&msg?.type==='gameSignal'&&msg.roomId===roomId&&msg.from===1-seat){
         this.signal(msg);
       }else if(this.bound&&msg?.type==='gamePong'&&msg.id===this.id){
@@ -63,7 +63,10 @@ class LiveStream {
           this.lastTick=msg.state.tick;
         }
         this.failures=0;this.last=now;
-        this.receive({...msg.state,seat,serverMs:msg.serverMs});
+        const state={...msg.state,seat,serverMs:msg.serverMs};
+        for(const key of ['lockUs','simUs','readyUs'])
+          if(Number.isFinite(msg[key]))state[key]=msg[key];
+        this.receive(state);
         if(now-this.lastReport>=800){
           this.lastReport=now;
           this.host({type:'streamFrame'});

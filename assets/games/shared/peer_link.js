@@ -56,8 +56,8 @@ class PeerLink {
     }
     return media&&(headerOnly||count)?lines.join('\r\n')+'\r\n':null;
   }
-  constructor({signal,receive,mode,stun,create=opts=>new RTCPeerConnection(opts)}){
-    Object.assign(this,{signal,receive,stun,create});
+  constructor({signal,receive,mode,stun,onRtt=()=>{},create=opts=>new RTCPeerConnection(opts)}){
+    Object.assign(this,{signal,receive,stun,onRtt,create});
     this.mode=Object.prototype.hasOwnProperty.call(PeerLink.labels,mode)?mode:'auto';
     this.status='等待游戏专线';
     this.serial=0;
@@ -295,7 +295,7 @@ class PeerLink {
         const now=performance.now(),ms=now-a.sent;
         a.sent=null;
         if(this.active)this.jitter=.75*this.jitter+.25*Math.abs(ms-this.rtt);
-        this.rtt=ms;
+        this.rtt=ms;this.onRtt(a.route,ms,now);
         if(!this.active&&a.route==='p2p')this.selectedFamily(a);
         this.failures=0;
         this.active=a.route;

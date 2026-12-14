@@ -196,7 +196,13 @@ class GameStreamBridge {
                 },
                 onStatus: (ms) {
                   if (epoch == _epoch) {
-                    local.add(jsonEncode({'type': 'udpStatus', 'ms': ms}));
+                    local.add(
+                      jsonEncode({
+                        'type': 'udpStatus',
+                        'ms': ms,
+                        if (ms != null) 'loss': _udp?.downlinkLoss,
+                      }),
+                    );
                   }
                 },
               );

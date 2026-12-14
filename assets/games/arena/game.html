@@ -60,7 +60,13 @@
     </div>
     <div id="guide"></div>
   </section>
-  <aside id="performance" hidden><button aria-label="网络诊断" aria-expanded="false"><span></span></button><output hidden></output></aside>
+  <aside id="performance" hidden><button aria-label="网络诊断" aria-expanded="false"><span></span></button><output hidden>
+    <nav aria-label="诊断分类">
+      <button aria-pressed="true">网络与连接</button>
+      <button aria-pressed="false">同步与渲染</button>
+    </nav>
+    <section></section><section hidden></section>
+  </output></aside>
 </main>
 <section id="overlay"><div id="panel">正在进入擂台…</div></section>
 <script src="rules.js"></script><script src="playout.js"></script><script src="netcode.js"></script><script src="effects.js"></script><script src="paint.js"></script><script src="controls.js"></script><script src="live_stream.js"></script><script src="peer_link.js"></script><script src="fight.js"></script>

@@ -516,3 +516,22 @@ test('UDP fallback shows one failure reason and the last IPv6 summary',t=>{
   peer.status='探测公网 P2P';
   assert.match(meter.sample(2000,45,net,peer).details,/上次 · 公网穿透超时/);
 });
+
+test('diagnostics isolate routes, expire latency, separate generation from receipt and reset corrections',()=>{
+  const {Meter}=require('../../../assets/games/arena/netcode.js');
+  const meter=new Meter(),play=new Playback();
+  meter.path='游戏专线';
+  play.state={replay:{}};
+  meter.sample(0,0,play);
+  meter.pong(500,5);
+  for(let n=1;n<=20;n++)meter.udp(n,2.5,n*40);
+  meter.receive({simUs:170,lockUs:120,readyUs:33000},100);
+  meter.receive({simUs:220,lockUs:20,readyUs:66000},180);
+  play.maxCorrection=23;play.corrections=4;
+  const d=meter.sample(1000,15,play).details;
+  for(const expected of ['均值  11 ms','P95  19 ms','峰值  20 ms','下行缺包  2.5%',
+    '推演  0.22 ms','锁等待  0.12 ms','生成间隔峰值  33 ms','最大到达间隔  80 ms',
+    '4.0 次/秒','23 单位'])assert.ok(d.includes(expected),expected);
+  assert.match(meter.sample(2000,10,play).details,/0.0 次\/秒/);
+  assert.match(meter.sample(11000,10,play).details,/均值  —/);
+});

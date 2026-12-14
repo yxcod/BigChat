@@ -9,6 +9,23 @@ import 'package:flutter_base/features/games/game_udp_channel.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test(
+    'settled UDP gaps count both channels, duplicates and late arrivals once',
+    () {
+      final window = GameDownlinkWindow();
+      for (var n = 1; n <= 20; n++) {
+        if (n != 4 && n != 9) window.add(n, n * 20);
+      }
+      expect(window.percent(400), isNull);
+      window.add(4, 420);
+      window.add(4, 430);
+      expect(window.percent(900), 5);
+      window.add(9, 950);
+      expect(window.percent(950), 0);
+      window.add(21, 12000);
+      expect(window.percent(12000), isNull);
+    },
+  );
   for (final batch in [false, true]) {
     test(
       'batch=$batch UDP needs authenticated frames, rejects stale data and expires on loss',

@@ -1,9 +1,44 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+
+/// Sequence gaps across authenticated server frames AND probe replies.
+/// Delay the right edge by 500 ms so reordering does not count as loss.
+/// This cannot measure the uplink or an outage without a subsequent packet.
+class GameDownlinkWindow {
+  final _marks = Queue<({int time, int counter})>();
+  final _seen = <int>{};
+
+  void add(int counter, int now) {
+    if (_marks.isEmpty || counter > _marks.last.counter) {
+      _marks.add((time: now, counter: counter));
+    }
+    if (counter >= _marks.first.counter) _seen.add(counter);
+    while (_marks.length > 1 && _marks.first.time < now - 10500) {
+      _marks.removeFirst();
+      final low = _marks.first.counter;
+      _seen.removeWhere((n) => n < low);
+    }
+  }
+
+  double? percent(int now) {
+    int? end;
+    for (final mark in _marks) {
+      if (mark.time > now - 500) break;
+      end = mark.counter;
+    }
+    if (end == null) return null;
+    final high = end;
+    final expected = high - _marks.first.counter + 1;
+    if (expected < 10) return null;
+    final received = _seen.where((n) => n <= high).length;
+    return 100 * (expected - received) / expected;
+  }
+}
 
 /// The stream grant never leaves Dart over UDP. Both ends independently
 /// derive an opaque routing ID and a per-binding message authentication key.
@@ -28,6 +63,9 @@ class GameUdpChannel {
   final void Function(int?) onStatus;
   final List<int> _id, _key;
   final _clock = Stopwatch();
+  final _downlink = GameDownlinkWindow();
+  double? get downlinkLoss =>
+      redundantInputs ? _downlink.percent(_clock.elapsedMilliseconds) : null;
   final _cookie = Uint8List(8);
   RawDatagramSocket? _socket;
   InternetAddress? _address;
@@ -182,7 +220,8 @@ class GameUdpChannel {
     final counter = view.getUint32(16);
     final isPong = data[20] == 65;
     if (!isPong && data[20] != 70) return;
-    if (counter <= (isPong ? _lastPongCounter : _lastFrameCounter)) return;
+    final stale = counter <= (isPong ? _lastPongCounter : _lastFrameCounter);
+    if (stale && !redundantInputs) return;
     final end = data.length - 16;
     final tag = _mac(_key, Uint8List.sublistView(data, 0, end));
     var diff = 0;
@@ -191,6 +230,8 @@ class GameUdpChannel {
     }
     if (diff != 0) return;
     final now = _clock.elapsedMilliseconds;
+    if (redundantInputs) _downlink.add(counter, now);
+    if (stale) return;
     if (isPong) {
       if (end != 33 || view.getUint32(21) != _probe) return;
       _lastPongCounter = counter;

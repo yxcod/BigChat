@@ -149,10 +149,15 @@ p{margin:8px auto 12px;color:#d6e0ff;font-size:clamp(13px,3.7vh,17px);line-heigh
 #performance{position:absolute;right:2.3vw;top:clamp(56px,18vh,155px);text-align:right;pointer-events:none;font:600 clamp(10px,2.9vh,14px) -apple-system,sans-serif;font-variant-numeric:tabular-nums;--signal:#58f9bf}
 #performance button{pointer-events:auto;min-height:32px;padding:4px;background:transparent}
 #performance span{display:inline-block;color:var(--signal);padding:4px 8px;border:1px solid #aabfd24d;border-radius:12px;background:#0a1124da;box-shadow:0 2px 5px #0004}
-#performance output{display:grid;width:min(92vw,51em);grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 1vw;position:absolute;right:4px;padding:7px 12px;border-radius:10px;border:1px solid #aabfd24d;background:#081327ed;line-height:1.3;text-align:left}
+#performance output{display:grid;width:min(92vw,49em);max-height:39vh;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;pointer-events:auto;gap:4px;position:absolute;right:4px;padding:7px 12px;border-radius:10px;border:1px solid #aabfd24d;background:#081327ed;line-height:1.3;text-align:left}
 .editing #performance{display:none}
-#performance output b{overflow-wrap:anywhere;font-weight:500;color:#e2ebfc}
-#performance output b:first-child{color:#66e6fd}
+#performance output b{touch-action:pan-y;overflow-wrap:anywhere;font-weight:500;color:#e2ebfc}
+#performance output b:nth-child(-n+3){color:#66e6fd}
+#performance output section{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px 1vw;touch-action:pan-y}
+#performance output section:first-of-type b:nth-child(n+10){color:#ffdb9e}
+#performance nav{display:flex;gap:4px}
+#performance nav button{flex:1;min-height:24px;border-radius:6px;color:#afbed3}
+#performance nav button[aria-pressed=true]{background:#28435f;color:#fff}
 @media(max-width:690px){#performance output{padding:6px 8px;font-size:10px}}
 .routes{display:grid;grid-template-columns:repeat(auto-fit,minmax(86px,1fr));gap:5px}
 .settings #panel .routes button{font-size:clamp(11px,3.6vh,14px);margin:0;padding:7px 3px;white-space:nowrap}

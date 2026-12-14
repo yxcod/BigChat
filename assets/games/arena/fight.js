@@ -9,6 +9,7 @@ const meter=online?new ArenaNet.Meter():null;
 const peer=online?new PeerLink({
   mode:params.get('route'),stun:params.get('stun')??'stun:stun.cloudflare.com:3478,stun:stun.l.google.com:19302',
   signal:(kind,data)=>live.send({type:'gameSignal',kind,data}),
+  onRtt:(route,ms,now)=>meter.record(route,ms,now),
   receive:action=>playback.remoteInput(action)
 }):null;
 const live=online?new LiveStream({
@@ -21,8 +22,8 @@ const live=online?new LiveStream({
     meter.path=up?'游戏专线':('兼容通道 '+(reason||''));
     meter.ping=meter.jitter=meter.bridge=null;playback.ping=null;
   },
-  udp:ms=>{
-    meter.udp(ms);
+  udp:(ms,loss,now)=>{
+    meter.udp(ms,loss,now);
     playback.ping=ms??meter.ping;
   },
   pong:(ms,now)=>{meter.pong(ms,now);playback.ping=meter.udpPing??ms;}
@@ -43,6 +44,14 @@ diagnostics.querySelector('button').onclick=e=>{
   e.currentTarget.setAttribute('aria-expanded',String(!panel.hidden));
 };
 window.arenaBridgeTime=ms=>{if(meter&&!live.bound)meter.bridge=ms;};
+const tabs=diagnostics.querySelectorAll('nav button');
+const pages=diagnostics.querySelectorAll('output section');
+tabs.forEach((tab,i)=>tab.onclick=()=>{
+  tabs.forEach((item,j)=>{
+    item.setAttribute('aria-pressed',String(j===i));
+    pages[j].hidden=j!==i;
+  });
+});
 const sides=[$('one'),$('two')];
 const vitals=sides.map(el=>({
   avatar:el.querySelector('i'),label:el.querySelector('b'),hp:el.querySelector('span'),
@@ -207,6 +216,7 @@ window.gameControl=kind=>{
 };
 window.gameVisible=value=>{
   motion.reset();
+  meter?.resume();
   visible=value;release();last=performance.now();
   cancelAnimationFrame(raf);
   if(value&&ready)raf=requestAnimationFrame(loop);
@@ -239,7 +249,7 @@ window.setGameState=packet=>{
     jitter:peer.active?peer.jitter:meter.udpPing!=null?meter.udpJitter:meter.jitter
   }))return;
   if(view&&next.roundTick<view.roundTick)ArenaArt.reset();
-  meter.receive(next);
+  meter.receive(next,now);
   view=next;seat=next.seat;arrived=now;
   if(menu==='loading'&&ready)show('','');
   if(next.winnerSeat!==-2||next.closed){lastHud=-1;live.stop();}
@@ -349,10 +359,11 @@ function loop(t){
         if(menu==='settings')routeStatus();
         diagnostics.style.setProperty('--signal',stats.color);
         text(diagnostics.querySelector('span'),stats.label);
-        const box=diagnostics.querySelector('output');
-        const fields=stats.details.split('\n');
-        while(box.children.length>fields.length)box.lastChild.remove();
-        fields.forEach((label,i)=>text(box.children[i]??box.appendChild(document.createElement('b')),label));
+        pages.forEach((box,page)=>{
+          const fields=stats.pages[page];
+          while(box.children.length>fields.length)box.lastChild.remove();
+          fields.forEach((label,i)=>text(box.children[i]??box.appendChild(document.createElement('b')),label));
+        });
       }
     }
   }
