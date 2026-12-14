@@ -5,6 +5,131 @@ function arenaEffects(g,glow){
   const tau=2*Math.PI;
   const impactOrigins=[null,null];
   const prism=['#ffdb67','#c3faff','#ffeb9b','#c4ffdf','#fbff81','#bffaff','#ffd3e7'];
+  // One optional local atlas. Never join the sprite/stream readiness barrier.
+  const atlas=new Image();
+  atlas.decoding='async';
+  atlas.fetchPriority='low';
+  atlas.src='elements.webp';
+  let painted=false,lean=0;
+  atlas.decode().then(()=>{painted=true;},()=>{});
+  const flame=0,bow=1,flare=2,lance=3,ice=4,mist=5,bolt=6,field=7,blast=8;
+  const paths=[null,null];
+  const clamp=t=>Math.min(1,Math.max(0,t));
+  function budget(dt){
+    // Shed secondary layers immediately after a long frame. Stay lean for
+    // a full second of healthy frames to avoid toggling on borderline devices.
+    if(dt>20)lean=60;
+    else if(lean)lean--;
+  }
+  function tile(id,x,y,w,h,opacity=1,angle=0){
+    if(opacity<=0||w<=0||h<=0)return;
+    g.globalAlpha=clamp(opacity);
+    const sx=(id%3)*256,sy=Math.floor(id/3)*256;
+    if(angle){
+      g.save();g.translate(x,y);g.rotate(angle);
+      g.drawImage(atlas,sx,sy,256,256,-w/2,-h/2,w,h);g.restore();
+    }else g.drawImage(atlas,sx,sy,256,256,x-w/2,y-h/2,w,h);
+  }
+  // Track the actual start and stop of the dash, including short hits at a wall.
+  function inferno(p,i,tick,size){
+    const a=p.age,start=tick-a;
+    let path=paths[i];
+    if(!path||path.start!==start||a<path.age){
+      path=paths[i]={start,age:a,x:p.x,stop:null};
+    }
+    path.age=a;
+    const run=Math.max(0,(p.x-path.x)*p.dir)*150/size;
+    if(path.stop==null&&(p.connected||a>=17))path.stop=a;
+    const rest=path.stop==null?0:a-path.stop;
+    const fade=clamp(1-rest/17)*clamp((38-a)/10);
+    const swell=clamp((a+1)/5),wobble=Math.sin(a*1.14);
+    if(a<6)tile(flare,0,-39,130*swell,110*swell,1-a/6);
+    if(!lean&&a>=4&&a<21){
+      const u=(a-4)/17;
+      tile(flare,-run,-26-29*u,112-52*u,88+60*u,(1-u)*.86);
+    }
+    if(run>0&&fade>0){
+      const span=Math.min(run,360)*Math.sqrt(fade);
+      tile(flame,22-span*.5,-71,span+70,fade*(124+12*wobble),fade);
+      if(!lean){
+        tile(flame,-span*.51,-14,span+42,54+8*wobble,.82*fade,-.045);
+        tile(flame,21-span*.34,-91,span*.73+85,104-16*wobble,.66*fade,.15);
+        for(let j=0;j<10;j++){
+          const u=(a*.052+j*.381)%1;
+          g.globalAlpha=(1-u)*fade;
+          shard(4-span*u,-16-j%4*26-u*u*71,3+j%5,1+j%2,.42,j%2?'#ffce49':'#ff832a');
+        }
+      }
+    }
+    if(fade>0)tile(bow,17,-76,163*swell,194*swell+9*wobble,fade,.10*wobble);
+  }
+  function winter(a){
+    const k=clamp((a+1)/9),fade=clamp((26-a)/16);
+    tile(mist,6,-37,227*k,120,.78*fade,-a*.035);
+    if(a<9)tile(lance,43,-74,91*k,58*k,1);
+    if(!lean)for(let s=-1;s<=1;s+=2){
+      const u=clamp((a-2+s)/6);
+      tile(ice,-38+s*40,-42*u,77,94*u,fade*.92,s*.33);
+    }
+  }
+  function thunder(a,radius){
+    // The wave is at full reach by the first active tick.
+    const k=clamp((a+1)/7),fade=clamp((30-a)/12);
+    const pulse=Math.sin(a*.94),span=radius*k;
+    tile(field,0,-5,span*2.2,(95+12*pulse)*k,fade);
+    if(!lean)tile(field,0,-16,span*(1.15+.25*pulse),76,fade*.84,.04*pulse);
+    if(a<8)tile(blast,0,-82,138*k,147*k,1-a/10,a*.12);
+    for(let j=0;j<3;j++){
+      const u=a-3-2*j;
+      if(u<0||u>=16)continue;
+      const side=j===0?0:j===1?1:-1;
+      if(lean&&!side)continue;
+      const strength=clamp((16-u)/8)*(u%5===4 ? .58 : 1);
+      const x=side*span*.81,h=side?286:325;
+      g.save();g.translate(x,0);
+      if(Math.floor((u+j)/4)%2)g.scale(-1,1);
+      tile(bolt,0,-h*.46,122+26*Math.sin(u*1.7),h,strength);
+      if(!lean)tile(blast,0,-14,123+27*pulse,75,strength*.91,u*.075);
+      g.restore();
+    }
+  }
+  function paintedCast(p){
+    return painted&&((p.id===0||p.id===1)&&p.pose===13||p.id===4&&p.pose===12);
+  }
+  function cast(p,i,tick,size,skill){
+    if(!paintedCast(p))return false;
+    g.save();
+    g.scale(size/150,size/150);
+    if(p.id===0)inferno(p,i,tick,size);
+    else if(p.id===1)winter(p.age);
+    else thunder(p.age,skill.power*150/size);
+    g.restore();
+    return true;
+  }
+  function frostShot(tick){
+    const pulse=Math.sin(tick*.54);
+    if(!lean){
+      tile(mist,-78,0,175,66+12*pulse,.83,.06*pulse);
+      for(let j=0;j<6;j++){
+        const u=(tick*.0625+j*.383)%1;
+        tile(lance,-u*138,(j%2?1:-1)*(12+u*24),13+j*2,7+j,1-u,-u+j);
+      }
+    }
+    tile(lance,-13,0,111,60+5*pulse);
+  }
+  function frozen(p,size,tick){
+    if(!painted||p.lock!==Arena.heroes[1].moves[3].control)return false;
+    const u=clamp((p.age+1)/7),fade=clamp((p.lock-p.age)/11);
+    g.save();g.scale(size/150,size/150);
+    if(!lean)tile(mist,0,-24,204,68+10*Math.sin(tick*.2),fade*.8);
+    tile(ice,0,-49*u,138,109*u,.87*fade);
+    if(!lean&&fade<1)for(let j=0;j<6;j++){
+      const side=j%2?1:-1;
+      tile(lance,side*(28+(1-fade)*(43+j*6)),-52-j*8+(1-fade)**2*82,31,14,fade,side*(j+fade*2));
+    }
+    g.restore();
+    return true;
+  }
   function stroke(color,width){
     g.strokeStyle=color;g.lineWidth=width;g.stroke();
   }
@@ -58,6 +183,16 @@ function arenaEffects(g,glow){
     }
     g.restore();
   }
+  // Hits carry no move ID. Require an unambiguous signature, including
+  // a late ice projectile after the caster has returned to idle.
+  function paintedHit(p,attacker){
+    if(!painted||p.blocked)return false;
+    const id=attacker.id;
+    if(id!==0&&id!==1&&id!==4)return false;
+    const damage=Arena.heroes[id].moves[id===4?2:3].damage;
+    return p.damage===damage||(id===4&&p.damage===Math.floor(damage*1.5))||
+      (p.buff===4&&paintedCast(attacker)&&p.damage===Math.ceil(damage/2));
+  }
   // Keep the burst anchored at contact rather than dragging it with knockback.
   function impact(p,i,x,y,size,tick,attacker){
     const age=tick-p.hit;
@@ -72,6 +207,19 @@ function arenaEffects(g,glow){
     const f=age/17,out=1-f,pop=1-out*out;
     const scale=size/150*(block ? .76 : heavy ? 1.18 : .9);
     g.save();g.translate(origin.x,origin.y);g.scale(scale*origin.dir,scale);
+    if(paintedHit(p,attacker)){
+      const radius=98+pop*112;
+      if(attacker.id===0){
+        tile(flare,0,-14*pop,radius*1.17,radius,out);
+      }else if(attacker.id===1){
+        tile(mist,0,-10*pop,radius,radius*.78,out,-f*.65);
+        if(!lean)for(let j=0;j<8;j++){
+          const a=j*2.4,dist=pop*(62+j*8);
+          tile(lance,Math.cos(a)*dist,Math.sin(a)*dist+f*f*45,39-j,16,out,a+f);
+        }
+      }else tile(blast,0,0,radius,radius,out,.35*f);
+      g.restore();return;
+    }
     g.globalCompositeOperation='lighter';
     g.globalAlpha=out*out;
     glow(0,0,block?50:68,color);
@@ -133,6 +281,9 @@ function arenaEffects(g,glow){
     const color=Arena.heroes[p.id].color,light=prism[p.id];
     const scale=(p.orbSlot===3?1.42:1)*Math.min(1,size/145);
     g.save();g.translate(p.orb,floor-size*.49);g.scale(scale*p.orbDir,scale);
+    if(painted&&p.id===1&&p.orbSlot===3){
+      frostShot(tick);g.restore();return;
+    }
     g.globalCompositeOperation='lighter';
     const tail=g.createLinearGradient(-125,0,0,0);
     tail.addColorStop(0,color+'00');tail.addColorStop(.8,color+'aa');tail.addColorStop(1,light);
@@ -219,5 +370,8 @@ function arenaEffects(g,glow){
       }
     }
   }
-  return {shield,impact,tired,footwork,projectile,dash,crest,reset:()=>impactOrigins.fill(null)};
+  function reset(){
+    impactOrigins.fill(null);paths.fill(null);lean=0;
+  }
+  return {budget,paintedCast,paintedHit,cast,frozen,shield,impact,tired,footwork,projectile,dash,crest,reset};
 }

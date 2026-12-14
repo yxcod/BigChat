@@ -101,6 +101,7 @@ class GameRuntime {
     'tide.webp': 'image/webp',
     'petal.webp': 'image/webp',
     'stage.webp': 'image/webp',
+    'elements.webp': 'image/webp',
   };
   static const _mahjongFiles = {
     'game.html': 'text/html; charset=utf-8',

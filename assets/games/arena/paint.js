@@ -199,7 +199,7 @@ const ArenaArt=(()=>{
     }
     g.restore();
   }
-  function actor(p,i,x,y,t,result,mirror,own,tick){
+  function actor(p,i,x,y,t,result,mirror,own,tick,attacker){
     const k=frame(p,result),image=sprites[p.id];
     // Ground and waist registration for each hand-drawn animation cel.
     const col=k%4,row=k>>2;
@@ -212,7 +212,7 @@ const ArenaArt=(()=>{
       lastHit[i]=p.hit;
       if(p.hit>=0&&tick-p.hit<10&&once(i,'hit',p.hit)){
         const blocked=p.blocked??!p.damage;
-        burst(x+28*p.dir,y-size*.54,blocked?'#63daff':'#ffb342',blocked?6:13);
+        if(!fx.paintedHit(p,attacker))burst(x+28*p.dir,y-size*.54,blocked?'#63daff':'#ffb342',blocked?6:13);
         shake=Math.max(shake,blocked?1:p.damage>15?8:4);
         if(blocked){tone(1020,570,.09);tone(630,285,.16);}
         else tone(125,45,.14);
@@ -222,7 +222,8 @@ const ArenaArt=(()=>{
     lastPose[i]=p.pose;
     if(changed&&once(i,p.pose,tick-p.age)){
       if(p.pose===13){
-        burst(x,y-size*.45,color,45);shake=9;
+        if(!fx.paintedCast(p))burst(x,y-size*.45,color,45);
+        shake=9;
         tone(95,590,.3);tone(330,60,.56);
       }else if(skill)tone(skill.kind===Arena.Bolt?390:155,skill.kind===Arena.Wave?80:880,.26);
       else if(p.pose===16)tone(360,85,.34);
@@ -235,7 +236,7 @@ const ArenaArt=(()=>{
     g.translate(x,y);g.scale(p.dir,1);
     if(!result)fx.footwork(p,size,tick);
     if(!result&&p.buffLeft)aura(p,color,t);
-    if(!result&&skill)castEffect(p,skill,color,t);
+    if(!result&&skill&&!fx.cast(p,i,tick,size,skill))castEffect(p,skill,color,t);
     if(image.complete&&image.naturalWidth){
       const w=image.naturalWidth/4,h=image.naturalHeight/4;
       g.save();
@@ -267,7 +268,7 @@ const ArenaArt=(()=>{
       g.restore();
       if(!result&&(p.pose===9||p.pose===10))trail(p,color);
     }
-    if(!result&&p.pose===15)dizzy(t);
+    if(!result&&p.pose===15&&!fx.frozen(p,size,tick))dizzy(t);
     if(p.pose===2&&!result)fx.shield(p,size,tick);
     if(p.pose===16&&!result)fx.tired(p,size,tick);
     g.restore();
@@ -295,6 +296,7 @@ const ArenaArt=(()=>{
     g.strokeText(label,0,0);g.fillText(label,0,0);g.restore();
   }
   function draw(state,seat,t,dt){
+    fx.budget(dt);
     g.clearRect(0,0,1000,height);
     g.save();
     if(shake>0){g.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake=Math.max(0,shake-dt*.03);}
@@ -311,7 +313,7 @@ const ArenaArt=(()=>{
     });
     for(const i of [1-seat,seat]){
       const p=state.fighters[i],result=done?(winner===i?1:-1):0;
-      actor(p,i,...xy[i],t,result,i!==seat&&p.id===state.fighters[seat].id,i===seat,state.tick);
+      actor(p,i,...xy[i],t,result,i!==seat&&p.id===state.fighters[seat].id,i===seat,state.tick,state.fighters[1-i]);
     }
     if(!done)state.fighters.forEach((p,i)=>{
       fx.impact(p,i,...xy[i],size,state.tick,state.fighters[1-i]);

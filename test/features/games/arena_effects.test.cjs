@@ -16,7 +16,11 @@ test('each cast, guard impact and fatigue frame draws both actors with finite co
   const context = {
     save() { depth++; },
     restore() { assert.ok(depth > 0); depth--; },
-    drawImage(image, ...coords) { check(...coords); draws++; lastDraw = coords; },
+    drawImage(image, ...coords) {
+      check(...coords);
+      if(image.src==='elements.webp')return;
+      draws++; lastDraw = coords;
+    },
     createLinearGradient: gradient,
     createRadialGradient: gradient,
     fillText() {}, strokeText() {},
@@ -132,4 +136,86 @@ test('mirror matches recolor only the opponent without canvas filters or per-fra
   assert.equal(fallback.buffer.fallback,'source-atop');
   assert.equal(draw(1,1,0)[0],fallback);
   assert.equal(reads,2);
+});
+
+test('local elemental layers follow combat ticks without blocking readiness or changing simulation', async()=>{
+  const tiles=[];
+  let depth=0,atlases=0,finish;
+  const pending=new Promise(resolve=>{finish=resolve;});
+  const gradient={addColorStop(){}};
+  const ctx=new Proxy({
+    save(){depth++;},restore(){assert.ok(depth-->0);},
+    createLinearGradient:()=>gradient,createRadialGradient:()=>gradient,
+    drawImage(image,...coords){
+      assert.ok(coords.every(Number.isFinite));
+      if(image.src!=='elements.webp')return;
+      const [x,y,w,h]=coords;
+      assert.equal(w,256);assert.equal(h,256);
+      assert.ok(x>=0&&y>=0&&x<=512&&y<=512);
+      tiles.push((x+3*y)/256);
+    },
+  },{get:(obj,key)=>obj[key]??(()=>{})});
+  const code=['effects.js','paint.js'].map(file=>
+    fs.readFileSync(require.resolve('../../../assets/games/arena/'+file),'utf8'));
+  const art=vm.runInNewContext(code.join('\n')+'\nArenaArt',{
+    Arena,document:{getElementById:()=>({getContext:()=>ctx})},tone(){},
+    window:{addEventListener(){}},innerWidth:852,innerHeight:393,devicePixelRatio:2,
+    Image:class{
+      complete=true;naturalWidth=1254;naturalHeight=1254;
+      decode(){
+        if(this.src==='elements.webp'){atlases++;return pending;}
+        return Promise.resolve();
+      }
+    },
+  });
+  await art.loaded;
+  function draw(m,dt=16){
+    const before=JSON.stringify(m);
+    tiles.length=0;
+    art.draw(m,0,m.tick*1000/60,dt);
+    assert.equal(JSON.stringify(m),before);
+    assert.equal(depth,0);
+    assert.ok(tiles.length<=24);
+    return tiles.slice();
+  }
+  const wave=new Arena.Match(4,1);
+  Object.assign(wave.fighters[0],{pose:12,age:10});
+  assert.deepEqual(draw(wave),[]);
+  finish();await pending;
+  const full=draw(wave);
+  assert.ok(full.includes(6)&&full.includes(7)&&full.includes(8));
+  const lean=draw(wave,33);
+  assert.ok(lean.includes(7)&&lean.length<full.length);
+  for(let f=0;f<60;f++)draw(wave);
+  assert.deepEqual(draw(wave),full);
+
+  for(const id of [0,1,4]){
+    art.reset();
+    const m=new Arena.Match(id,2);
+    m.roundTick=m.tick=200;
+    const [caster,victim]=m.fighters;
+    caster.rage=100;
+    caster.x=id===4?400:210;
+    victim.x=id===4?570:id===1?896:650;
+    m.input(0,id===4?160:512);
+    const seen=new Set();
+    for(let f=0;f<155;f++){
+      m.step();
+      const layers=draw(m);
+      for(const tile of layers)seen.add(tile);
+      if(id===1&&f===40)assert.ok(caster.pose===0&&layers.includes(3));
+      if(id===1&&f===70)assert.ok(victim.pose===15&&layers.includes(4));
+      if(f===154)assert.deepEqual(layers,[]);
+    }
+    assert.ok(victim.hp<victim.maxHp);
+    for(const tile of (id===0?[0,1,2]:id===1?[3,4,5]:[6,7,8]))assert.ok(seen.has(tile));
+  }
+  art.reset();
+  const guard=new Arena.Match(1,2);
+  guard.tick=100;
+  Object.assign(guard.fighters[1],{pose:2,blocked:true,damage:5,hit:99});
+  assert.deepEqual(draw(guard),[]);
+  Object.assign(guard.fighters[0],{pose:6,age:10,orbSlot:0,orb:490});
+  assert.deepEqual(draw(guard),[]);
+  assert.equal(atlases,1);
 });

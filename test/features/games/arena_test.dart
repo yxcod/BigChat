@@ -35,6 +35,7 @@ void main() {
       'tide.webp',
       'petal.webp',
       'stage.webp',
+      'elements.webp',
       'cover.webp',
       'pk.webp',
       for (final hero in ArenaFighter.values) ...[
