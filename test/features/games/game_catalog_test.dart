@@ -42,7 +42,7 @@ void main() {
         );
         expect(find.text('全信对决'), findsOneWidget);
         expect(find.text('全信麻将'), findsOneWidget);
-        expect(find.text('进入'), findsNWidgets(BuiltInGame.catalog.length));
+        expect(find.text('进入'), findsNothing);
         expect(
           find.text('全信游戏'),
           size.height == 320 ? findsNothing : findsOneWidget,
@@ -59,6 +59,19 @@ void main() {
       }
     },
   );
+
+  testWidgets('tapping the empty right edge opens the selected game', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const MaterialApp(home: GamesPage()));
+    final row = find.ancestor(
+      of: find.text('全信对决'),
+      matching: find.byType(InkWell),
+    );
+    await tester.tapAt(tester.getRect(row).centerRight - const Offset(24, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('联网对战'), findsOneWidget);
+  });
 
   for (final ended in [false, true]) {
     testWidgets(

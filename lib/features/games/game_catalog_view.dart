@@ -189,11 +189,6 @@ class _GameEntry extends StatelessWidget {
     final accent = context.isDarkMode
         ? const Color(0xff66e1a6)
         : const Color(0xff087543);
-    final action = !active
-        ? '进入'
-        : room?.readOnly == true
-        ? '查看'
-        : '继续';
     return Semantics(
       button: true,
       child: InkWell(
@@ -237,24 +232,29 @@ class _GameEntry extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              DecoratedBox(
-                decoration: ShapeDecoration(
-                  color: active ? accent : accent.withValues(alpha: .10),
-                  shape: const StadiumBorder(),
-                ),
-                child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: inset, vertical: 8),
-                  child: Text(
-                    action,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 14,
-                      color: active ? context.appSurface : accent,
+              if (active) ...[
+                const SizedBox(width: 8),
+                DecoratedBox(
+                  decoration: ShapeDecoration(
+                    color: accent,
+                    shape: const StadiumBorder(),
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: inset,
+                      vertical: 8,
+                    ),
+                    child: Text(
+                      room?.readOnly == true ? '查看' : '继续',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 14,
+                        color: context.appSurface,
+                      ),
                     ),
                   ),
                 ),
-              ),
+              ],
             ],
           ),
         ),
