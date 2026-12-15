@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const Arena = require('../../../assets/games/arena/rules.js');
-const sheets=['elements.webp','duel.webp','crowns.webp','solar.webp','pearl-ice.webp'];
+const sheets=['elements.webp','duel.webp','crowns.webp','solar.webp','pearl-ice.webp','rime.webp'];
 
 // Execute the actual renderer with a recording context. Syntax checks alone
 // cannot catch a missing variable in a spell that only runs on specific frames.
@@ -195,6 +195,11 @@ test('local elemental layers follow combat ticks without blocking readiness or c
       const sheet=sheets.indexOf(image.src);
       if(sheet<0)return;
       const [x,y,w,h]=coords;
+      if(sheet===5){
+        assert.ok(w>0&&h>0&&x>=0&&y>=0&&x+w<=512&&y+h<=512);
+        tiles.push(45+Number(x>=256)+2*Number(y>=330));
+        return;
+      }
       if(sheet===4){
         assert.ok(w>0&&h>0&&x>=0&&y>=0&&x+w<=942&&y+h<=942);
         tiles.push(36+Math.floor((x+w/2)/314)+3*Math.floor((y+h/2)/314));
@@ -274,7 +279,46 @@ test('local elemental layers follow combat ticks without blocking readiness or c
   Object.assign(guard.fighters[0],{pose:6,age:10,orbSlot:0,orb:490});
   assert.ok(draw(guard).includes(44));
   assert.ok(!draw(guard).includes(17));
-  assert.equal(atlases,5);
+  assert.equal(atlases,6);
+
+  // Returning pearl: vapor follows the target, heel marks stay on the
+  // floor. No chest sigil, whirlpool or moving trail during a jump.
+  for(const dir of [-1,1]){
+    art.reset();
+    const cold=new Arena.Match(1,2);
+    const victim=cold.fighters[1];
+    cold.tick=203;
+    Object.assign(victim,{x:500,dir,mark:90});
+    const still=draw(cold);
+    assert.ok(still.includes(45)&&still.includes(46)&&still.includes(47));
+    for(const tile of [37,43,48])assert.ok(!still.includes(tile));
+    for(let i=0;i<45;i++){
+      cold.tick++;victim.mark--;victim.x+=dir;
+      const step=draw(cold);
+      assert.deepEqual(draw(cold),step);
+      const tracks=step.filter(t=>t===48).length;
+      assert.ok(tracks>0&&tracks<=6);
+    }
+    victim.y=70;
+    for(let i=0;i<36;i++){
+      cold.tick++;victim.mark--;victim.x-=dir;
+      const air=draw(cold);
+      assert.ok(!air.includes(47));
+      if(i===35)assert.ok(!air.includes(48));
+    }
+    victim.y=0;cold.tick++;draw(cold);
+    victim.x+=dir;cold.tick++;
+    assert.ok(draw(cold).includes(48));
+    cold.tick--;victim.mark=0;
+    assert.ok(!draw(cold).some(t=>t>=45));
+    victim.mark=60;draw(cold);
+    cold.tick++;victim.x-=dir;
+    assert.ok(draw(cold).includes(48));
+    victim.pose=Arena.frost.FROZEN;victim.lock=72;victim.age=8;victim.mark=0;
+    const frozen=draw(cold);
+    assert.ok(frozen.includes(42)&&!frozen.some(t=>t>=45));
+  }
+  art.reset();
   for(const seed of [1,12345])for(const block of [false,true]){
     art.reset();
     const m=new Arena.Match(0,2,seed);

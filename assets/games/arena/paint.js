@@ -311,10 +311,10 @@ const ArenaArt=(()=>{
     }
     g.save();
     g.translate(x,y);g.scale(p.dir,1);
-    if(!result)fx.footwork(p,size,tick);
+    if(!result&&!p.mark)fx.footwork(p,size,tick);
     if(!result)fx.blazeActor(p,size,tick,false);
     if(!result&&p.buffLeft&&!fx.buff(p,size,tick))aura(p,color,t);
-    if(!result)fx.iceActor(p,attacker,size,tick,jump,false);
+    if(!result)fx.iceActor(p,attacker,size,tick,jump,false,i);
     if(!result&&!p.iceKit&&skill&&!fx.cast(p,i,tick,size,skill))castEffect(p,skill,color,t);
     if(image.complete&&image.naturalWidth){
       const w=image.naturalWidth/4,h=image.naturalHeight/4;
@@ -382,7 +382,7 @@ const ArenaArt=(()=>{
       if(!result&&!p.iceKit&&!fx.melee(p,size)&&(p.pose===9||p.pose===10))trail(p,color);
     }
     if(!result)fx.blazeActor(p,size,tick,true);
-    if(!result)fx.iceActor(p,attacker,size,tick,jump,true);
+    if(!result)fx.iceActor(p,attacker,size,tick,jump,true,i);
     if(!result&&p.pose===15&&!fx.frozen(p,size,tick))dizzy(t);
     if(p.pose===2&&!result)fx.shield(p,size,tick);
     if(p.pose===16&&!result)fx.tired(p,size,tick);
@@ -466,6 +466,7 @@ const ArenaArt=(()=>{
       return [x,floor-y*jump*rise];
     });
     if(!done)for(const p of state.fighters)if(p.storm)fx.iceField(p,size,floor,tick,false);
+    for(let i=0;i<2;i++)fx.rimeGround(pair[i],i,tick,size,floor,done);
     if(!done)for(let i=0;i<2;i++)fx.finisher(state.fighters[i],i,state.tick,size,floor);
     for(let i=0;i<2;i++)fx.prison(state.fighters[i],state.fighters[1-i],i,state.tick,size,floor,false,done,dt);
     for(const i of [1-seat,seat]){

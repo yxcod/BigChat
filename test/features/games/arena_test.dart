@@ -42,6 +42,7 @@ void main() {
       'solar.webp',
       'strikes.webp',
       'pearl-ice.webp',
+      'rime.webp',
       'pearl-poses.webp',
       'cover.webp',
       'pk.webp',

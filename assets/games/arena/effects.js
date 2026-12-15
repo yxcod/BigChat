@@ -759,6 +759,7 @@ function arenaEffects(g,glow){
     }
   }
   function reset(){
+    skids.fill(null);
     aftermath.fill(null);impactOrigins.fill(null);paths.fill(null);ultimates.fill(null);lean=0;
   }
   // Effects are sampled from the combat clock. No particle history to replay
@@ -770,6 +771,104 @@ function arenaEffects(g,glow){
     [15,602,285,321],[309,598,312,312],[628,657,312,188]
   ];
   const {FROZEN,ROOTED}=Arena.frost;
+  const rime=loadSheet('rime.webp');
+  const rimeCrops=[[46,9,162,319],[282,7,214,324],[10,377,241,84],[260,386,244,66]];
+  const skids=[null,null],skidLife=Math.round(Arena.rate*.6);
+  function frostSprite(id,x,y,w,h,alpha){
+    if(!rime.ready||alpha<=0)return;
+    const [sx,sy,sw,sh]=rimeCrops[id];
+    g.globalAlpha=clamp(alpha);
+    g.drawImage(rime.img,sx,sy,sw,sh,x-w/2,y-h/2,w,h);
+  }
+  // Store only the last six ground contacts, in camera space. Ignore duplicate
+  // renders of a tick and never paint a bridge across a rollback or teleport.
+  function rimeGround(p,i,tick,size,floor,done){
+    let trail=skids[i];
+    if(done||p.pose===FROZEN||p.pose===ROOTED||!p.hp){
+      skids[i]=null;return;
+    }
+    if(trail&&(tick<trail.tick||tick-trail.tick>12||Math.abs(p.x-trail.x)>60))
+      trail=skids[i]=null;
+    const grounded=p.mark&&!p.y;
+    if(!trail){
+      if(!grounded)return;
+      trail=skids[i]={x:p.x,tick,down:true,steps:[],drift:0};
+    }
+    const steps=trail.steps;
+    while(steps.length&&tick-steps[0].tick>=skidLife)steps.shift();
+    if(tick>trail.tick){
+      const dx=p.x-trail.x;
+      if(grounded&&trail.down&&Math.abs(dx)>.05){
+        trail.drift=-Math.sign(dx);
+        const last=steps[steps.length-1];
+        if(!last||tick-last.tick>=6)
+          steps.push({x:p.x,dir:trail.drift,tick,fade:clamp(p.mark/10)});
+      }else trail.drift*=Math.pow(.89,tick-trail.tick);
+      trail.tick=tick;trail.x=p.x;trail.down=!!grounded;
+    }
+    if(!grounded&&!steps.length){skids[i]=null;return;}
+    g.save();g.translate(0,floor);
+    for(const step of steps){
+      const life=1-(tick-step.tick)/skidLife;
+      g.save();g.translate(step.x,0);g.scale(step.dir,1);
+      g.globalCompositeOperation='lighter';
+      frostSprite(3,size*.75,Math.sin(step.tick)*2.8,size*1.14,size*.16,.36*life*step.fade);
+      if(!lean){
+        g.globalAlpha=life*step.fade*.9;
+        for(let j=0;j<4;j++){
+          const a=step.tick*1.83+j*4.5;
+          shard(size*(.5+j*.19+.08*Math.cos(a)),4.5*Math.sin(a),
+            2.8,1.16,Math.cos(a)*.42,j%2?'#66cfff':'#afefff');
+        }
+      }
+      g.restore();
+    }
+    if(grounded){
+      const k=clamp(p.mark/10);
+      g.translate(p.x,0);
+      for(const side of [-1,1])
+        frostSprite(2,side*size*.205,0,size*.53,size*.112,k*.75);
+      if(!lean&&Math.abs(trail.drift)>.25){
+        g.scale(Math.sign(trail.drift),1);
+        for(let j=0;j<6;j++){
+          const u=((tick+j*7)%19)/19;
+          g.globalAlpha=k*(1-u)*Math.abs(trail.drift);
+          shard(size*(.22+u*(.32+j*.048)),-size*u*(1-u)*(.19+j*.055),
+            2.5+j%3,1.15,j+u*4,j%2?'#8adfff':'#e7fcff');
+        }
+      }
+    }
+    g.restore();
+  }
+  function coldMist(p,i,s,tick,front){
+    const k=clamp(p.mark/10),drift=(skids[i]?.drift||0)*p.dir;
+    g.save();
+    g.globalCompositeOperation='lighter';
+    if(!front&&!lean&&Math.abs(drift)>.1){
+      const u=(tick%55)/55;
+      g.save();g.scale(Math.sign(drift),1);g.translate(s*.22,0);
+      g.rotate(.24+.085*Math.sin(tick*.13));
+      frostSprite(1,0,-s*(.36+u*.21),s*.33,s*.91,k*.62*Math.abs(drift)*Math.sin(u*Math.PI));
+      g.restore();
+    }
+    for(const side of [-1,1]){
+      const x=s*side*(front ? .185:.253);
+      if(front){
+        g.globalAlpha=k*.47;
+        glow(x,-s*.045,s*.185,'#349df9');
+      }
+      if(lean&&front)continue;
+      // Offset the two plumes so vapor keeps rising while the boots move.
+      const u=(tick/46+(side+1)*.16+(front ? .5:0))%1;
+      const h=s*(front ? .51:.86)*(.78+.44*u);
+      g.save();g.translate(x+s*(u*.14*drift+.035*Math.sin(u*tau)),s*(.05-u*u*.2));
+      g.rotate(drift*.43+side*.14);g.scale(side,1);
+      frostSprite(front?1:0,0,-h*.47,s*(front ? .235:.295),h,
+        k*(front ? .52:.82)*Math.sin(Math.PI*u));
+      g.restore();
+    }
+    g.restore();
+  }
   function iceTile(id,x,y,w,h,opacity=1,angle=0){
     if(opacity<=0||w<=0||h<=0)return;
     g.save();
@@ -799,17 +898,17 @@ function arenaEffects(g,glow){
     }
     g.restore();
   }
-  function iceActor(p,other,size,tick,jump,front){
+  function iceActor(p,other,size,tick,jump,front,i){
     const a=p.age,s=size;
+    if(p.mark&&p.pose!==FROZEN&&p.pose!==ROOTED&&p.hp)coldMist(p,i,s,tick,front);
     if(front){
       if(p.pose===FROZEN||p.pose===ROOTED){
         const frozen=p.pose===FROZEN;
         const k=clamp(Math.min((a+2)/6,(p.lock-a)/7));
         iceTile(frozen?6:5,0,-s*(frozen ? .5:.14)*k,s*(frozen?1.27:.84),s*(frozen?1.21:.41)*k,frozen ? .72:.95);
         iceTile(7,0,-s*.12,s*1.3,s*.55,k*.7);
-      }else if(p.mark||p.chill){
+      }else if(p.chill&&!p.mark){
         iceTile(7,0,-s*.11,s*1.08,s*.58,.7);
-        if(p.mark)iceTile(1,0,-s*.44,s*.39,s*.39,.92,tick*.045);
       }
     }
     if(!p.iceKit||p.pose===8)return;
@@ -948,5 +1047,5 @@ function arenaEffects(g,glow){
       iceTile(2,o.x+r*Math.cos(a),o.y+r*Math.sin(a)+u*u*48,13,34,k,a-1.57);
     }
   }
-  return {iceActor,iceField,iceFlight,budget,blazeActor,prison,finisher,buff,melee,paintedCast,paintedHit,cast,frozen,shield,impact,tired,footwork,projectile,dash,crest,reset};
+  return {rimeGround,iceActor,iceField,iceFlight,budget,blazeActor,prison,finisher,buff,melee,paintedCast,paintedHit,cast,frozen,shield,impact,tired,footwork,projectile,dash,crest,reset};
 }
