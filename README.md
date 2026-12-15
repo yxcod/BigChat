@@ -2,6 +2,12 @@
 
 A new Flutter project.
 
+## 全信多人合作游戏
+
+新项目沿用[多人合作游戏联网架构决策](https://github.com/yxcod/chatServer/blob/main/docs/multiplayer-host.zh-CN.md)。
+同级检出两个仓库时，文档位于 `../chatServer/docs/multiplayer-host.zh-CN.md`。
+默认动态选举玩家手机担任主机，队友优先直连，无法直连的玩家单独走 UDP 中转。
+
 ## Getting Started
 
 This project is a starting point for a Flutter application.
