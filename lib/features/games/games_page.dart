@@ -143,6 +143,9 @@ class _SessionPageState extends State<_SessionPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    s.setForeground(
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+    );
     if (widget.pick) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) pick();
@@ -158,6 +161,7 @@ class _SessionPageState extends State<_SessionPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    s.setForeground(state == AppLifecycleState.resumed);
     s.runtime?.setVisible(
       state == AppLifecycleState.resumed &&
           s.visible &&

@@ -276,15 +276,31 @@ class WebSocketManager {
     }
   }
 
+  String _gameOwner = '', _playingGame = '';
+
+  /// Send transitions immediately. Reconnects and normal pings renew the same
+  /// state without creating a separate timer or touching the game stream.
+  void setPlayingGame(String owner, String gameId) {
+    final current = GlobalUtil().userName;
+    final id = owner.isNotEmpty && owner == current ? gameId : '';
+    final account = id.isEmpty ? '' : owner;
+    if (_gameOwner == account && _playingGame == id) return;
+    _gameOwner = account;
+    _playingGame = id;
+    _sendHeartbeat();
+  }
+
   /// 发送心跳包
   void _sendHeartbeat() {
     try {
       if (isConnected) {
-        // 添加userName到心跳包中
+        final user = GlobalUtil().userName ?? '';
         _socket!.add(
           json.encode({
             'type': 'ping',
-            'userName': GlobalUtil().userName ?? '',
+            'userName': user,
+            if (_gameOwner == user && _playingGame.isNotEmpty)
+              'playingGame': _playingGame,
           }),
         );
       }
@@ -445,6 +461,7 @@ class WebSocketManager {
 
   /// 重置WebSocket
   void reset() {
+    _playingGame = _gameOwner = '';
     disconnect();
     clearMessageListeners();
     _statusListeners.clear();

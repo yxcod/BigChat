@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import '../../features/games/profile_game_watch.dart';
 import '../../features/games/game_room.dart';
 import '../../features/user_space/data/user_space_repository.dart';
 import '../../features/user_space/domain/user_space.dart';
@@ -23,6 +26,7 @@ import '../../features/reporting/presentation/user_report_page.dart';
 class FriendDetailPage extends StatefulWidget {
   final Map<String, dynamic> friendData;
   final MomentsRepository? momentsRepository;
+  final Stream<String> Function(String userName) gameWatch;
   final Future<UserSpaceData> Function(String userName)? spaceLoader;
   final Future<UserInfoModel> Function(String userName)? profileLoader;
 
@@ -32,13 +36,18 @@ class FriendDetailPage extends StatefulWidget {
     this.momentsRepository,
     this.profileLoader,
     this.spaceLoader,
+    this.gameWatch = watchProfileGame,
   });
 
   @override
   State<FriendDetailPage> createState() => _FriendDetailPageState();
 }
 
-class _FriendDetailPageState extends State<FriendDetailPage> {
+class _FriendDetailPageState extends State<FriendDetailPage>
+    with WidgetsBindingObserver {
+  StreamSubscription<String>? _gameWatch;
+  String _playing = '';
+  bool _foreground = true, _currentRoute = false;
   final GlobalUtil _globalUtil = GlobalUtil();
   late final MomentsRepository _momentsRepository;
   Moment? _latestVisibleMoment;
@@ -63,6 +72,9 @@ class _FriendDetailPageState extends State<FriendDetailPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _foreground =
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     _momentsRepository =
         widget.momentsRepository ?? ServerMomentsRepository.instance;
     _gender = int.tryParse(widget.friendData['gender']?.toString() ?? '') ?? 0;
@@ -73,6 +85,44 @@ class _FriendDetailPageState extends State<FriendDetailPage> {
     _loadSpaceProfile();
     _loadBasicProfile();
     _loadMomentPreview();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _currentRoute = ModalRoute.isCurrentOf(context) ?? true;
+    _syncGameWatch();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final foreground = state == AppLifecycleState.resumed;
+    if (foreground == _foreground) return;
+    _foreground = foreground;
+    setState(_syncGameWatch);
+  }
+
+  void _syncGameWatch() {
+    if (!_foreground ||
+        !_currentRoute ||
+        _targetUserName.isEmpty ||
+        !(_isFriend || _space?.isOwner == true)) {
+      _gameWatch?.cancel();
+      _gameWatch = null;
+      _playing = '';
+      return;
+    }
+    _gameWatch ??= widget.gameWatch(_targetUserName).listen((id) {
+      if (!mounted || _playing == id) return;
+      setState(() => _playing = id);
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _gameWatch?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadSpaceProfile() async {
@@ -86,6 +136,7 @@ class _FriendDetailPageState extends State<FriendDetailPage> {
       final space = await loader(_targetUserName);
       if (mounted && space.ownerUserName == _targetUserName) {
         setState(() => _space = space);
+        _syncGameWatch();
       }
     } catch (_) {
       // A missing space or old server must not hide the base profile.
@@ -168,10 +219,11 @@ class _FriendDetailPageState extends State<FriendDetailPage> {
     final avatarSize = (width * .24).clamp(76.0, 104.0);
     final space = _space;
     final games =
-        (space != null && (_isFriend || space.isOwner)
-                ? space.recentGames
-                : const <String>[])
-            .toSet()
+        <String>{
+              if (_playing.isNotEmpty) _playing,
+              if (space != null && (_isFriend || space.isOwner))
+                ...space.recentGames,
+            }
             .map((id) => BuiltInGame.catalog[id])
             .whereType<BuiltInGame>()
             .take(4)
@@ -436,6 +488,62 @@ class _FriendDetailPageState extends State<FriendDetailPage> {
   TextStyle get _sectionTitle =>
       TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: _ink);
 
+  Widget _gameIcon(BuiltInGame game, double size) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(size * .23),
+      child: SizedBox.square(
+        dimension: size,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Image.asset(
+              'assets/images/profile/${game.id}.webp',
+              fit: BoxFit.cover,
+              excludeFromSemantics: true,
+            ),
+            if (_playing == game.id)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: Container(
+                  key: const Key('profile_playing_badge'),
+                  color: const Color(0xFF008364),
+                  height: size * .29,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 1,
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.circle,
+                          size: 6,
+                          color: Color(0xFF98FFD7),
+                        ),
+                        const SizedBox(width: 3),
+                        const Text(
+                          '正在游玩',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildGames(List<BuiltInGame> games) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -456,16 +564,7 @@ class _FriendDetailPageState extends State<FriendDetailPage> {
                   width: size + 8,
                   child: Column(
                     children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(size * .23),
-                        child: Image.asset(
-                          'assets/images/profile/${game.id}.webp',
-                          width: size,
-                          height: size,
-                          fit: BoxFit.cover,
-                          excludeFromSemantics: true,
-                        ),
-                      ),
+                      _gameIcon(game, size),
                       const SizedBox(height: 4),
                       FittedBox(
                         fit: BoxFit.scaleDown,

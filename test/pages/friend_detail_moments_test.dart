@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_base/core/cache/app_image_cache.dart';
 import 'package:flutter_base/features/moments/data/moments_repository.dart';
@@ -9,6 +11,85 @@ import 'package:flutter_base/shared/widgets/user_avatar.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets(
+    'live game moves first once and clears without changing the history',
+    (tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.binding.setSurfaceSize(const Size(320, 660));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final changes = StreamController<String>.broadcast();
+      addTearDown(changes.close);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: FriendDetailPage(
+            friendData: const {'userName': 'friend', 'isFriend': true},
+            momentsRepository: LocalMomentsRepository(),
+            spaceLoader: (name) async => UserSpaceData(
+              ownerUserName: name,
+              isOwner: false,
+              recentGames: const ['mahjong', 'arena', 'gomoku'],
+            ),
+            gameWatch: (target) {
+              expect(target, 'friend');
+              return changes.stream;
+            },
+          ),
+        ),
+      );
+      await tester.pump();
+      Future<void> play(String id) async {
+        changes.add(id);
+        await tester.pump();
+        await tester.pump();
+      }
+
+      double x(String name) => tester.getCenter(find.text(name)).dx;
+      await play('arena');
+      expect(find.text('正在游玩'), findsOneWidget);
+      expect(find.text('全信对决'), findsOneWidget);
+      expect(x('全信对决'), lessThan(x('全信麻将')));
+      expect(
+        tester.getCenter(find.byKey(const Key('profile_playing_badge'))).dx,
+        closeTo(x('全信对决'), 1),
+      );
+      await play('xiangqi');
+      expect(find.text('正在游玩'), findsOneWidget);
+      expect(x('中国象棋'), lessThan(x('全信麻将')));
+      await play('');
+      expect(find.text('正在游玩'), findsNothing);
+      expect(x('全信麻将'), lessThan(x('全信对决')));
+      expect(find.text('中国象棋'), findsNothing);
+      await play('arena');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      expect(changes.hasListener, isFalse);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(changes.hasListener, isTrue);
+      expect(find.text('正在游玩'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      expect(changes.hasListener, isFalse);
+    },
+  );
+
+  testWidgets('first live game appears with no prior history', (tester) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FriendDetailPage(
+          friendData: const {'userName': 'new', 'isFriend': true},
+          momentsRepository: LocalMomentsRepository(),
+          spaceLoader: (name) async =>
+              UserSpaceData(ownerUserName: name, isOwner: false),
+          gameWatch: (_) => Stream.value('arena'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('全信对决'), findsOneWidget);
+    expect(find.text('正在游玩'), findsOneWidget);
+  });
+
   testWidgets(
     'profile resolves a custom space thumbnail and falls back on failure',
     (tester) async {
@@ -331,6 +412,7 @@ void main() {
             'avatar': '',
             'isFriend': false,
           },
+          gameWatch: (_) => throw StateError('must not watch strangers'),
           spaceLoader: (_) async => const UserSpaceData(
             ownerUserName: 'stranger',
             isOwner: false,

@@ -113,6 +113,23 @@ class GameSession extends ChangeNotifier {
   bool _private = false;
 
   bool _played = false;
+  bool _foreground = true;
+
+  void setForeground(bool value) {
+    _foreground = value;
+    _publishActivity();
+  }
+
+  void _publishActivity() {
+    if (owner.isEmpty) return;
+    final playing =
+        _played &&
+        visible &&
+        _foreground &&
+        (room == null || room?.phase == 'playing') &&
+        _canShareActivity;
+    WebSocketManager().setPlayingGame(owner, playing ? game!.id : '');
+  }
 
   bool get _canShareActivity =>
       !_private &&
@@ -158,6 +175,7 @@ class GameSession extends ChangeNotifier {
     clear();
     owner = GlobalUtil().userName ?? '';
     _private = privateInvite || PrivacySettingsService.instance.enabled;
+    PrivacySettingsService.instance.addListener(_publishActivity);
     game = chosen;
     room = joined;
     if (joined != null) {
@@ -230,6 +248,7 @@ class GameSession extends ChangeNotifier {
 
   void setVisible(bool value) {
     visible = value;
+    _publishActivity();
     RefreshIntervals.playingOnline = visible && room?.phase == 'playing';
     _expirePreview();
     if (value) _updatePlayers();
@@ -273,6 +292,7 @@ class GameSession extends ChangeNotifier {
       onReady: () {
         if ((room == null || room?.phase == 'playing') && _canShareActivity) {
           _played = true;
+          _publishActivity();
         }
       },
       onStreamFrame: () {
@@ -342,6 +362,7 @@ class GameSession extends ChangeNotifier {
       }
     }
     room = next;
+    if (previous.phase != next.phase) _publishActivity();
     RefreshIntervals.playingOnline = visible && next.phase == 'playing';
     if (next.readOnly) GameTransport.current.stop();
     notice = '';
@@ -422,6 +443,9 @@ class GameSession extends ChangeNotifier {
   }
 
   void clear() {
+    PrivacySettingsService.instance.removeListener(_publishActivity);
+    if (owner.isNotEmpty) WebSocketManager().setPlayingGame(owner, '');
+    _foreground = true;
     ++_generation;
     _profiles.clear();
     _previewTimer?.cancel();
