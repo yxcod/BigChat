@@ -83,6 +83,47 @@ test('each cast, guard impact and fatigue frame draws both actors with finite co
   }
 });
 
+test('the leading hammer edge meets the hurtbox throughout the active window',()=>{
+  const source=fs.readFileSync(require.resolve('../../../assets/games/arena/crag.js'),'utf8');
+  const noop=()=>{},gradient=()=>({addColorStop:noop});
+  const stack=[],edges=[];
+  let x=0,scale=1;
+  const ctx=new Proxy({
+    save(){stack.push([x,scale]);},
+    restore(){[x,scale]=stack.pop();},
+    translate(dx){x+=dx*scale;},
+    scale(s){scale*=s;},
+    // Each hammer is painted as a unit circle under a uniform local scale.
+    ellipse(cx,cy,rx,ry){if(!cx&&!cy&&rx===1&&ry===1)edges.push(x+scale);},
+    createLinearGradient:gradient,createRadialGradient:gradient
+  },{get:(obj,key)=>obj[key]??noop});
+  const art=vm.runInNewContext(source+'\narenaHammers',{Arena})(ctx,{mineral:noop,reduced:()=>true});
+  const [p,o]=new Arena.Match(2,0,1).fighters;
+  function check(size,reach,start,end){
+    o.x=p.x+reach;
+    for(p.age=start;p.age<=end;p.age++){
+      edges.length=0;
+      art.draw(p,o,150+p.age,size,1,{naturalWidth:1254},0,.5,1,0,0);
+      assert.equal(edges.length,2);
+      assert.ok(Math.abs(Math.max(...edges)+Arena.crag.bodyRadius-reach)<1e-6,
+        JSON.stringify({size,reach,p,edges}));
+    }
+  }
+  for(const size of [125,175])for(const cragReach of [145,210])for(const buff of [0,Arena.crag.Rage]){
+    Object.assign(p,{cragReach,buff,buffLeft:200});
+    for(const route of [1,2,3])for(const chain of [1,2,3,4]){
+      Object.assign(p,{pose:4,chain,route});
+      const start=Arena.crag.firstFrame(chain);
+      check(size,cragReach,start,start+Arena.crag.activeFrames-1);
+    }
+    for(const pose of [5,9,10]){
+      p.pose=pose;
+      const move=Arena.crag.variants[pose];
+      check(size,Arena.crag.variantReach(p,move),move.start,move.end);
+    }
+  }
+});
+
 test('mirror matches recolor only the opponent without canvas filters or per-frame readbacks',async()=>{
   const sources=[];
   let reads=0, tint, denied=false, jobs=0, closed=0, terminated=0;

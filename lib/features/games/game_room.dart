@@ -191,6 +191,9 @@ class GameError implements Exception {
 }
 
 class GameRoomClient {
+  // Keep the original capability for servers which predate the reach fix.
+  static const arenaCapabilities = {'arenaHammers': 1, 'arenaHammerRange': 1};
+
   static int _serial = 0;
   static Future<GameRoom> request(
     String op, [

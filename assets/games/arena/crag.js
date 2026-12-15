@@ -230,6 +230,7 @@ function arenaHammers(c, fx) {
   }
 
   function drawHero(i, x, y, s, orbs, bend, hero, origin, foot) {
+    const bodyX = x;
     if (i === 2 || i === 3) {
       x += (.5 - origin) * s;
       y += (1 - foot) * s
@@ -276,7 +277,7 @@ function arenaHammers(c, fx) {
       sprite(hero, 15, 0, 313.5, 313.5);
       c.restore();
       c.restore()
-    } else if(i===2||i===3) sprite(hero,i,0,y,s,origin);
+    } else if(i===2||i===3) sprite(hero,i,bodyX,y,s,origin);
     else sprite(hero,i,x,y,s);
     c.restore();
     if (i === 11 || i === 6) chain(...a, ...orbs[0].slice(0, 2), bend);
@@ -524,36 +525,56 @@ function arenaHammers(c, fx) {
     });
   }
 
-  function combo(p, balls, reach, base) {
+  // The front edge meets the target's hurtbox at the simulation limit.
+  // Scale out the viewport here, before applying the hero's cosmetic lean.
+  function extension(range, gap, unit) {
+    const limit = (range - Arena.crag.bodyRadius - Arena.crag.hammerRadius) / unit;
+    return min(limit, max(86, gap));
+  }
+
+  function combo(p, balls, gap, unit, base) {
     const n = p.age,
       r = p.route,
-      h = p.chain;
+      h = p.chain,
+      start = Arena.crag.firstFrame(h),
+      last = start + Arena.crag.activeFrames - 1;
+    const radius = Arena.crag.hammerRadius / unit,
+      reach = extension(p.cragReach, gap, unit);
     if (h !== 4) {
       // Three separate beats: low/high/spin, low/rise/lift, cross/rise/leap.
       const arm = h === 2 ? 0 : 1;
-      const u = ease(n / 6) * (1 - ease((n - 9) / 9)),
+      const u = ease(n / start) * (1 - ease((n - last) / 9)),
         z = sin(pi * cl(n / 15));
       const level = [
-        [30, 94, 80],
-        [39, 116, 172],
-        [110, 133, 56]
+        [30, 79, 69],
+        [57, 116, 158],
+        [87, 96, 60]
       ][r - 1][h - 1];
       const X = mix(balls[arm][0], reach, u),
         Y = mix(-62, -level, u) + (r === 2 ? 20 : -32) * z;
-      balls[arm] = [X, Y, 29];
+      balls[arm] = [X, Y, radius];
+      // Keep the idle hand behind the striking one, including legacy rage.
+      if (arm === 0) balls[1][0] = min(balls[1][0], reach + radius - balls[1][2]);
       if (r === 1 && h === 3) balls[0] = [-124, -91 + cos(n * .5) * 43, 30];
-      if (r === 3 && h === 3)
-        for (let j = 0; j < 2; j++) balls[j] = [(j ? 1 : -1) * (84 + 21 * z), -76 - 125 * z, 29];
       if (n < 14) alpha(z, () => trail(20, r === 2 ? -8 : -121, X + 23, r === 2 ? -23 : -148, X, Y, 30,
         undefined, 10));
-      return
+      if (r === 3 && h === 3) {
+        // Only lift off once the horizontal strike is finished.
+        const leap = sin(pi * cl((n - last) / 14));
+        balls[0] = [-84 - 21 * z, -76 - 125 * leap, 29];
+        balls[1][1] -= 115 * leap;
+        return -74 * leap;
+      }
+      return 0;
     }
-    const u = ease((n - 2) / 7),
-      v = ease((n - 13) / 10),
+    const u = ease((n - 2) / (start - 2)),
+      v = ease((n - last) / 10),
       out = 1 - v;
     if (r === 1) {
-      const a = (n - 8) * .34;
-      for (let j = 0; j < 2; j++) balls[j] = [cos(a + j * pi) * reach, -88 + sin(a + j * pi) * 55, 33];
+      const a = (n < start ? n - start : max(0, n - last)) * .34,
+        span = mix(80, reach, u * out);
+      for (let j = 0; j < 2; j++) balls[j] = [cos(a + j * pi) * span,
+        -88 + sin((n - start) * .34 + j * pi) * 55, radius];
       if (balls[0][0] > 0) balls.reverse();
       fx.mineral(2, 31, -88, 410, 117, out, -.1);
       alpha(out, () => {
@@ -562,9 +583,9 @@ function arenaHammers(c, fx) {
       })
     } else if (r === 2) {
       for (let j = 0; j < 2; j++) {
-        let x = mix(34, reach - 63 * j, u),
-          y = mix(-26, -184 - 36 * j, u * out);
-        balls[j] = [x, y, 32];
+        const x = mix(34, reach - 2 * radius * j, u * out),
+          y = mix(-26, -125 - 60 * ease((n - start) / 6) - 36 * j, u * out);
+        balls[j] = [x, y, radius];
         alpha(out, () => trail(-27, -9, 171, -4, x, y, 57))
       }
       if (n > 3) {
@@ -577,13 +598,14 @@ function arenaHammers(c, fx) {
       }
     } else {
       for (let j = 0; j < 2; j++) {
-        const x = mix(j ? 70 : -75, reach - 39 + 72 * j, u),
-          y = mix(-232, -31, u);
-        balls[j] = [x, y, 33];
+        const x = mix(j ? 70 : -75, reach - 2 * radius * (1 - j), u * out),
+          y = mix(mix(-232, -radius, u), balls[j][1], v);
+        balls[j] = [x, y, radius];
         if (n > 3) alpha(out, () => trail(j ? 81 : -80, -216, x + 30, -227, x, y, 77))
       }
-      quake(reach, base, n - 8, 1.2)
+      quake(reach - radius, base, n - start, 1.2)
     }
+    return 0;
   }
 
   function draw(p, o, tick, size, jump, sheet, pose, origin, foot, lift, result) {
@@ -603,7 +625,7 @@ function arenaHammers(c, fx) {
     c.lineCap = 'round';
     const frame = result ? pose : face(p, pose);
     let rise = lift / unit;
-    if (a === 4 && p.route === 3 && p.chain === 3) rise -= 74 * sin(pi * cl((n - 1) / 22));
+
     const sway = sin(t * (a === 1 ? 15 : 4)) * 6;
     let balls = [
       [-83 * k, -44 - sway, 29 * k],
@@ -626,12 +648,19 @@ function arenaHammers(c, fx) {
       [-89 * k, -48, 29 * k],
       [86 * k, -48, 29 * k]
     ];
-    if (a === 4 && p.chain && p.route) combo(p, balls, Math.min(153 / unit, Math.max(110, gap)), base);
-    if (a === 5 || a === 9 || a === 10) {
-      let u = ease((n - 1) / 5) * (1 - ease((n - 10) / 7));
-      let X = mix(79, 122 / unit, u),
-        Y = mix(-82, a === 9 ? -193 : a === 10 ? -26 : base - 43, u);
-      balls[1] = [X, Y, 30];
+    if (a === 4 && p.chain && p.route) {
+      rise += combo(p, balls, gap, unit, base);
+      for (const b of balls) b[1] += rise;
+    }
+    const variant = Arena.crag.variants[a];
+    if (variant) {
+      const {start, end} = variant,
+        u = ease(n / start) * (1 - ease((n - end) / 5)),
+        reach = extension(Arena.crag.variantReach(p, variant), gap, unit);
+      const X = mix(79, reach, u),
+        Y = mix(-82, a === 9 ? -98 - 72 * ease((n - start) / 8) :
+          a === 10 ? -26 : base - o.y * jump / unit - 43, u);
+      balls[1] = [X, Y, Arena.crag.hammerRadius / unit];
       if (u > 0) alpha(u, () => trail(-32, -46, X + 55, a === 9 ? -26 : -99, X, Y, 57))
     }
     if (a === 6 || a === 12) {
@@ -684,9 +713,8 @@ function arenaHammers(c, fx) {
       if (balls[0][0] > 0) balls.reverse();
       fx.mineral(2, 0, -106, 378 / unit, 141, .82, .14 * sin(u))
     }
-    if (a === 4 && p.route === 3 && p.chain === 3)
-      for (let b of balls) b[1] += rise;
-    drawHero(frame, 0, rise, 194 * k, balls, a === VOLLEY || a === 6 || a === 12 ? 7 : 13, sheet, origin,
+    const leanX = a === 4 ? sin(n * pi / (p.chain === 4 ? 26 : Arena.heroes[p.id].tempo)) * 194 * .055 : 0;
+    drawHero(frame, leanX, rise, 194 * k, balls, a === VOLLEY || a === 6 || a === 12 ? 7 : 13, sheet, origin,
       foot);
     if (a === ORBIT) {
       whirl(0, -106, true);

@@ -35,6 +35,46 @@ test('all hammer routes retain their roll across a string and stop at the fourth
   run(miss,26,HIT);
   assert.equal(miss.fighters[0].chain,1);
 });
+test('hammer normals hit once through 210 on either side, in all routes and both forms',()=>{
+  for(const route of [1,2,3])for(const chain of [1,2,3,4])for(const dir of [1,-1])
+  for(const powered of [false,true])for(const distance of [146,180,210,211]){
+    const m=fight(distance),[p,o]=m.fighters;
+    if(dir<0)[o.x,p.x]=[p.x,o.x];
+    if(powered)rage(p);
+    const start=chain===4?8:5;
+    Object.assign(p,{pose:4,route,chain,dir,age:start-1});
+    const damage=distance>210?0:(chain===4?22:12)*(powered?2:1);
+    run(m,1);
+    assert.equal(o.maxHp-o.hp,damage);
+    run(m,6);
+    assert.equal(o.maxHp-o.hp,damage);
+  }
+});
+test('a target entering on the last active frame can be hit but recovery cannot hit',()=>{
+  for(const chain of [1,4])for(const late of [0,1]){
+    const m=fight(211),[p,o]=m.fighters;
+    Object.assign(p,{pose:4,route:3,chain,age:(chain===4?8:5)-1});
+    run(m,4+late);
+    o.x=p.x+210;
+    run(m,1);
+    assert.equal(p.connected,!late);
+  }
+  const m=fight(180),[p,o]=m.fighters;
+  run(m,10,HIT,GUARD);
+  assert.ok(p.connected&&o.blocked);
+});
+test('air, rising and sweep only get the wider arcs in aligned hammer matches',()=>{
+  for(const [key,damage,legacy] of [[JUMP,14,125],[64,16,105],[128,13,139]]){
+    for(const aligned of [false,true])for(const extra of [0,1]){
+      // Air attacks travel four units per tick before contact on tick two.
+      const m=fight((aligned?179:legacy)+extra+(key===JUMP?8:0)),[p,o]=m.fighters;
+      if(!aligned)p.cragReach=Arena.crag.legacyReach;
+      run(m,1,key|HIT);
+      run(m,key===JUMP?2:6);
+      assert.equal(o.maxHp-o.hp,extra?0:damage);
+    }
+  }
+});
 test('pull has its own travel time then one full second to weave one attack before slam',()=>{
   for(const distance of [72,410,480]){
     const m=fight(distance),[p,o]=m.fighters;
@@ -127,6 +167,11 @@ test('hammer snapshot preserves rollback inputs and old rooms keep their moves',
   const crag=[[3,0,1,521],[2,410,0,-1]];
   const v=decode({fighters:f,crag,strikes:[74,2,126,0,1,0,0]});
   assert.equal(v.fighters[0].cragKit,true);
+  assert.equal(v.fighters[0].cragReach,145);
+  const aligned=[[...crag[0],210],[...crag[1],0]];
+  assert.deepEqual(decode({fighters:f,crag:aligned}).fighters.map(p=>p.cragReach),[210,0]);
+  assert.equal(decode({fighters:f,crag:[aligned[0],crag[1]]}),null);
+  assert.equal(decode({fighters:f,crag:[[...crag[0],999],aligned[1]]}),null);
   assert.deepEqual(v.fighters.map(p=>[p.route,p.destination,p.charged,p.reflect]),crag);
   assert.equal(decode({fighters:f,crag:[[]]}),null);
   assert.equal(Arena.movesFor(f[0])[0].name,'崩山');

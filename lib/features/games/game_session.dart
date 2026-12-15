@@ -399,7 +399,7 @@ class GameSession extends ChangeNotifier {
         if (game?.id == 'arena') ...{
           'arenaStream': 1,
           'rollback': 1,
-          'arenaHammers': 1,
+          ...GameRoomClient.arenaCapabilities,
         },
       });
       if (generation == _generation) _accept(next, force: true);
@@ -426,7 +426,7 @@ class GameSession extends ChangeNotifier {
         'roomId': id,
         ...fields,
         if (game?.id == 'arena' && (op == 'ready' || op == 'fighter'))
-          'arenaHammers': 1,
+          ...GameRoomClient.arenaCapabilities,
         if (game?.id == 'arena' && op == 'ready') ...{
           'arenaStream': 1,
           'rollback': 1,

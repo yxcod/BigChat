@@ -369,7 +369,7 @@ const ArenaArt=(()=>{
       }else if(!result&&!p.cragKit&&!p.iceKit&&p.pose===10&&k===7){
         g.translate(0,size*.12);
         g.rotate(.23);
-      }else if(!result&&p.pose===4){
+      }else if(!result&&!p.cragKit&&p.pose===4){
         g.translate(Math.sin(p.age*Math.PI/(Math.abs(p.chain)===4?26:hero.tempo))*size*.055,0);
       }
       const cel=!result&&strikeCel(p);

@@ -29,10 +29,15 @@ const ArenaNet=(Arena=>{
       });
     }
     if(state.crag){
+      // Four-field checkpoints are the previous 145-unit hammer rules.
+      const width=state.crag[0]?.length;
       if(!Array.isArray(state.crag)||state.crag.length!==2||fighters?.length!==2||
-          state.crag.some(row=>!Array.isArray(row)||row.length!==4||!row.every(Number.isInteger)))return null;
+          (width!==4&&width!==5)||state.crag.some((row,i)=>!Array.isArray(row)||
+            row.length!==width||!row.every(Number.isInteger)||
+            (width===5&&row[4]!==(fighters[i].id===2?Arena.crag.reach:0))))return null;
       fighters.forEach((p,i)=>{
         p.cragKit=p.id===2;
+        p.cragReach=state.crag[i][4]??(p.cragKit?Arena.crag.legacyReach:0);
         [p.route,p.destination,p.charged,p.reflect]=state.crag[i];
       });
     }

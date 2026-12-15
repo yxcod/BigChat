@@ -13,7 +13,18 @@ const Arena = (() => {
   const REELING=23,KNOCKED=24,comboDamage=[0,9,10,12,20],linkWindow=rate/2;
   const FROZEN=25,ROOTED=26,ICE_LIFT=27;
   const PULLED=28,VOLLEY=29,ORBIT=30,Rage=9,Hook=10,Slam=11;
-  const crag={PULLED,VOLLEY,ORBIT,Rage};
+  // Arena units, independent of viewport and visual scale. The 64-unit
+  // minimum separation represents two body radii. Mirror Arena.h.
+  const bodyRadius=32, hammerRadius=25, hammerCenter=153;
+  const variants={
+    [KICK]:{start:2,end:16,reach:125},
+    [RISING]:{start:4,end:13,reach:105},
+    [SWEEP]:{start:5,end:12,reach:139}
+  };
+  const crag={PULLED,VOLLEY,ORBIT,Rage,bodyRadius,hammerRadius,variants,
+    variantReach:(p,move)=>p.cragKit&&p.cragReach===crag.reach?122+hammerRadius+bodyRadius:move.reach,
+    reach:hammerCenter+hammerRadius+bodyRadius,legacyReach:145,
+    firstFrame:chain=>chain===4?8:5,activeFrames:5};
   const frost={FROZEN,ROOTED,ICE_LIFT,stormTicks:120,stormInterval:15};
   const frostDamage=[0,8,9,10,18],rebounds=[12,9,7,5,3];
   const blaze={DRAGON,WHEEL,TRAPPED,ECLIPSE,SEALED,LIFTED,REELING,KNOCKED,eclipseHit,eclipseDuration};
@@ -119,7 +130,7 @@ const Arena = (() => {
     return {id,x,dir,y:0,vy:0,hp,maxHp:hp,pose:IDLE,age:0,cool:0,orb:-1,orbDir:1,
       rage:0,altCool:0,orbSlot:0,orbDamage:0,buff:0,buffLeft:0,lock:0,resist:0,canUlt:false,
       pressure:0,pressureUntil:0,fatigue:0,blocked:false,reversal:0,chain:0,linkUntil:0,blow:0,
-      cragKit:id===2,destination:0,charged:0,reflect:-1,iceKit:id===1,route:0,orbY:0,orbVy:0,bounces:0,touched:0,returning:0,
+      cragKit:id===2,cragReach:id===2?crag.reach:0,destination:0,charged:0,reflect:-1,iceKit:id===1,route:0,orbY:0,orbVy:0,bounces:0,touched:0,returning:0,
       mark:0,chill:0,storm:0,zone:0,iced:0,
       held:0,pressed:0,lastInput:0,hit:-1,damage:0,connected:false,buffered:0,expires:0};
   }
@@ -271,8 +282,8 @@ const Arena = (() => {
       f.connected=true;
       return {damage:moves[1].damage*(o.pose===STUNNED?2:1),effect:BURST};
     }
-    const start=f.chain===4?8:5;
-    if(f.pose===PUNCH&&n>=start&&n<=start+4&&dx<=145&&Math.abs(dy)<125){
+    const start=crag.firstFrame(f.chain);
+    if(f.pose===PUNCH&&n>=start&&n<start+crag.activeFrames&&dx<=f.cragReach&&Math.abs(dy)<125){
       f.connected=true;
       const control=f.chain!==4?0:f.route===1?26:f.route===2?-15:32;
       return {damage:(f.chain===4?22:heroes[2].punch)*(f.buff===Rage?2:1),normal:true,crag:true,
@@ -322,9 +333,12 @@ const Arena = (() => {
         }
         damage=hero.punch;
       }
-      if(f.pose===KICK&&f.age>=2&&f.age<=16&&dx<=125&&dy>=-145&&dy<=70)damage=14;
-      if(f.pose===RISING&&f.age>=4&&f.age<=13&&dx<=105&&dy<=150){damage=16;control=-11;}
-      if(f.pose===SWEEP&&f.age>=5&&f.age<=12&&dx<=139&&o.y<28)damage=13;
+      const variant=variants[f.pose];
+      if(variant&&f.age>=variant.start&&f.age<=variant.end&&dx<=crag.variantReach(f,variant)){
+        if(f.pose===KICK&&dy>=-145&&dy<=70)damage=14;
+        if(f.pose===RISING&&dy<=150){damage=16;control=-11;}
+        if(f.pose===SWEEP&&o.y<28)damage=13;
+      }
     }
     if(!damage)return;
     f.connected=true;
@@ -578,7 +592,7 @@ const Arena = (() => {
     const moves=heroes[ai.id].moves;
     if(ai.fatigue)return 0;
     if(ai.canUlt&&inRange(moves[3])&&(moves[3].kind!==Regen||ai.hp<ai.maxHp-32))return ULT;
-    if(you.fatigue&&level>0)return dist<=108?HIT:forward;
+    if(you.fatigue&&level>0)return dist<=(ai.cragKit?ai.cragReach:108)?HIT:forward;
     if(danger&&Math.random()<[.15,.46,.76][level])return forward===L?R:L;
     if(ai.pressure===pressureLimit-1&&you.pose===GUARD&&level===2)return 0;
     if(Math.random()<[.32,.15,.04][level])return 0;
@@ -588,7 +602,7 @@ const Arena = (() => {
       if(!ai.altCool&&dist<(ai.buff===Rage?174:195)&&Math.random()<.65)return ALT;
       if(!ai.cool&&dist<486&&dist>125)return SKILL;
       if(!ai.altCool&&dist>190&&dist<298&&Math.random()<.2)return JUMP;
-      if(dist<=145)return HIT;
+      if(dist<=ai.cragReach)return HIT;
       return forward;
     }
     if(ai.y&&dist<215)return forward|HIT;

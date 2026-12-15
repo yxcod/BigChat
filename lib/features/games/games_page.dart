@@ -47,7 +47,7 @@ Future<void> openGame(
     final room = online
         ? await GameRoomClient.request(invite == null ? 'create' : 'join', {
             if (invite == null) 'game': game.id else 'roomId': invite.roomId,
-            if (game.id == 'arena') 'arenaHammers': 1,
+            if (game.id == 'arena') ...GameRoomClient.arenaCapabilities,
           })
         : null;
     if (!context.mounted || owner != GlobalUtil().userName) return;
