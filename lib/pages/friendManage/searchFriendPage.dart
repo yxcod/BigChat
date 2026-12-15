@@ -6,7 +6,6 @@ import '../../shared/widgets/user_avatar.dart';
 import '../../shared/widgets/app_back_button.dart';
 import '../../model/userInfoModel.dart';
 import 'friendDetailPage.dart';
-import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_theme_context.dart';
 
 class SearchFriendPage extends StatefulWidget {
@@ -22,7 +21,7 @@ class SearchFriendPage extends StatefulWidget {
   final Widget Function(Map<String, dynamic> userData)? profileBuilder;
 
   @override
-  _SearchFriendPageState createState() => _SearchFriendPageState();
+  State<SearchFriendPage> createState() => _SearchFriendPageState();
 }
 
 class _SearchFriendPageState extends State<SearchFriendPage> {
@@ -31,15 +30,9 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
 
   Map<String, dynamic>? _searchResult;
   bool _isLoading = false;
-
-  @override
-  void initState() {
-    super.initState();
-    // 自动聚焦到输入框
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      FocusScope.of(context).requestFocus(_phoneFocusNode);
-    });
-  }
+  bool _isAddedFriend = false;
+  String? _error;
+  int _searchId = 0;
 
   @override
   void dispose() {
@@ -51,9 +44,9 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: context.appPageBackground,
+      backgroundColor: context.appSurface,
       appBar: AppBar(
-        leading: const AppBackButton(),
+        leading: AppBackButton(color: context.appTextPrimary),
         centerTitle: true,
         title: Text(
           '添加好友',
@@ -66,349 +59,386 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
         backgroundColor: context.appSurface,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
+        scrolledUnderElevation: 0,
       ),
-      body: Column(
-        children: [
-          // 搜索区域
-          _buildSearchSection(),
+      body: SafeArea(
+        top: false,
+        child: CustomScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          slivers: [
+            SliverToBoxAdapter(
+              child: TextFieldTapRegion(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _phoneFocusNode.requestFocus(),
+                  child: _buildSearchSection(),
+                ),
+              ),
+            ),
+            if (_searchResult != null)
+              SliverToBoxAdapter(child: _buildSearchResultSection())
+            else if (!_isLoading)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: Align(
+                  alignment: const Alignment(0, -.22),
+                  child: _buildHint(),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 
-          // 搜索结果区域
-          Expanded(child: _buildSearchResultSection()),
+  void _queryChanged(String _) {
+    // Invalidate any outstanding response even if the same text is retyped.
+    setState(() {
+      _searchId++;
+      _searchResult = null;
+      _isLoading = false;
+      _error = null;
+    });
+  }
+
+  Widget _buildSearchSection() {
+    final canSearch = _phoneController.text.trim().isNotEmpty && !_isLoading;
+    final idleFill = context.isDarkMode
+        ? const Color(0xFF153F33)
+        : const Color(0xFFDDF4E9);
+    final idleText = context.isDarkMode
+        ? const Color(0xFF87DEB6)
+        : const Color(0xFF11764C);
+    final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+    final height = 52.0 + (scale - 1).clamp(0, 2) * 20;
+    final muted = context.isDarkMode
+        ? const Color(0xFFA6ACB4)
+        : const Color(0xFF747B85);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+      padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
+      height: height,
+      decoration: BoxDecoration(
+        color: context.appSearchBackground,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        key: const Key('friend_search_bar'),
+        children: [
+          Icon(Icons.search_rounded, size: 22, color: muted),
+          const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              controller: _phoneController,
+              focusNode: _phoneFocusNode,
+              autofocus: true,
+              onTapOutside: (_) => _phoneFocusNode.unfocus(),
+              textInputAction: TextInputAction.search,
+              autocorrect: false,
+              enableSuggestions: false,
+              textAlignVertical: TextAlignVertical.center,
+              onChanged: _queryChanged,
+              onSubmitted: (_) => _performSearch(),
+              style: TextStyle(color: context.appTextPrimary, fontSize: 16),
+              decoration: InputDecoration(
+                hint: Padding(
+                  padding: const EdgeInsets.only(left: 3),
+                  child: Text(
+                    '全信账号或手机号',
+                    style: TextStyle(color: muted, fontSize: 16),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                isCollapsed: true,
+                border: InputBorder.none,
+              ),
+            ),
+          ),
+          if (_phoneController.text.isNotEmpty)
+            IconButton(
+              tooltip: '清除',
+              onPressed: () {
+                _phoneController.clear();
+                _queryChanged('');
+                _phoneFocusNode.requestFocus();
+              },
+              icon: Icon(Icons.cancel, color: muted, size: 18),
+              constraints: const BoxConstraints.tightFor(width: 40, height: 44),
+              padding: EdgeInsets.zero,
+            )
+          else
+            const SizedBox(width: 6),
+          SizedBox(
+            width: 72,
+            height: double.infinity,
+            child: FilledButton(
+              key: const Key('friend_search_submit'),
+              onPressed: _isLoading ? null : _performSearch,
+              style: FilledButton.styleFrom(
+                backgroundColor: canSearch ? const Color(0xFF008C51) : idleFill,
+                foregroundColor: canSearch ? Colors.white : idleText,
+                disabledBackgroundColor: idleFill,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              child: _isLoading
+                  ? const SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Color(0xFF008C51),
+                        semanticsLabel: '搜索中',
+                      ),
+                    )
+                  : const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        '搜索',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+            ),
+          ),
         ],
       ),
     );
   }
 
-  // 构建搜索区域
-  Widget _buildSearchSection() {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-      color: context.appSurface,
+  Widget _buildHint() {
+    final dark = context.isDarkMode;
+    final accent = dark ? const Color(0xFF69DAA5) : const Color(0xFF26AE77);
+    return Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ExcludeSemantics(
+            child: Stack(
+              children: [
+                CircleAvatar(
+                  radius: 36,
+                  backgroundColor: dark
+                      ? const Color(0xFF18382F)
+                      : const Color(0xFFE4F7EF),
+                  child: Icon(
+                    _error == null
+                        ? Icons.person_rounded
+                        : Icons.person_search_rounded,
+                    size: 46,
+                    color: accent,
+                  ),
+                ),
+                if (_error == null)
+                  Positioned(
+                    bottom: 0,
+                    right: 0,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF008C51),
+                        shape: BoxShape.circle,
+                        border: Border.all(width: 3, color: context.appSurface),
+                      ),
+                      child: const Padding(
+                        padding: EdgeInsets.all(5),
+                        child: Icon(
+                          Icons.add_rounded,
+                          size: 18,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Semantics(
+            liveRegion: _error != null,
+            child: Text(
+              _error ?? '对方通过申请后，就可以开始聊天了',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 14,
+                color: _error == null && !dark
+                    ? const Color(0xFF747B85)
+                    : context.appTextSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSearchResultSection() {
+    final result = _searchResult!;
+    final secondary = TextStyle(fontSize: 13, color: context.appTextSecondary);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: SizedBox(
-                  height: 46,
-                  child: TextField(
-                    controller: _phoneController,
-                    focusNode: _phoneFocusNode,
-                    keyboardType: TextInputType.text,
-                    textInputAction: TextInputAction.search,
-                    onSubmitted: (_) {
-                      if (!_isLoading) _performSearch();
-                    },
-                    style: TextStyle(
-                      color: context.appTextPrimary,
-                      fontSize: 15,
-                    ),
-                    decoration: InputDecoration(
-                      hintText: '请输入账号或手机号',
-                      hintStyle: TextStyle(
-                        color: context.appTextSecondary,
-                        fontSize: 14,
-                      ),
-                      prefixIcon: Icon(
-                        Icons.search_rounded,
-                        color: context.appTextSecondary,
-                        size: 22,
-                      ),
-                      suffixIcon: _phoneController.text.isEmpty
-                          ? null
-                          : IconButton(
-                              tooltip: '清除',
-                              onPressed: () {
-                                _phoneController.clear();
-                                setState(() {});
-                              },
-                              icon: const Icon(
-                                Icons.cancel,
-                                color: Color(0xFFB2B4B8),
-                                size: 19,
-                              ),
-                            ),
-                      filled: true,
-                      fillColor: context.appSearchBackground,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: BorderSide.none,
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: BorderSide.none,
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: const BorderSide(
-                          color: AppColors.primary,
-                          width: 1,
-                        ),
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                    ),
-                    onChanged: (_) => setState(() {}),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              SizedBox(
-                width: 48,
-                child: TextButton(
-                  onPressed: _isLoading ? null : _performSearch,
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppColors.primary,
-                    padding: EdgeInsets.zero,
-                  ),
-                  child: _isLoading
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: AppColors.primary,
-                          ),
-                        )
-                      : const Text(
-                          '搜索',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
           Text(
-            '可通过账号或手机号查找用户',
-            style: TextStyle(color: context.appTextSecondary, fontSize: 12.5),
+            '搜索结果',
+            style: TextStyle(
+              color: context.appTextPrimary,
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Material(
+            key: const Key('search_friend_result_card'),
+            color: context.appSurface,
+            shape: RoundedRectangleBorder(
+              side: BorderSide(color: context.appDivider),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: _openUserProfile,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 16, 14, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildIdentity(result, secondary),
+                    const SizedBox(height: 14),
+                    Divider(height: 1, color: context.appDivider),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    '查看公开资料',
+                                    style: secondary,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 18,
+                                  color: context.appTextSecondary,
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          _buildFriendAction(),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                Icons.shield_outlined,
+                size: 16,
+                color: context.appTextSecondary,
+              ),
+              const SizedBox(width: 6),
+              Flexible(child: Text('仅会展示对方公开的基本资料', style: secondary)),
+            ],
           ),
         ],
       ),
     );
   }
 
-  // 构建搜索结果区域
-  Widget _buildSearchResultSection() {
-    if (_isLoading) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            CircularProgressIndicator(color: AppColors.primary),
-            SizedBox(height: 14),
-            Text('搜索中...', style: TextStyle(color: context.appTextSecondary)),
-          ],
-        ),
-      );
-    }
-
-    if (_searchResult == null) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.person_search_rounded,
-              size: 52,
-              color: Color(0xFFD1D4D8),
-            ),
-            SizedBox(height: 14),
-            Text(
-              '输入账号或手机号搜索好友',
-              style: TextStyle(fontSize: 14, color: context.appTextSecondary),
-            ),
-          ],
-        ),
-      );
-    }
-
-    // 搜索结果不为空时，用户卡片显示在顶部
-    return ListView(
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
+  Widget _buildIdentity(Map<String, dynamic> result, TextStyle secondary) {
+    final nickname = result['nickname'].toString().trim();
+    final signature = result['signature'].toString().trim();
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          '搜索结果',
-          style: TextStyle(
-            color: context.appTextPrimary,
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
+        UserAvatar(imageUrl: result['avatar'], radius: 25),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                nickname.isEmpty ? result['userName'] : nickname,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: context.appTextPrimary,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text('账号：${result['phone']}', style: secondary),
+              const SizedBox(height: 4),
+              Text(
+                _profileMeta,
+                style: secondary,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              if (signature.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  signature,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: secondary,
+                ),
+              ],
+            ],
           ),
-        ),
-        const SizedBox(height: 12),
-        _buildUserCard(),
-        const SizedBox(height: 18),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.shield_outlined, color: AppColors.primary, size: 17),
-            SizedBox(width: 7),
-            Text(
-              '仅会展示对方公开的基本资料',
-              style: TextStyle(color: context.appTextSecondary, fontSize: 12.5),
-            ),
-          ],
         ),
       ],
     );
   }
 
-  // 构建用户卡片 - 紧凑布局，内容对齐上方
-  Widget _buildUserCard() {
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: _openUserProfile,
-      child: Container(
-        key: const Key('search_friend_result_card'),
-        padding: const EdgeInsets.fromLTRB(16, 16, 12, 0),
-        decoration: BoxDecoration(
-          color: context.appSurface,
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x0A000000),
-              blurRadius: 16,
-              offset: Offset(0, 4),
-            ),
-          ],
+  Widget _buildFriendAction() {
+    return SizedBox(
+      width: 92,
+      child: FilledButton(
+        key: Key(
+          _isAddedFriend
+              ? 'search_friend_added_status'
+              : 'search_friend_add_button',
         ),
-        child: Column(
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                UserAvatar(
-                  imageUrl: _searchResult!['avatar']?.toString() ?? '',
-                  radius: 29,
-                ),
-                const SizedBox(width: 13),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _searchResult!['nickname'] ?? '',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: context.appTextPrimary,
-                          fontSize: 17,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        '账号：${_searchResult!['phone'] ?? ''}',
-                        style: TextStyle(
-                          color: context.appTextSecondary,
-                          fontSize: 12.5,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        _profileMeta,
-                        style: TextStyle(
-                          color: context.appTextSecondary,
-                          fontSize: 12.5,
-                        ),
-                      ),
-                      if ((_searchResult!['signature'] ?? '')
-                          .toString()
-                          .trim()
-                          .isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          _searchResult!['signature'].toString(),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: context.appTextSecondary,
-                            fontSize: 12.5,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                _isAddedFriend
-                    ? Container(
-                        key: const Key('search_friend_added_status'),
-                        height: 34,
-                        padding: const EdgeInsets.symmetric(horizontal: 13),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: context.appSearchBackground,
-                          borderRadius: BorderRadius.circular(17),
-                        ),
-                        child: Text(
-                          '已添加',
-                          style: TextStyle(
-                            color: context.appTextSecondary,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      )
-                    : SizedBox(
-                        key: const Key('search_friend_add_button'),
-                        height: 34,
-                        child: ElevatedButton(
-                          onPressed: _navigateToAddFriend,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primary,
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            padding: const EdgeInsets.symmetric(horizontal: 13),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(17),
-                            ),
-                          ),
-                          child: const Text(
-                            '添加好友',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ),
-              ],
-            ),
-            const SizedBox(height: 15),
-            Divider(height: 1, color: context.appDivider),
-            SizedBox(
-              height: 48,
-              child: Row(
-                children: [
-                  Text(
-                    '点击查看公开资料',
-                    style: TextStyle(
-                      color: context.appTextSecondary,
-                      fontSize: 13,
-                    ),
-                  ),
-                  const Spacer(),
-                  const Icon(
-                    Icons.chevron_right_rounded,
-                    color: Color(0xFF9A9DA2),
-                    size: 22,
-                  ),
-                ],
-              ),
-            ),
-          ],
+        onPressed: _isAddedFriend ? null : _navigateToAddFriend,
+        style: FilledButton.styleFrom(
+          backgroundColor: const Color(0xFF008C51),
+          foregroundColor: Colors.white,
+          disabledBackgroundColor: context.appSearchBackground,
+          disabledForegroundColor: context.appTextSecondary,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(11),
+          ),
+        ),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            _isAddedFriend ? '已添加' : '添加好友',
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          ),
         ),
       ),
     );
   }
-
-  // 是否已添加该好友
-  bool _isAddedFriend = false;
 
   String get _profileMeta {
     final region = (_searchResult?['region'] ?? '').toString().trim();
@@ -425,25 +455,28 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
   // 执行搜索
   Future<void> _performSearch() async {
     final phone = _phoneController.text.trim();
-
+    if (_isLoading) return;
     if (phone.isEmpty) {
-      _showSnackBar('请输入手机号', Colors.orange);
+      _phoneFocusNode.requestFocus();
       return;
     }
 
     if (RegExp(r'^\d+$').hasMatch(phone) && phone.length != 11) {
-      _showSnackBar('请输入正确的手机号格式', Colors.orange);
+      setState(() => _error = '请输入 11 位手机号');
       return;
     }
 
     // 检查输入的手机号是否是自身的userName
     final currentUserName = GlobalUtil().userName;
     if (currentUserName != null && phone == currentUserName) {
-      _showSnackBar('无法添加自身为好友', Colors.orange);
+      setState(() => _error = '不能添加自己为好友');
       return;
     }
 
+    _phoneFocusNode.unfocus();
+    final searchId = ++_searchId;
     setState(() {
+      _error = null;
       _isLoading = true;
       _searchResult = null;
       _isAddedFriend = false;
@@ -451,9 +484,10 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
 
     try {
       final userInfo = await widget.userLoader(phone);
+      if (!mounted || searchId != _searchId) return;
       final targetUserName = userInfo.userName?.trim() ?? phone;
       final isAddedFriend = await _resolveFriendship(targetUserName);
-      if (!mounted) return;
+      if (!mounted || searchId != _searchId) return;
 
       final avatarName = userInfo.avatar ?? '';
       String avatarUrl = '';
@@ -480,16 +514,16 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
         };
         _isAddedFriend = isAddedFriend;
       });
-      _showSnackBar('找到用户', Colors.green);
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || searchId != _searchId) return;
       setState(() {
         _isLoading = false;
         _searchResult = null;
         _isAddedFriend = false;
+        _error = error is UserNotFoundException
+            ? '未找到该用户，请核对账号或手机号'
+            : '搜索失败，请稍后重试';
       });
-      _showSnackBar('用户不存在', Colors.red);
-      debugPrint('搜索用户失败: $error');
     }
   }
 
@@ -501,7 +535,8 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
     if (currentUserName.isEmpty) return false;
     try {
       final refreshedUser = await widget.currentUserLoader(currentUserName);
-      if (refreshedUser.friendListData != null) {
+      if (globalUtil.userName == currentUserName &&
+          refreshedUser.friendListData != null) {
         globalUtil.userInfoModel = refreshedUser;
       }
     } catch (error) {
@@ -531,7 +566,7 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
             FriendDetailPage(friendData: Map.of(result)),
       ),
     );
-    if (!mounted) return;
+    if (!mounted || result != _searchResult) return;
     final targetUserName = result['userName']?.toString() ?? '';
     final latestFriendship = GlobalUtil().hasFriend(targetUserName);
     if (latestFriendship != _isAddedFriend) {
@@ -540,19 +575,5 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
         _searchResult!['isFriend'] = latestFriendship;
       });
     }
-  }
-
-  // 显示提示信息
-  void _showSnackBar(String message, Color color) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        backgroundColor: color,
-        duration: Duration(seconds: 2),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        margin: EdgeInsets.all(16),
-      ),
-    );
   }
 }

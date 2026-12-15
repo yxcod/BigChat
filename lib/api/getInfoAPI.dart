@@ -5,6 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:dio/dio.dart';
 import '../core/parsing/json_value_parser.dart';
 
+class UserNotFoundException implements Exception {
+  const UserNotFoundException();
+
+  @override
+  String toString() => 'Exception: 未查询到好友信息';
+}
+
 Future<UserInfoModel> getUserInfoApi(String userName) async {
   try {
     Response response = await HttpUtil().post(
@@ -21,7 +28,7 @@ Future<UserInfoModel> getUserInfoApi(String userName) async {
     if (code != null) {
       if (code == 101) {
         // code为101表示未查询到好友信息
-        throw Exception('未查询到好友信息');
+        throw const UserNotFoundException();
       } else if (code == 100) {
         // code为100表示成功查询到用户信息，继续处理
       } else if (code != 200) {
