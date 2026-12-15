@@ -541,15 +541,16 @@ class _ChatDialogPageState extends State<ChatDialogPage>
     } finally {
       if (privacyCoverPath != null) {
         try {
-          await File(privacyCoverPath!).delete();
+          await File(privacyCoverPath).delete();
         } catch (_) {}
       }
       _videoUploadCancelToken = null;
-      if (mounted)
+      if (mounted) {
         setState(() {
           _isUploadingVideo = false;
           _videoUploadProgress = 0;
         });
+      }
     }
   }
 
@@ -742,14 +743,14 @@ class _ChatDialogPageState extends State<ChatDialogPage>
           _handleDeliveryAck(message);
           break;
         case 'friendRequestUpdated':
-          if (message['action']?.toString() == 'accepted') {
+          if (message['action'] == 'accepted' || message['action'] == 'deleted') {
             final currentUser = GlobalUtil().userName?.trim() ?? '';
             final fromUser = message['fromUserId']?.toString().trim() ?? '';
             final toUser = message['toUserId']?.toString().trim() ?? '';
             if (id != null &&
                 ((fromUser == currentUser && toUser == id) ||
                     (toUser == currentUser && fromUser == id))) {
-              setState(() => _peerNoLongerFriend = false);
+              setState(() => _peerNoLongerFriend = message['action'] == 'deleted');
             }
           }
           break;

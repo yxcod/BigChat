@@ -51,6 +51,38 @@ class GlobalUtil {
     }
   }
 
+  final _clearedConversations = StreamController<String>.broadcast(sync: true);
+  Stream<String> get clearedConversations => _clearedConversations.stream;
+  final Map<String, int> _historyVersions = {};
+  final Map<String, String> _acceptedRequests = {};
+  final Map<(String, String), Future<void>> _cacheWrites = {};
+
+  // 同一账号同一会话按顺序写盘，避免较早的保存覆盖后来的删除。
+  Future<void> _writeChatCache(
+    String owner,
+    String key,
+    Future<void> Function() write,
+  ) async {
+    final id = (owner, key);
+    final previous = _cacheWrites[id];
+    final next = () async {
+      if (previous != null) {
+        try {
+          await previous;
+        } catch (_) {
+          /* 继续执行本次写入 */
+        }
+      }
+      await write();
+    }();
+    _cacheWrites[id] = next;
+    try {
+      await next;
+    } finally {
+      if (identical(_cacheWrites[id], next)) _cacheWrites.remove(id);
+    }
+  }
+
   final ChatLocalCache _chatLocalCache = ChatLocalCache();
   final HiddenMessagesStore _hiddenMessagesStore = HiddenMessagesStore();
   final GroupMemberCache _groupMemberCache = GroupMemberCache();
@@ -136,6 +168,8 @@ class GlobalUtil {
     _privacyMessageTimers.clear();
     _chatStore.clearAllMessages();
     _chatStore.clearAllUnreadMessages();
+    _historyVersions.clear();
+    _acceptedRequests.clear();
     _groupMemberCache.clear();
     _userInfoModel = null;
     friendshipRevision.value++;
@@ -187,11 +221,14 @@ class GlobalUtil {
 
   // 添加一条未读消息
   void addUnreadMessage(String userName, int msgId) {
-    final count = _chatStore.addUnreadMessage(userName, msgId);
+    final owner = this.userName;
+    _chatStore.addUnreadMessage(userName, msgId);
 
     // 通知未读消息数变化，使用addPostFrameCallback确保不在构建过程中调用
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      onUnreadCountChanged?.call(userName, count);
+      if (owner == this.userName) {
+        onUnreadCountChanged?.call(userName, getUnreadCount(userName));
+      }
     });
   }
 
@@ -202,11 +239,14 @@ class GlobalUtil {
 
   // 清除某个用户的所有未读消息
   void clearUnreadMessages(String userName) {
+    final owner = this.userName;
     _chatStore.clearUnreadMessages(userName);
 
     // 通知未读消息数变化，使用addPostFrameCallback确保不在构建过程中调用
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      onUnreadCountChanged?.call(userName, 0);
+      if (owner == this.userName) {
+        onUnreadCountChanged?.call(userName, getUnreadCount(userName));
+      }
     });
   }
 
@@ -218,8 +258,8 @@ class GlobalUtil {
   // 聊天记录管理方法
 
   // 添加消息到聊天记录
-  void addMessage(String userName, Message message) {
-    if (_isMessageHidden(userName, message.msgId)) return;
+  bool addMessage(String userName, Message message) {
+    if (_isMessageHidden(userName, message.msgId)) return false;
     if (_chatStore.addMessage(userName, message)) {
       if (message.isPrivacy) {
         _schedulePrivacyDestroy(
@@ -229,7 +269,9 @@ class GlobalUtil {
       } else {
         _scheduleChatCacheWrite(userName);
       }
+      return true;
     }
+    return false;
   }
 
   // 获取某个用户的所有聊天记录
@@ -251,10 +293,16 @@ class GlobalUtil {
     final ownerId = userName ?? '';
     if (ownerId.isEmpty) return false;
 
+    final version = _historyVersions[conversationId];
+    final pending = _cacheWrites[(ownerId, conversationId)];
+    if (pending != null) await pending;
     var messages = _filterHiddenMessages(
       conversationId,
       await _chatLocalCache.load(ownerId, conversationId),
     );
+    if (ownerId != userName || version != _historyVersions[conversationId]) {
+      return false;
+    }
     if (messages.isEmpty && conversationId.startsWith('group:')) {
       final legacyId = conversationId.substring('group:'.length);
       messages = _filterHiddenMessages(
@@ -262,7 +310,10 @@ class GlobalUtil {
         await _chatLocalCache.load(ownerId, legacyId),
       );
       if (messages.isNotEmpty) {
-        if (userName != ownerId) return false;
+        if (userName != ownerId ||
+            version != _historyVersions[conversationId]) {
+          return false;
+        }
         _chatStore.restoreMessages(conversationId, messages);
         await persistChatRecords(conversationId);
         return true;
@@ -310,13 +361,14 @@ class GlobalUtil {
   Future<void> persistChatRecords(String conversationId) async {
     final ownerId = userName ?? '';
     if (ownerId.isEmpty) return;
-    await _chatLocalCache.save(
+    final messages = _chatStore
+        .messageSnapshot(conversationId)
+        .where((message) => !message.isPrivacy)
+        .toList();
+    await _writeChatCache(
       ownerId,
       conversationId,
-      _chatStore
-          .messageSnapshot(conversationId)
-          .where((message) => !message.isPrivacy)
-          .toList(),
+      () => _chatLocalCache.save(ownerId, conversationId, messages),
     );
   }
 
@@ -406,6 +458,7 @@ class GlobalUtil {
       }
 
       // 生成会话ID
+      final version = _historyVersions[userName];
       final sessionId = generateSessionId(currentUserName, userName);
 
       // 调用API获取聊天记录
@@ -417,7 +470,9 @@ class GlobalUtil {
 
       // 检查是否有新记录：只有当获取到的记录数量小于1时，才认为没有更多记录了
       // 这样修改是因为后端可能返回少于请求数量的记录（例如当接近记录末尾时）
-      if (this.userName != currentUserName || messageModels.isEmpty) {
+      if (this.userName != currentUserName ||
+          version != _historyVersions[userName] ||
+          messageModels.isEmpty) {
         debugPrint('没有获取到新的聊天记录');
         return; // 直接返回，不更新_chatRecords
       }
@@ -471,23 +526,48 @@ class GlobalUtil {
     _chatStore.clearMessages(userName);
   }
 
+  // HTTP 接受申请和 WebSocket 通知可能以任意顺序到达，只重置一次。
+  void beginFriendship(String peer, Map request) {
+    final requestId = request['id'];
+    if (requestId == null || peer.isEmpty) return;
+    final key = "${requestId}_${request['updateTime']}";
+    if (_acceptedRequests[peer] == key) return;
+    _acceptedRequests[peer] = key;
+    unawaited(deleteChatRecords(peer));
+  }
+
+  Future<void> removeFriendAndChat(String peer) async {
+    if (peer.isEmpty) return;
+    _acceptedRequests.remove(peer);
+    removeCachedFriend(peer);
+    friendshipRevision.value++;
+    await deleteChatRecords(peer);
+  }
+
   // 删除内存及磁盘中的指定会话记录，防止下次启动从本地缓存恢复。
   Future<void> deleteChatRecords(String conversationId) async {
+    final ownerId = userName ?? '';
+    _historyVersions[conversationId] =
+        (_historyVersions[conversationId] ?? 0) + 1;
     _chatCacheWriteTimers.remove(conversationId)?.cancel();
     _chatStore.clearMessages(conversationId);
     _chatStore.clearUnreadMessages(conversationId);
-
-    final ownerId = userName ?? '';
-    if (ownerId.isNotEmpty) {
-      await _chatLocalCache.delete(ownerId, conversationId);
-      if (conversationId.startsWith('group:')) {
-        final legacyId = conversationId.substring('group:'.length);
-        await _chatLocalCache.delete(ownerId, legacyId);
-      }
+    _clearedConversations.add(conversationId);
+    _historyChanges.add(conversationId);
+    if (ownerId.isEmpty) return;
+    try {
+      await _writeChatCache(ownerId, conversationId, () async {
+        await _chatLocalCache.delete(ownerId, conversationId);
+        if (conversationId.startsWith('group:')) {
+          await _chatLocalCache.delete(
+            ownerId,
+            conversationId.substring('group:'.length),
+          );
+        }
+      });
+    } catch (error) {
+      debugPrint('清理本地聊天缓存失败：$error');
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      onUnreadCountChanged?.call(conversationId, 0);
-    });
   }
 
   // 清除所有聊天记录
@@ -849,7 +929,9 @@ class GlobalUtil {
     if (normalizedUserName.isEmpty || friendList == null) return false;
     final previousLength = friendList.length;
     friendList.removeWhere((friend) => friend.userName == normalizedUserName);
-    return friendList.length != previousLength;
+    final changed = friendList.length != previousLength;
+    if (changed) userInfoModel = _userInfoModel;
+    return changed;
   }
 
   // 打开相册选择图片并上传头像

@@ -12,7 +12,7 @@ class FriendshipRealtimeService {
 
   Future<void> handle(Map<String, dynamic> event) async {
     if (event['type'] != 'friendRequestUpdated' ||
-        event['action']?.toString() != 'accepted') {
+        !const {'accepted', 'deleted'}.contains(event['action'])) {
       return;
     }
 
@@ -25,7 +25,12 @@ class FriendshipRealtimeService {
       return;
     }
     final counterpart = currentUser == applicant ? acceptor : applicant;
-    if (counterpart.isEmpty) return;
+    if (counterpart.isEmpty || counterpart == currentUser) return;
+    if (event['action'] == 'deleted') {
+      await global.removeFriendAndChat(counterpart);
+      return;
+    }
+    global.beginFriendship(counterpart, event);
 
     _cacheMessage(
       global,
@@ -36,14 +41,15 @@ class FriendshipRealtimeService {
     _cacheMessage(global, counterpart, currentUser, event['greeting']);
 
     try {
-      global.userInfoModel = await currentUserLoader(currentUser);
+      final user = await currentUserLoader(currentUser);
+      if (global.userName == currentUser) global.userInfoModel = user;
     } catch (_) {
       // The regular friend-list refresh remains as a fallback when the
       // one-shot profile request is temporarily unavailable.
     } finally {
       // The relationship event itself is authoritative for the current page.
       // A transient profile refresh failure must not leave the composer locked.
-      global.friendshipRevision.value++;
+      if (global.userName == currentUser) global.friendshipRevision.value++;
     }
   }
 

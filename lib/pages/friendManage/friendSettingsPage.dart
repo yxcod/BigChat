@@ -201,11 +201,12 @@ class _FriendSettingsPageState extends State<FriendSettingsPage> {
         _friendUserName,
         sessionId,
       );
-      if (!mounted) return;
       if (response['code'] != 100) {
         throw Exception(response['msg'] ?? '好友删除失败');
       }
-      _globalUtil.removeCachedFriend(_friendUserName);
+      if (_globalUtil.userName != currentUserName) return;
+      await _globalUtil.removeFriendAndChat(_friendUserName);
+      if (!mounted) return;
       Navigator.pop(
         context,
         FriendSettingsResult(remark: _remark, friendDeleted: true),

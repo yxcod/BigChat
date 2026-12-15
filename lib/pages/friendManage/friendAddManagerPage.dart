@@ -585,6 +585,7 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
     try {
       final response = await handleFriendRequestApi(requestId, 1, userName);
       if (response['code'] != 100) throw Exception('申请已失效');
+      if (GlobalUtil().userName != userName) return;
       _cacheAcceptedFriendMessages(response, request, userName);
       await _reload();
       if (!mounted) return;
@@ -611,6 +612,9 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
   ) {
     final counterpart = (request.userName ?? request.fromUserId ?? '').trim();
     if (counterpart.isEmpty) return;
+
+    final accepted = response['request'];
+    if (accepted is Map) GlobalUtil().beginFriendship(counterpart, accepted);
 
     void cacheMessage(dynamic rawMessage, {required bool fallbackIsMe}) {
       if (rawMessage is! Map) return;

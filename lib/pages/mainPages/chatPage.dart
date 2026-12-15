@@ -27,6 +27,7 @@ import '../../shared/widgets/swipe_action_cell.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_theme_context.dart';
 import '../../utils/presence_event.dart';
+import '../../features/groups/data/group_data_cache.dart';
 import '../../features/groups/application/group_notification_settings_service.dart';
 import '../../features/privacy/domain/privacy_message_policy.dart';
 
@@ -35,6 +36,9 @@ class Chatpage extends StatefulWidget {
   final Function(int)? onUnreadCountChanged;
   final bool autoRefresh;
   final ConversationSnapshotStore? conversationSnapshotStore;
+  final Future<List<ConversationModel>> Function(String) loadPrivate;
+  final Future<List<GroupConversationModel>> Function(String) loadGroupChats;
+  final Future<List<GroupInfoModel>> Function(String) loadGroups;
 
   const Chatpage({
     super.key,
@@ -42,6 +46,9 @@ class Chatpage extends StatefulWidget {
     this.onUnreadCountChanged,
     this.autoRefresh = true,
     this.conversationSnapshotStore,
+    this.loadPrivate = getConversationApi,
+    this.loadGroupChats = getGroupConversations,
+    this.loadGroups = getGroups,
   });
 
   @override
@@ -54,8 +61,11 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
   Timer? _fallbackRefreshTimer;
   Timer? _refreshDebounceTimer;
   WebSocketMessageSubscription? _messageSubscription;
+  StreamSubscription<String>? _clearedSubscription;
   GlobalUtil globalUtil = GlobalUtil();
   bool _isFetchingConversations = false;
+  bool _refreshPending = false;
+  final _changedDuringRefresh = <String>{};
   final TextEditingController _searchController = TextEditingController();
   final ScrollController _conversationScrollController = ScrollController();
   String _searchQuery = '';
@@ -88,27 +98,39 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
             .map(_applyGroupNotificationSetting),
       ),
     );
+    _clearedSubscription = globalUtil.clearedConversations.listen(_onCleared);
     if (!widget.autoRefresh) return;
     // 延迟到构建完成后执行需要setState的操作
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       _notifyUnreadCountChanged();
       await _groupNotificationSettings.ensureCurrentUserLoaded();
       await _ensureHiddenConversationsLoaded();
+      if (!mounted) return;
       fetchConversations();
       _startFallbackRefreshTimer();
     });
 
     _messageSubscription = WebSocketManager().addMessageListener(
-      _handleWebSocketMessage,
+      handleWebSocketMessage,
     );
 
     // 注册未读消息数变化的回调
-    globalUtil.onUnreadCountChanged = (userName, count) {
-      // 确保在回调中不会在构建过程中触发setState
-      if (mounted) {
-        _updateChatUnreadCount(userName, count);
-      }
-    };
+    globalUtil.onUnreadCountChanged = _updateChatUnreadCount;
+  }
+
+  void _onCleared(String conversation) {
+    final owner = globalUtil.userName;
+    if (!mounted || owner == null) return;
+    final key = conversation.startsWith('group:')
+        ? conversation
+        : 'private:$conversation';
+    if (_isFetchingConversations) _changedDuringRefresh.add(key);
+    if (!_chats.any((chat) => _hiddenKey(chat) == key)) return;
+    setState(() {
+      _chats.removeWhere((chat) => _hiddenKey(chat) == key);
+      _notifyUnreadCountChanged();
+    });
+    unawaited(_saveSnapshot(owner));
   }
 
   List<Chat> _restoreConversationSnapshot() {
@@ -173,11 +195,10 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
         }
       }
     }
-    final friend = globalUtil.getFriendInfoByUserName(senderId);
-    final remark = friend.remarks?.trim() ?? '';
-    if (remark.isNotEmpty) return remark;
-    final nickname = friend.nickName?.trim() ?? '';
-    return nickname.isNotEmpty ? nickname : senderId;
+    return _messageSenderLabelForFriend(
+      globalUtil.getFriendInfoByUserName(senderId),
+      senderId,
+    );
   }
 
   Chat _applyPrivacyConversationPreview(Chat chat) {
@@ -220,18 +241,88 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
     });
   }
 
-  void _showRealtimePrivacyPreview(String conversationKey) {
-    final index = _chats.indexWhere((chat) {
-      final key = chat.isGroup
-          ? GlobalUtil.groupConversationKey(chat.userName)
-          : chat.userName;
-      return key == conversationKey;
-    });
-    if (index < 0 || !mounted) return;
+  // 首条消息先入列表，不能依赖下一轮 HTTP 刷新或已有会话。
+  void _showIncomingMessage(String key, Message message, {int? groupId}) {
+    if (!mounted) return;
+    final group = groupId != null;
+    final id = groupId?.toString() ?? key;
+    final index = _chats.indexWhere(
+      (c) => c.isGroup == group && c.userName == id,
+    );
+    Chat chat;
+    if (index >= 0) {
+      chat = _chats[index];
+    } else if (groupId != null) {
+      final info = GroupDataCache()
+          .loadGroups(globalUtil.userName ?? '')
+          .where((g) => g.groupId == groupId)
+          .firstOrNull;
+      chat = Chat(
+        name: info?.groupName ?? '未知群聊',
+        avatar: globalUtil.getImageURL(id, info?.groupAvatar ?? ''),
+        userName: id,
+        isGroup: true,
+        lastMessage: '',
+        time: '',
+        unreadCount: 0,
+        updateTime: 0,
+      );
+    } else {
+      final friend = globalUtil.getFriendInfoByUserName(id);
+      chat = Chat(
+        name: _messageSenderLabelForFriend(friend, id),
+        avatar: globalUtil.getImageURL(id, friend.avatar ?? 'head.jpg'),
+        userName: id,
+        isOnline: friend.isOnline ?? false,
+        lastMessage: '',
+        time: '',
+        unreadCount: 0,
+        updateTime: 0,
+      );
+    }
+    final muted =
+        groupId != null && _groupNotificationSettings.isMuted(groupId);
+    final count = muted
+        ? chat.rawUnreadCount + 1
+        : globalUtil.getUnreadCount(key);
+    final next = message.timestamp < chat.updateTime
+        ? chat
+        : chat.copyWith(
+            lastMessage: message.isPrivacy
+                ? privacyMessagePreviewLabel
+                : message.messageType == MessageType.text &&
+                      message.videoCallRecord == null
+                ? _chatPreview(message.content)
+                : messageQuotePreview(message),
+            time: _conversationTime(message.timestamp),
+            updateTime: message.timestamp,
+            lastSenderName: group ? _messageSenderLabel(chat, message) : null,
+            clearLastSenderName: message.isPrivacy,
+            mentionedMe:
+                !message.isPrivacy &&
+                message.mentions.any((m) => m.userId == globalUtil.userName),
+          );
+    if (_isFetchingConversations) _changedDuringRefresh.add(_hiddenKey(chat));
     setState(() {
-      _chats[index] = _applyConversationPreview(_chats[index]);
-      _chats.sort((left, right) => right.updateTime.compareTo(left.updateTime));
+      if (index >= 0) _chats.removeAt(index);
+      _chats.add(
+        next.copyWith(
+          unreadCount: muted ? 0 : count,
+          rawUnreadCount: count,
+          isMuted: muted,
+          hasMutedUnread: muted && count > 0,
+        ),
+      );
+      _chats.sort((a, b) => b.updateTime.compareTo(a.updateTime));
+      _notifyUnreadCountChanged();
     });
+  }
+
+  String _messageSenderLabelForFriend(FriendInfoModel friend, String id) {
+    final remark = friend.remarks?.trim() ?? '';
+    if (remark.isNotEmpty) return remark;
+    final nickname = friend.nickName?.trim() ?? '';
+    return nickname.isNotEmpty ? nickname : id;
   }
 
   Chat _applyGroupNotificationSetting(Chat chat) {
@@ -267,6 +358,10 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
     _fallbackRefreshTimer?.cancel();
     _refreshDebounceTimer?.cancel();
     _messageSubscription?.cancel();
+    _clearedSubscription?.cancel();
+    if (globalUtil.onUnreadCountChanged == _updateChatUnreadCount) {
+      globalUtil.onUnreadCountChanged = null;
+    }
     _searchController.dispose();
     _conversationScrollController.dispose();
     super.dispose();
@@ -292,16 +387,17 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
     );
   }
 
-  void _handleWebSocketMessage(dynamic message) {
+  void handleWebSocketMessage(dynamic message) {
     if (message is! Map<String, dynamic>) {
       return;
     }
     if (message['type'] == 'privacyMessageRead') {
       final peer = message['reader']?.toString() ?? '';
       final id = int.tryParse(message['msgId']?.toString() ?? '');
-      if (id != null && globalUtil.getChatRecords(peer).any(
-        (m) => m.isMe && m.isPrivacy && m.msgId == id,
-      )) {
+      if (id != null &&
+          globalUtil
+              .getChatRecords(peer)
+              .any((m) => m.isMe && m.isPrivacy && m.msgId == id)) {
         globalUtil.markMessageAsRead(peer, id);
       }
       return;
@@ -382,7 +478,9 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
           final fromUser = event.data['fromUserId']?.toString().trim() ?? '';
           final toUser = event.data['toUserId']?.toString().trim() ?? '';
           final counterpart = fromUser == currentUser ? toUser : fromUser;
-          if (counterpart.isNotEmpty) {
+          if (counterpart.isNotEmpty &&
+              currentUser.isNotEmpty &&
+              (fromUser == currentUser || toUser == currentUser)) {
             _unhideConversation('private:$counterpart');
             _refreshDebounceTimer?.cancel();
             _refreshDebounceTimer = Timer(
@@ -397,7 +495,9 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
       case ChatRealtimeEventType.readReceipt:
         if (message['type'] == 'read_ack') {
           globalUtil.receivePrivateReceipt(
-            event.readerId, event.messageId, event.conversationId,
+            event.readerId,
+            event.messageId,
+            event.conversationId,
           );
         }
         break;
@@ -485,44 +585,40 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
       messageId: event.messageId,
     );
 
-    globalUtil.addMessage(
-      event.senderId,
-      Message(
-        msgId: event.messageId,
-        content: event.content,
-        isMe: false,
-        time: GlobalUtil.formatChatTimestamp(event.timestamp),
-        isRead: false,
-        conversationId: event.conversationId,
-        messageType: switch (event.messageType) {
-          2 => MessageType.image,
-          3 => MessageType.audio,
-          4 => MessageType.video,
-          5 => MessageType.file,
-          _ => MessageType.text,
-        },
-        status: MessageStatus.sent,
-        senderId: event.senderId,
-        timestamp: event.timestamp,
-        quote: extensions.quote,
-        videoCallRecord: extensions.videoCallRecord,
-        isPrivacy: event.data['privacyMode'] == true,
-        privacyReadDelaySeconds:
-            int.tryParse(
-              event.data['privacyReadDelaySeconds']?.toString() ?? '',
-            ) ??
-            10,
-        privacyUnreadDelaySeconds:
-            int.tryParse(
-              event.data['privacyUnreadDelaySeconds']?.toString() ?? '',
-            ) ??
-            180,
-      ),
+    final incoming = Message(
+      msgId: event.messageId,
+      content: event.content,
+      isMe: false,
+      time: GlobalUtil.formatChatTimestamp(event.timestamp),
+      isRead: false,
+      conversationId: event.conversationId,
+      messageType: switch (event.messageType) {
+        2 => MessageType.image,
+        3 => MessageType.audio,
+        4 => MessageType.video,
+        5 => MessageType.file,
+        _ => MessageType.text,
+      },
+      status: MessageStatus.sent,
+      senderId: event.senderId,
+      timestamp: event.timestamp,
+      quote: extensions.quote,
+      videoCallRecord: extensions.videoCallRecord,
+      isPrivacy: event.data['privacyMode'] == true,
+      privacyReadDelaySeconds:
+          int.tryParse(
+            event.data['privacyReadDelaySeconds']?.toString() ?? '',
+          ) ??
+          10,
+      privacyUnreadDelaySeconds:
+          int.tryParse(
+            event.data['privacyUnreadDelaySeconds']?.toString() ?? '',
+          ) ??
+          180,
     );
-    if (event.data['privacyMode'] == true) {
-      _showRealtimePrivacyPreview(event.senderId);
-    }
+    if (!globalUtil.addMessage(event.senderId, incoming)) return;
     globalUtil.addUnreadMessage(event.senderId, event.messageId);
+    _showIncomingMessage(event.senderId, incoming);
   }
 
   void _storeGroupRealtimeMessage(ChatRealtimeEvent event) {
@@ -539,65 +635,44 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
     final extensions = MessageExtensions.fromExtendInfo(
       event.data['extendInfo'],
     );
-    globalUtil.addMessage(
-      conversationKey,
-      Message(
-        msgId: event.messageId,
-        content: event.content,
-        isMe: false,
-        time: GlobalUtil.formatChatTimestamp(event.timestamp),
-        isRead: false,
-        conversationId: groupId,
-        messageType: switch (event.messageType) {
-          2 => MessageType.image,
-          3 => MessageType.audio,
-          4 => MessageType.video,
-          5 => MessageType.file,
-          6 => MessageType.system,
-          _ => MessageType.text,
-        },
-        status: MessageStatus.sent,
-        senderId: event.senderId,
-        timestamp: event.timestamp,
-        quote: extensions.quote,
-        mentions: extensions.mentions,
-        groupSystemEvent: extensions.groupSystemEvent,
-        isPrivacy: event.data['privacyMode'] == true,
-        privacyReadDelaySeconds:
-            int.tryParse(
-              event.data['privacyReadDelaySeconds']?.toString() ?? '',
-            ) ??
-            10,
-        privacyUnreadDelaySeconds:
-            int.tryParse(
-              event.data['privacyUnreadDelaySeconds']?.toString() ?? '',
-            ) ??
-            180,
-      ),
+    final incoming = Message(
+      msgId: event.messageId,
+      content: event.content,
+      isMe: false,
+      time: GlobalUtil.formatChatTimestamp(event.timestamp),
+      isRead: false,
+      conversationId: groupId,
+      messageType: switch (event.messageType) {
+        2 => MessageType.image,
+        3 => MessageType.audio,
+        4 => MessageType.video,
+        5 => MessageType.file,
+        6 => MessageType.system,
+        _ => MessageType.text,
+      },
+      status: MessageStatus.sent,
+      senderId: event.senderId,
+      timestamp: event.timestamp,
+      quote: extensions.quote,
+      mentions: extensions.mentions,
+      groupSystemEvent: extensions.groupSystemEvent,
+      isPrivacy: event.data['privacyMode'] == true,
+      privacyReadDelaySeconds:
+          int.tryParse(
+            event.data['privacyReadDelaySeconds']?.toString() ?? '',
+          ) ??
+          10,
+      privacyUnreadDelaySeconds:
+          int.tryParse(
+            event.data['privacyUnreadDelaySeconds']?.toString() ?? '',
+          ) ??
+          180,
     );
-    if (event.data['privacyMode'] == true) {
-      _showRealtimePrivacyPreview(conversationKey);
-    }
-    final muted = _groupNotificationSettings.isMuted(event.groupId);
-    if (muted) {
-      final index = _chats.indexWhere(
-        (chat) => chat.isGroup && chat.userName == groupId,
-      );
-      if (index >= 0 && mounted) {
-        setState(() {
-          final chat = _chats[index];
-          _chats[index] = chat.copyWith(
-            isMuted: true,
-            unreadCount: 0,
-            rawUnreadCount: chat.rawUnreadCount + 1,
-            hasMutedUnread: true,
-          );
-          _notifyUnreadCountChanged();
-        });
-      }
-    } else {
+    if (!globalUtil.addMessage(conversationKey, incoming)) return;
+    if (!_groupNotificationSettings.isMuted(event.groupId)) {
       globalUtil.addUnreadMessage(conversationKey, event.messageId);
     }
+    _showIncomingMessage(conversationKey, incoming, groupId: event.groupId);
   }
 
   void updateChat(String userName, Chat chat) {
@@ -665,6 +740,7 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
   }
 
   void _updateChatUnreadCount(String userName, int count) {
+    if (!mounted) return;
     setState(() {
       final index = _chats.indexWhere((element) {
         final key = element.isGroup
@@ -744,13 +820,7 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
       // 创建 Chat 对象
       chatList.add(
         Chat(
-          name: (friend.remarks?.isEmpty ?? true)
-              ? (friend.nickName?.isEmpty ?? true)
-                    ? (friend.userName?.isEmpty ?? true)
-                          ? '未知用户'
-                          : friend.userName!
-                    : friend.nickName!
-              : friend.remarks!,
+          name: _messageSenderLabelForFriend(friend, targetUserName),
           avatar: avatarURL,
           lastMessage: _chatPreview(conversation.lastMsg ?? ''),
           time: formattedTime.substring(11, 16), // 只显示时分
@@ -899,86 +969,108 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
   }
 
   Future<void> fetchConversations() async {
+    if (!mounted) return;
     if (_isFetchingConversations) {
+      _refreshPending = true;
       return;
     }
+    final owner = globalUtil.userName;
+    if (owner == null || owner.isEmpty) return;
     _isFetchingConversations = true;
     try {
-      final globalUtil = GlobalUtil();
-      final currentUserName = globalUtil.userName;
-      if (currentUserName == null) {
-        debugPrint('当前用户未登录');
-        return;
-      }
       await _ensureHiddenConversationsLoaded();
-
-      // 三项请求同时发起，缩短会话列表刷新时间。任意请求失败都保留
-      // 当前 UI 和本地快照，避免把网络故障误判为“没有会话”。
-      final results = await Future.wait<Object>([
-        getConversationApi(currentUserName),
-        getGroupConversations(currentUserName),
-        getGroups(currentUserName),
-      ]);
-      final conversations = results[0] as List<ConversationModel>;
-      final groupConversations = results[1] as List<GroupConversationModel>;
-      final allGroups = results[2] as List<GroupInfoModel>;
-
-      // 转换为 Chat 列表并更新 UI
-      final allChats = _convertToChatList(
-        conversations,
-        groupConversations,
-        allGroups,
-      );
-      var hiddenChanged = false;
-      final chatList = allChats.where((chat) {
-        final key = _hiddenKey(chat);
-        final hidden = _hiddenConversationsStore.shouldHide(
-          _hiddenConversations,
-          key,
-          chat.updateTime,
-        );
-        if (!hidden && _hiddenConversations.remove(key) != null) {
-          hiddenChanged = true;
-        }
-        return !hidden;
-      }).toList();
-      if (hiddenChanged) {
-        await _hiddenConversationsStore.save(
-          currentUserName,
-          _hiddenConversations,
-        );
+      if (!mounted || globalUtil.userName != owner) return;
+      // 两类会话独立刷新。失败的一侧保留原列表，成功的一侧可以正常清空。
+      await Future.wait([_refreshPrivate(owner), _refreshGroups(owner)]);
+      if (mounted && globalUtil.userName == owner) {
+        _refreshLocalConversationPreviews();
       }
-      if (!mounted) {
-        return;
-      }
-
-      try {
-        await _conversationSnapshotStore.save(
-          currentUserName,
-          chatList.map((chat) => chat.toCacheJson()),
-        );
-      } catch (error) {
-        debugPrint('保存会话列表快照失败：$error');
-      }
-
-      setState(() {
-        _chats.clear();
-        _chats.addAll(chatList.map(_applyConversationPreview));
-        _notifyUnreadCountChanged();
-      });
-
-      // 未读会话还需核对最后一条消息是否已补齐。
-      await _loadChatRecordsForConversations(conversations, currentUserName);
-      await _loadGroupChatRecordsForConversations(
-        groupConversations,
-        currentUserName,
-      );
-
-      _refreshLocalConversationPreviews();
-    } catch (e) {
-      debugPrint('获取会话列表失败：$e');
     } finally {
       _isFetchingConversations = false;
+      _changedDuringRefresh.clear();
+      if (_refreshPending && mounted && globalUtil.userName == owner) {
+        _refreshPending = false;
+        unawaited(fetchConversations());
+      }
+    }
+  }
+
+  Future<void> _refreshPrivate(String owner) async {
+    try {
+      final rows = await widget.loadPrivate(owner);
+      if (!mounted || globalUtil.userName != owner) return;
+      _replaceConversations(
+        owner,
+        _convertToChatList(rows, const [], const []),
+        group: false,
+      );
+      await _loadChatRecordsForConversations(rows, owner);
+    } catch (e) {
+      debugPrint('刷新私聊会话失败：$e');
+    }
+  }
+
+  Future<void> _refreshGroups(String owner) async {
+    try {
+      final (rows, groups) = await (
+        widget.loadGroupChats(owner),
+        widget.loadGroups(owner).catchError((Object e) {
+          debugPrint('群资料暂不可用，使用缓存：$e');
+          return GroupDataCache().loadGroups(owner);
+        }),
+      ).wait;
+      if (!mounted || globalUtil.userName != owner) return;
+      _replaceConversations(
+        owner,
+        _convertToChatList(const [], rows, groups),
+        group: true,
+      );
+      await _loadGroupChatRecordsForConversations(rows, owner);
+    } catch (e) {
+      debugPrint('刷新群聊会话失败：$e');
+    }
+  }
+
+  void _replaceConversations(
+    String owner,
+    List<Chat> rows, {
+    required bool group,
+  }) {
+    bool keep(Chat chat) => _changedDuringRefresh.contains(_hiddenKey(chat));
+    bool hiddenChanged = false;
+    final visible = rows.where((chat) {
+      if (keep(chat)) return false;
+      final key = _hiddenKey(chat);
+      if (_hiddenConversationsStore.shouldHide(
+        _hiddenConversations,
+        key,
+        chat.updateTime,
+      )) {
+        return false;
+      }
+      if (_hiddenConversations.remove(key) != null) hiddenChanged = true;
+      return true;
+    }).toList();
+    if (hiddenChanged) {
+      unawaited(_hiddenConversationsStore.save(owner, _hiddenConversations));
+    }
+    setState(() {
+      _chats.removeWhere((chat) => chat.isGroup == group && !keep(chat));
+      _chats.addAll(visible.map(_applyConversationPreview));
+      _chats.sort((a, b) => b.updateTime.compareTo(a.updateTime));
+      _notifyUnreadCountChanged();
+    });
+    unawaited(_saveSnapshot(owner));
+  }
+
+  Future<void> _saveSnapshot(String owner) async {
+    try {
+      await _conversationSnapshotStore.save(
+        owner,
+        _chats.map((chat) => chat.toCacheJson()),
+      );
+    } catch (e) {
+      debugPrint('保存会话列表快照失败：$e');
     }
   }
 
@@ -1151,6 +1243,7 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
 
       // 遍历所有会话
       for (var conversation in conversations) {
+        if (!mounted || globalUtil.userName != currentUserName) return;
         // 确定目标用户的 userName
         final targetUserName = conversation.user1Id == currentUserName
             ? conversation.user2Id
@@ -1159,6 +1252,9 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
         try {
           await globalUtil.hydrateChatRecords(targetUserName);
           if (!mounted || globalUtil.userName != currentUserName) return;
+          if (_changedDuringRefresh.contains('private:$targetUserName')) {
+            continue;
+          }
           if (globalUtil.needsPrivateHistory(
             targetUserName,
             updateTime: conversation.updateTime,
@@ -1192,12 +1288,15 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
 
       // 遍历所有群聊会话
       for (var groupConversation in groupConversations) {
+        if (!mounted || globalUtil.userName != currentUserName) return;
         final groupId = groupConversation.groupId;
         final groupIdStr = groupId.toString();
         final conversationKey = GlobalUtil.groupConversationKey(groupIdStr);
 
         try {
           await globalUtil.hydrateChatRecords(conversationKey);
+          if (!mounted || globalUtil.userName != currentUserName) return;
+          if (_changedDuringRefresh.contains(conversationKey)) continue;
           final normalizedMessages =
               globalUtil
                   .getChatRecords(conversationKey)
@@ -1226,7 +1325,9 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
           }
 
           final groupMessageModel = await getGroupChatRecord(groupId, 100);
+          if (!mounted || globalUtil.userName != currentUserName) return;
 
+          if (_changedDuringRefresh.contains(conversationKey)) continue;
           // 转换为Message对象并保存到_chatRecords
           final messages = groupMessageModel.messages
               .map(
@@ -1921,5 +2022,7 @@ String conversationPreviewText(Chat chat) {
 
 String _chatPreview(String content) {
   final invite = GameInvite.parse(content);
-  return invite == null ? chatVoicePreview(content) : '[游戏邀请] ${invite.game.name}';
+  return invite == null
+      ? chatVoicePreview(content)
+      : '[游戏邀请] ${invite.game.name}';
 }

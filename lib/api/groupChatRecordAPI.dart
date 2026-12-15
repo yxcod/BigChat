@@ -39,15 +39,7 @@ Future<List<GroupConversationModel>> getGroupConversations(
     );
 
     if (response.statusCode == 200) {
-      if (response.data['code'] == 100) {
-        // 修复字段名：将'conversions'改为'conversations'
-        List<dynamic> conversations = response.data['conversations'] ?? [];
-        return conversations
-            .map((conv) => GroupConversationModel.fromJson(conv))
-            .toList();
-      } else {
-        throw Exception('获取群聊会话失败: ${response.data['code']}');
-      }
+      return parseGroupConversations(response.data as Map<String, dynamic>);
     } else {
       throw Exception('获取群聊会话失败: ${response.statusCode}');
     }
@@ -55,4 +47,21 @@ Future<List<GroupConversationModel>> getGroupConversations(
     debugPrint('获取群聊会话失败: $e');
     rethrow;
   }
+}
+
+// 旧版服务在用户还没有群会话时只返回 {"code":101}。
+List<GroupConversationModel> parseGroupConversations(
+  Map<String, dynamic> data,
+) {
+  if (data['code'] == 101 && data.length == 1) return const [];
+  if (data['code'] != 100) {
+    throw Exception('获取群聊会话失败: ${data['code']}');
+  }
+  final rows = data['conversations'];
+  if (rows is! List) throw const FormatException('群聊会话列表格式错误');
+  return rows
+      .map(
+        (row) => GroupConversationModel.fromJson(row as Map<String, dynamic>),
+      )
+      .toList();
 }

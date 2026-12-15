@@ -240,7 +240,7 @@ class _FriendsPage extends State<Friendspage>
     }
     try {
       final userInfo = await getUserInfoApi(userName);
-      if (mounted) {
+      if (mounted && _globalUtil.userName == userName) {
         if (userInfo.friendListData != null) {
           _globalUtil.userInfoModel = userInfo;
           setState(() {
