@@ -3,6 +3,7 @@ import 'package:flutter_base/features/moments/data/moments_repository.dart';
 import 'package:flutter_base/features/moments/presentation/my_moments_page.dart';
 import 'package:flutter_base/features/user_space/data/user_space_repository.dart';
 import 'package:flutter_base/features/user_space/domain/user_space.dart';
+import 'package:flutter_base/features/user_space/presentation/space_cover.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -27,6 +28,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(
+      find.image(const AssetImage(SpaceCover.defaultAsset)),
+      findsOneWidget,
+    );
     expect(find.text('我的动态'), findsNWidgets(2));
     expect(find.text('我的点评'), findsOneWidget);
     expect(find.byKey(const Key('change_space_cover_button')), findsOneWidget);

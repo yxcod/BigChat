@@ -29,6 +29,7 @@ import '../../api/groupChatRecordAPI.dart';
 import '../../utils/user_profile_navigator.dart';
 import '../../features/chat/domain/chat_message_mapper.dart';
 import '../../core/cache/app_image_cache.dart';
+import '../../shared/widgets/user_avatar.dart';
 import '../../core/config/refresh_intervals.dart';
 import '../../core/media/app_media_url.dart';
 import '../../shared/widgets/fullscreen_image_viewer.dart';
@@ -2740,17 +2741,9 @@ class GroupMessageBubble extends StatelessWidget {
                   child: Container(
                     margin: EdgeInsets.only(right: 8.0),
                     padding: const EdgeInsets.all(2),
-                    child: CircleAvatar(
+                    child: UserAvatar(
+                      imageUrl: _getSenderAvatar() ?? '',
                       radius: 20,
-                      backgroundImage: _getSenderAvatar() != null
-                          ? AppImageCache.provider(_getSenderAvatar()!)
-                          : null,
-                      child: _getSenderAvatar() == null
-                          ? Text(
-                              _getSenderName().characters.first,
-                              style: TextStyle(fontSize: 16),
-                            )
-                          : null,
                     ),
                   ),
                 ),
@@ -2857,17 +2850,9 @@ class GroupMessageBubble extends StatelessWidget {
               if (message.isMe) ...[
                 Container(
                   margin: EdgeInsets.only(left: 8.0),
-                  child: CircleAvatar(
+                  child: UserAvatar(
+                    imageUrl: _getSelfAvatar() ?? '',
                     radius: 20,
-                    backgroundImage: _getSelfAvatar() != null
-                        ? AppImageCache.provider(_getSelfAvatar()!)
-                        : null,
-                    child: _getSelfAvatar() == null
-                        ? Text(
-                            globalUtil.userName?.substring(0, 1) ?? '?',
-                            style: TextStyle(fontSize: 16),
-                          )
-                        : null,
                   ),
                 ),
               ],

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../api/getFriendRequestsAPI.dart';
 import '../../utils/gloabl.dart';
-import '../../core/cache/app_image_cache.dart';
+import '../../shared/widgets/user_avatar.dart';
 import '../../shared/widgets/app_back_button.dart';
 import '../../app/theme/app_theme_context.dart';
 
@@ -67,7 +67,6 @@ class _AddFriendRequestPageState extends State<AddFriendRequestPage> {
   // 构建目标用户信息
   Widget _buildTargetUserInfo() {
     final avatarUrl = widget.targetUser['avatar']?.toString() ?? '';
-    final nickname = widget.targetUser['nickname']?.toString() ?? '';
     return Container(
       width: double.infinity,
       margin: EdgeInsets.all(16),
@@ -87,21 +86,7 @@ class _AddFriendRequestPageState extends State<AddFriendRequestPage> {
       child: Row(
         children: [
           // 用户头像
-          CircleAvatar(
-            radius: 25,
-            backgroundImage: avatarUrl.isEmpty
-                ? null
-                : AppImageCache.provider(avatarUrl),
-            backgroundColor: Colors.grey[200],
-            child: avatarUrl.isEmpty
-                ? Text(
-                    nickname.trim().isEmpty
-                        ? '?'
-                        : nickname.trim().characters.first,
-                  )
-                : null,
-          ),
-
+          UserAvatar(imageUrl: avatarUrl, radius: 25),
           SizedBox(width: 12),
 
           // 用户信息

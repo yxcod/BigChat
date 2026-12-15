@@ -24,12 +24,14 @@ class UserSpaceData {
     required this.isOwner,
     this.coverImageUrl = '',
     this.messages = const [],
+    this.recentGames = const [],
   });
 
   final String ownerUserName;
   final bool isOwner;
   final String coverImageUrl;
   final List<SpaceGuestbookMessage> messages;
+  final List<String> recentGames;
 
   UserSpaceData copyWith({
     String? coverImageUrl,
@@ -40,6 +42,7 @@ class UserSpaceData {
       isOwner: isOwner,
       coverImageUrl: coverImageUrl ?? this.coverImageUrl,
       messages: messages ?? this.messages,
+      recentGames: recentGames,
     );
   }
 }

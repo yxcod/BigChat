@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:cached_network_image/cached_network_image.dart';
-import '../../core/cache/app_image_cache.dart';
+import '../../shared/widgets/user_avatar.dart';
 import '../../core/config/refresh_intervals.dart';
 
 import '../../model/groupMemberModel.dart';
@@ -281,30 +280,7 @@ class _GroupMembersPageState extends State<GroupMembersPage> {
                   print('构建列表项，索引: $index');
                   final member = _filteredMembers[index];
                   return ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: Colors.grey[200],
-                      radius: 20,
-                      child: ClipOval(
-                        child: CachedNetworkImage(
-                          cacheManager: AppImageCache.manager,
-                          imageUrl: _getAvatarUrl(member),
-                          cacheKey: AppImageCache.cacheKey(
-                            _getAvatarUrl(member),
-                          ),
-                          fit: BoxFit.cover,
-                          width: 40,
-                          height: 40,
-                          errorWidget: (context, error, stackTrace) {
-                            print('加载头像失败: $error');
-                            return Text(
-                              member.groupNickName.isEmpty
-                                  ? '?'
-                                  : member.groupNickName.substring(0, 1),
-                            );
-                          },
-                        ),
-                      ),
-                    ),
+                    leading: UserAvatar(imageUrl: _getAvatarUrl(member), radius: 20),
                     title: Row(
                       children: [
                         _buildRoleBadge(member.role),

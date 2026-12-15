@@ -6,6 +6,7 @@ import '../../utils/WebSocketManager.dart';
 import '../../utils/gloabl.dart';
 import '../../api/getInfoAPI.dart';
 import '../privacy/application/privacy_settings_service.dart';
+import '../user_space/data/user_space_repository.dart';
 import 'game_history.dart';
 import 'game_room.dart';
 import 'game_runtime.dart';
@@ -111,12 +112,23 @@ class GameSession extends ChangeNotifier {
 
   bool _private = false;
 
-  bool get _canRecord =>
+  bool _played = false;
+
+  bool get _canShareActivity =>
       !_private &&
       !PrivacySettingsService.instance.enabled &&
       owner.isNotEmpty &&
-      owner == GlobalUtil().userName &&
-      game?.supportsHistory == true;
+      owner == GlobalUtil().userName;
+
+  bool get _canRecord => _canShareActivity && game?.supportsHistory == true;
+
+  Future<void> _recordPlayed(String user, String id) async {
+    try {
+      await ServerUserSpaceRepository().recordGame(user, id);
+    } catch (_) {
+      // Activity is optional, including on servers predating this endpoint.
+    }
+  }
 
   Future<void> _saveRecord(GameRecord? record) async {
     if (record == null) return;
@@ -257,6 +269,11 @@ class GameSession extends ChangeNotifier {
           return null;
         }
         return {...info, 'roomId': id, 'seat': _seat};
+      },
+      onReady: () {
+        if ((room == null || room?.phase == 'playing') && _canShareActivity) {
+          _played = true;
+        }
       },
       onStreamFrame: () {
         _frameAge
@@ -423,6 +440,11 @@ class GameSession extends ChangeNotifier {
     _connection?.cancel();
     runtime?.dispose();
     runtime = null;
+    // Never add profile traffic to an active match or count a lobby visit.
+    if (_played && game != null && _canShareActivity) {
+      unawaited(_recordPlayed(owner, game!.id));
+    }
+    _played = false;
     owner = '';
     game = null;
     room = null;

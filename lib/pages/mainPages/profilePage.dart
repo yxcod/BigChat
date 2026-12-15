@@ -8,6 +8,7 @@ import '../../api/getInfoAPI.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_theme_context.dart';
 import '../../core/cache/app_image_cache.dart';
+import '../../shared/widgets/user_avatar.dart';
 import '../../core/media/video_media.dart';
 import '../../features/moments/data/moments_repository.dart';
 import '../../features/moments/data/server_moments_repository.dart';
@@ -330,36 +331,7 @@ class _ProfilePageState extends State<ProfilePage>
     );
   }
 
-  Widget _buildAvatar() {
-    final fallback = Container(
-      color: const Color(0xFFEAF8F0),
-      alignment: Alignment.center,
-      child: Text(
-        nickName.isEmpty ? '我' : nickName.substring(0, 1),
-        style: const TextStyle(
-          color: AppColors.primary,
-          fontSize: 26,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    );
-    return ClipOval(
-      child: SizedBox(
-        width: 74,
-        height: 74,
-        child: _currentAvatarUrl.isEmpty
-            ? fallback
-            : CachedNetworkImage(
-                cacheManager: AppImageCache.manager,
-                imageUrl: _currentAvatarUrl,
-                cacheKey: AppImageCache.cacheKey(_currentAvatarUrl),
-                fit: BoxFit.cover,
-                placeholder: (_, _) => fallback,
-                errorWidget: (_, _, _) => fallback,
-              ),
-      ),
-    );
-  }
+  Widget _buildAvatar() => UserAvatar(imageUrl: _currentAvatarUrl, radius: 37);
 
   Widget _buildMomentsCard() {
     return Material(

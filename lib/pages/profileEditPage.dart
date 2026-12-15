@@ -1,12 +1,11 @@
 import 'dart:typed_data';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../api/getInfoAPI.dart';
 import '../app/theme/app_colors.dart';
 import '../app/theme/app_theme_context.dart';
-import '../core/cache/app_image_cache.dart';
+import '../shared/widgets/user_avatar.dart';
 import '../model/userInfoModel.dart';
 import '../shared/widgets/app_back_button.dart';
 import '../utils/gloabl.dart';
@@ -172,28 +171,7 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
       child: Row(
         children: [
-          ClipOval(
-            child: CachedNetworkImage(
-              cacheManager: AppImageCache.manager,
-              imageUrl: avatarUrl,
-              cacheKey: AppImageCache.cacheKey(avatarUrl),
-              fit: BoxFit.cover,
-              width: 64,
-              height: 64,
-              progressIndicatorBuilder: (_, _, progress) => Center(
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  value: progress.progress,
-                ),
-              ),
-              errorWidget: (_, _, _) => Container(
-                width: 64,
-                height: 64,
-                color: Colors.grey[200],
-                child: Icon(Icons.person, color: Colors.grey[400], size: 34),
-              ),
-            ),
-          ),
+          UserAvatar(imageUrl: avatarUrl, radius: 32),
           const SizedBox(width: 16),
           Expanded(
             child: Text(

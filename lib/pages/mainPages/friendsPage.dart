@@ -6,8 +6,7 @@ import '../../api/getFriendRequestsAPI.dart';
 import '../../model/friendRequestModel.dart';
 import '../../utils/friend_search_util.dart';
 import '../../shared/widgets/app_search_field.dart';
-import 'package:cached_network_image/cached_network_image.dart';
-import '../../core/cache/app_image_cache.dart';
+import '../../shared/widgets/user_avatar.dart';
 import '../../core/config/refresh_intervals.dart';
 import '../../utils/WebSocketManager.dart';
 import '../../utils/presence_event.dart';
@@ -408,29 +407,7 @@ class _FriendsPage extends State<Friendspage>
                 Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    CircleAvatar(
-                      backgroundColor: context.appSearchBackground,
-                      radius: 23,
-                      child: ClipOval(
-                        child: friend.avatar != '👤'
-                            ? CachedNetworkImage(
-                                cacheManager: AppImageCache.manager,
-                                imageUrl: friend.avatar,
-                                cacheKey: AppImageCache.cacheKey(friend.avatar),
-                                fit: BoxFit.cover,
-                                width: 46,
-                                height: 46,
-                                errorWidget: (context, url, error) => Icon(
-                                  Icons.person_rounded,
-                                  color: context.appTextSecondary,
-                                ),
-                              )
-                            : Icon(
-                                Icons.person_rounded,
-                                color: context.appTextSecondary,
-                              ),
-                      ),
-                    ),
+                    UserAvatar(imageUrl: friend.avatar, radius: 23),
                     if (friend.isOnline)
                       Positioned(
                         bottom: 0,

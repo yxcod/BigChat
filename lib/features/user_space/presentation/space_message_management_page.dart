@@ -1,8 +1,7 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-import '../../../app/theme/app_colors.dart';
+import '../../../shared/widgets/user_avatar.dart';
 import '../../../app/theme/app_theme_context.dart';
 import '../data/user_space_repository.dart';
 import '../domain/user_space.dart';
@@ -123,24 +122,7 @@ class _MessageCard extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          CircleAvatar(
-            radius: 22,
-            backgroundColor: const Color(0xFFE5F7ED),
-            backgroundImage: message.authorAvatarUrl.isEmpty
-                ? null
-                : CachedNetworkImageProvider(message.authorAvatarUrl),
-            child: message.authorAvatarUrl.isEmpty
-                ? Text(
-                    message.authorNickName.isEmpty
-                        ? '友'
-                        : message.authorNickName.characters.first,
-                    style: const TextStyle(
-                      color: AppColors.primary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  )
-                : null,
-          ),
+          UserAvatar(imageUrl: message.authorAvatarUrl, radius: 22),
           const SizedBox(width: 12),
           Expanded(
             child: Column(

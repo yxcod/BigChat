@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
@@ -9,6 +8,8 @@ import 'package:intl/intl.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_theme_context.dart';
 import '../../../core/cache/app_image_cache.dart';
+import '../../../shared/widgets/user_avatar.dart';
+import '../../user_space/presentation/space_cover.dart';
 import '../../../core/media/video_media.dart';
 import '../../../core/media/chat_media_saver.dart';
 import '../../../model/userInfoModel.dart';
@@ -659,7 +660,7 @@ class _SpaceProfileHeader extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                _SpaceCover(imageUrl: coverImageUrl),
+                SpaceCover(imageUrl: coverImageUrl),
                 const DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
@@ -810,36 +811,6 @@ class _SpaceProfileHeader extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _SpaceCover extends StatelessWidget {
-  const _SpaceCover({required this.imageUrl});
-
-  final String imageUrl;
-
-  @override
-  Widget build(BuildContext context) {
-    if (imageUrl.trim().isEmpty) {
-      return const DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFFDDF5E7), Color(0xFFBCE8CF)],
-          ),
-        ),
-      );
-    }
-    final previewUrl = AppImageCache.thumbnailUrl(imageUrl);
-    return CachedNetworkImage(
-      imageUrl: previewUrl,
-      cacheKey: AppImageCache.cacheKey(previewUrl),
-      cacheManager: AppImageCache.manager,
-      fit: BoxFit.cover,
-      placeholder: (_, _) => const ColoredBox(color: Color(0xFFDDF5E7)),
-      errorWidget: (_, _, _) => const ColoredBox(color: Color(0xFFDDF5E7)),
     );
   }
 }
@@ -1274,31 +1245,16 @@ class _MomentAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final initial = displayName.trim().isEmpty
-        ? '?'
-        : displayName.trim().characters.first;
     return Container(
       padding: EdgeInsets.all(borderWidth),
       decoration: BoxDecoration(
         color: context.appSurface,
         shape: BoxShape.circle,
       ),
-      child: CircleAvatar(
-        radius: radius,
-        backgroundColor: const Color(0xFFE3EEE8),
-        backgroundImage: avatarUrl.isEmpty
-            ? null
-            : AppImageCache.provider(avatarUrl),
-        child: avatarUrl.isEmpty
-            ? Text(
-                initial,
-                style: TextStyle(
-                  fontSize: radius * .72,
-                  color: AppColors.primary,
-                  fontWeight: FontWeight.w600,
-                ),
-              )
-            : null,
+      child: Semantics(
+        label: displayName,
+        image: true,
+        child: UserAvatar(imageUrl: avatarUrl, radius: radius),
       ),
     );
   }

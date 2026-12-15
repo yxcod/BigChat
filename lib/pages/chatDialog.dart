@@ -18,6 +18,7 @@ import '../utils/http.dart';
 import '../utils/user_profile_navigator.dart';
 import '../utils/presence_event.dart';
 import '../core/cache/app_image_cache.dart';
+import '../shared/widgets/user_avatar.dart';
 import '../shared/widgets/app_back_button.dart';
 import '../shared/widgets/chat_more_actions_sheet.dart';
 import '../shared/widgets/chat_composer_panel.dart';
@@ -2340,11 +2341,7 @@ class MessageBubble extends StatelessWidget {
             ),
       child: Padding(
         padding: const EdgeInsets.all(2),
-        child: CircleAvatar(
-          backgroundImage: AppImageCache.provider(avatarUrl),
-          backgroundColor: Colors.grey[200],
-          radius: 20,
-        ),
+        child: UserAvatar(imageUrl: avatarUrl, radius: 20),
       ),
     );
   }
@@ -2373,11 +2370,7 @@ class MessageBubble extends StatelessWidget {
       _avatarCache[userName] = newAvatarUrl;
     }
 
-    return CircleAvatar(
-      backgroundImage: AppImageCache.provider(avatarUrl),
-      backgroundColor: Colors.grey[200],
-      radius: 20,
-    );
+    return UserAvatar(imageUrl: avatarUrl, radius: 20);
   }
 
   // 构建图片消息

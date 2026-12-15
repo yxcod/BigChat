@@ -16,7 +16,7 @@ import '../../model/groupMemberModel.dart';
 import '../../utils/chat_search_util.dart';
 import '../../utils/WebSocketManager.dart';
 import '../../shared/widgets/app_search_field.dart';
-import '../../core/cache/app_image_cache.dart';
+import '../../shared/widgets/user_avatar.dart';
 import '../../core/config/refresh_intervals.dart';
 import '../../features/chat/domain/chat_realtime_event.dart';
 import '../../features/chat/domain/chat_message_mapper.dart';
@@ -1189,9 +1189,10 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
             horizontal: 16,
             vertical: 5,
           ),
-          leading: CircleAvatar(
-            backgroundImage: AppImageCache.provider(result.chat.avatar),
-            backgroundColor: Colors.grey[200],
+          leading: UserAvatar(
+            imageUrl: result.chat.avatar,
+            radius: 20,
+            isGroup: result.chat.isGroup,
           ),
           title: Row(
             children: [
@@ -1564,29 +1565,13 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
   }
 
   Widget _buildConversationAvatar(Chat chat) {
-    final hasAvatar = chat.avatar.trim().isNotEmpty;
     return SizedBox(
       width: 52,
       height: 52,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          CircleAvatar(
-            radius: 26,
-            backgroundColor: const Color(0xFFEAF8F0),
-            backgroundImage: hasAvatar
-                ? AppImageCache.provider(chat.avatar)
-                : null,
-            child: hasAvatar
-                ? null
-                : Icon(
-                    chat.isGroup
-                        ? Icons.groups_2_outlined
-                        : Icons.person_outline_rounded,
-                    color: AppColors.primary,
-                    size: 25,
-                  ),
-          ),
+          UserAvatar(imageUrl: chat.avatar, radius: 26, isGroup: chat.isGroup),
           if (!chat.isGroup && chat.isOnline)
             Positioned(
               key: ValueKey('chat_online_${chat.userName}'),

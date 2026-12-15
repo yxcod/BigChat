@@ -2,6 +2,57 @@ import 'package:flutter_base/features/user_space/data/user_space_repository.dart
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test(
+    'profile uses a stable cover without loading messages or match data',
+    () async {
+      final api = _FakeUserSpaceApiClient({
+        '/api/space/detail': {
+          'code': 100,
+          'data': {
+            'ownerUserName': 'friend',
+            'coverImageUrl': 'coast.jpg',
+            'recentGames': ['mahjong', 'arena', 'mahjong', null],
+            'messages': [
+              {'content': 'private'},
+            ],
+          },
+        },
+        '/api/space/played': {'code': 100, 'data': <String, dynamic>{}},
+      });
+      final repo = ServerUserSpaceRepository(
+        apiClient: api,
+        coverUrlBuilder: (user, name) => '/$user/$name',
+      );
+      final profile = await repo.fetchProfile('friend');
+      expect(api.requests.single.data['profileOnly'], isTrue);
+      expect(profile.messages, isEmpty);
+      expect(profile.coverImageUrl, '/friend/coast.jpg');
+      expect(profile.recentGames, ['mahjong', 'arena']);
+      await repo.recordGame('me', 'mahjong');
+      expect(api.requests.last.data, {
+        'ownerUserName': 'me',
+        'gameId': 'mahjong',
+      });
+    },
+  );
+
+  test(
+    'legacy server still supplies the cover without a recent list',
+    () async {
+      final api = _FakeUserSpaceApiClient({
+        '/api/space/detail': {
+          'code': 100,
+          'data': {'coverImageUrl': 'https://example.com/old.jpg'},
+        },
+      });
+      final profile = await ServerUserSpaceRepository(
+        apiClient: api,
+      ).fetchProfile('owner');
+      expect(profile.coverImageUrl, 'https://example.com/old.jpg');
+      expect(profile.recentGames, isEmpty);
+    },
+  );
+
   test('server repository maps space details and guestbook messages', () async {
     final api = _FakeUserSpaceApiClient({
       '/api/space/detail': {

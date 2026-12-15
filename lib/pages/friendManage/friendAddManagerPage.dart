@@ -3,12 +3,11 @@ import '../../model/friendRequestModel.dart';
 import '../../model/messageModel.dart';
 import '../../utils/Gloabl.dart';
 import '../../api/getFriendRequestsAPI.dart';
-import '../../core/cache/app_image_cache.dart';
+import '../../shared/widgets/user_avatar.dart';
 import '../../shared/widgets/app_back_button.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_theme_context.dart';
 import '../../utils/WebSocketManager.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 
 typedef ExpiredFriendRequestDelete =
     Future<bool> Function(FriendRequestModel request);
@@ -100,49 +99,19 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
   }) {
     final normalizedUserName = userName.trim();
     final normalizedAvatar = avatarName.trim();
-    final size = radius * 2;
-    Widget fallback() => Icon(
-      Icons.person_rounded,
-      size: radius,
-      color: context.appTextSecondary,
-    );
-    if (normalizedUserName.isEmpty ||
-        normalizedAvatar.isEmpty ||
-        normalizedAvatar == 'init') {
-      return CircleAvatar(
-        radius: radius,
-        backgroundColor: context.appSearchBackground,
-        child: fallback(),
-      );
+    var url = '';
+    if (normalizedUserName.isNotEmpty && !UserAvatar.isDefault(normalizedAvatar)) {
+      try {
+        url = GlobalUtil().getImageURL(
+          normalizedUserName,
+          normalizedAvatar,
+          version: avatarVersion,
+        );
+      } catch (_) {
+        // The session may have expired while loading a request.
+      }
     }
-    try {
-      final avatarUrl = GlobalUtil().getImageURL(
-        normalizedUserName,
-        normalizedAvatar,
-        version: avatarVersion,
-      );
-      return CircleAvatar(
-        radius: radius,
-        backgroundColor: context.appSearchBackground,
-        child: ClipOval(
-          child: CachedNetworkImage(
-            cacheManager: AppImageCache.manager,
-            imageUrl: avatarUrl,
-            cacheKey: AppImageCache.cacheKey(avatarUrl),
-            width: size,
-            height: size,
-            fit: BoxFit.cover,
-            errorWidget: (_, _, _) => fallback(),
-          ),
-        ),
-      );
-    } catch (_) {
-      return CircleAvatar(
-        radius: radius,
-        backgroundColor: context.appSearchBackground,
-        child: fallback(),
-      );
-    }
+    return UserAvatar(imageUrl: url, radius: radius);
   }
 
   @override

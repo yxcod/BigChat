@@ -19,10 +19,12 @@ class GameRuntime {
     required this.onLocalResult,
     this.streamInfo,
     this.onStreamFrame,
+    this.onReady,
   });
   final void Function(String, GameData) onLocalResult;
   final Future<GameData?> Function()? streamInfo;
   final void Function()? onStreamFrame;
+  final void Function()? onReady;
   final _stream = GameStreamBridge();
   static const _stun = String.fromEnvironment(
     'GAME_STUN_URL',
@@ -231,6 +233,7 @@ class GameRuntime {
         final event = jsonDecode(msg.message);
         if (event['type'] == 'ready') {
           _ready = true;
+          onReady?.call();
           players?.replay();
           _sendProfiles();
           if (_frames == null) update(_state);

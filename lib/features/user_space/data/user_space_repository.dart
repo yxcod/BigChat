@@ -68,14 +68,34 @@ class ServerUserSpaceRepository implements UserSpaceRepository {
   final String? _currentUserName;
 
   @override
-  Future<UserSpaceData> fetchSpace(String targetUserName) async {
+  Future<UserSpaceData> fetchSpace(String targetUserName) =>
+      _detail(targetUserName);
+
+  Future<UserSpaceData> fetchProfile(String targetUserName) =>
+      _detail(targetUserName, profileOnly: true);
+
+  Future<void> recordGame(String owner, String gameId) async {
+    _requireData(
+      await _apiClient.post('/api/space/played', {
+        'ownerUserName': owner,
+        'gameId': gameId,
+      }),
+    );
+  }
+
+  Future<UserSpaceData> _detail(
+    String targetUserName, {
+    bool profileOnly = false,
+  }) async {
     final data = _requireData(
       await _apiClient.post('/api/space/detail', {
         'targetUserName': targetUserName,
-        'messageLimit': 50,
+        'messageLimit': profileOnly ? 1 : 50,
+        if (profileOnly) 'profileOnly': true,
       }),
     );
-    final rawMessages = data['messages'];
+    final rawMessages = profileOnly ? null : data['messages'];
+    final games = data['recentGames'];
     final ownerUserName = data['ownerUserName']?.toString() ?? targetUserName;
     return UserSpaceData(
       ownerUserName: ownerUserName,
@@ -84,6 +104,9 @@ class ServerUserSpaceRepository implements UserSpaceRepository {
         ownerUserName,
         data['coverImageUrl']?.toString() ?? '',
       ),
+      recentGames: games is List
+          ? games.whereType<String>().toSet().toList(growable: false)
+          : const [],
       messages: rawMessages is List
           ? rawMessages
                 .whereType<Map>()

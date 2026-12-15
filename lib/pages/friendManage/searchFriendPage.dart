@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'addFriendRequestPage.dart';
 import '../../api/getInfoAPI.dart';
 import '../../utils/gloabl.dart';
-import '../../core/cache/app_image_cache.dart';
+import '../../shared/widgets/user_avatar.dart';
 import '../../shared/widgets/app_back_button.dart';
 import '../../model/userInfoModel.dart';
 import 'friendDetailPage.dart';
@@ -281,28 +281,9 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                CircleAvatar(
+                UserAvatar(
+                  imageUrl: _searchResult!['avatar']?.toString() ?? '',
                   radius: 29,
-                  backgroundImage:
-                      _searchResult!['avatar'] != null &&
-                          _searchResult!['avatar'].isNotEmpty
-                      ? AppImageCache.provider(_searchResult!['avatar'])
-                      : null,
-                  backgroundColor: context.appSearchBackground,
-                  child:
-                      _searchResult!['avatar'] == null ||
-                          _searchResult!['avatar'].isEmpty
-                      ? Text(
-                          _searchResult!['nickname'] != null &&
-                                  _searchResult!['nickname'].isNotEmpty
-                              ? _searchResult!['nickname'][0]
-                              : '?',
-                          style: TextStyle(
-                            fontSize: 21,
-                            color: context.appTextSecondary,
-                          ),
-                        )
-                      : null,
                 ),
                 const SizedBox(width: 13),
                 Expanded(

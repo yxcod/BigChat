@@ -1,10 +1,9 @@
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_theme_context.dart';
-import '../../../core/cache/app_image_cache.dart';
+import '../../../shared/widgets/user_avatar.dart';
 import '../../../utils/gloabl.dart';
 import '../application/moment_notification_center.dart';
 import '../domain/moment_interaction_notification.dart';
@@ -185,33 +184,7 @@ class _ActorAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final avatarUrl = _avatarUrl();
-    final fallback = CircleAvatar(
-      radius: 23,
-      backgroundColor: const Color(0xFFEAF8F0),
-      child: Text(
-        notification.displayActorName.isEmpty
-            ? '友'
-            : notification.displayActorName.substring(0, 1),
-        style: const TextStyle(
-          color: AppColors.primary,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    );
-    if (avatarUrl.isEmpty) return fallback;
-    return ClipOval(
-      child: CachedNetworkImage(
-        cacheManager: AppImageCache.manager,
-        imageUrl: avatarUrl,
-        cacheKey: AppImageCache.cacheKey(avatarUrl),
-        width: 46,
-        height: 46,
-        fit: BoxFit.cover,
-        placeholder: (_, _) => fallback,
-        errorWidget: (_, _, _) => fallback,
-      ),
-    );
+    return UserAvatar(imageUrl: _avatarUrl(), radius: 23);
   }
 
   String _avatarUrl() {
