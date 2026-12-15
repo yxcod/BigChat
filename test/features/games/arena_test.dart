@@ -24,6 +24,7 @@ void main() {
       'fight.js',
       'netcode.js',
       'rules.js',
+      'crag.js',
       'paint.js',
       'palette.js',
       'effects.js',

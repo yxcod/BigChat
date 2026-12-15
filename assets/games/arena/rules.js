@@ -12,6 +12,8 @@ const Arena = (() => {
   const reversalTicks=16,wheelBuffer=1024,wheelSpeed=13,trapTicks=90,eclipseHit=38,eclipseDuration=54;
   const REELING=23,KNOCKED=24,comboDamage=[0,9,10,12,20],linkWindow=rate/2;
   const FROZEN=25,ROOTED=26,ICE_LIFT=27;
+  const PULLED=28,VOLLEY=29,ORBIT=30,Rage=9,Hook=10,Slam=11;
+  const crag={PULLED,VOLLEY,ORBIT,Rage};
   const frost={FROZEN,ROOTED,ICE_LIFT,stormTicks:120,stormInterval:15};
   const frostDamage=[0,8,9,10,18],rebounds=[12,9,7,5,3];
   const blaze={DRAGON,WHEEL,TRAPPED,ECLIPSE,SEALED,LIFTED,REELING,KNOCKED,eclipseHit,eclipseDuration};
@@ -20,19 +22,24 @@ const Arena = (() => {
     let x=match.strikeSeed;
     x^=x<<13;x^=x>>>17;x^=x<<5;
     match.strikeSeed=x>>>0;
-    if(f.iceKit){
+    if(f.cragKit){
+      f.chain=1;
+      f.route=1+match.strikeSeed%3;
+    }else if(f.iceKit){
       f.chain=1;
       f.route=match.strikeSeed<0x80000000?1:match.strikeSeed<0xc0000000?2:3;
     }else f.chain=match.strikeSeed<3006477107?1:-1;
   }
-  const bound=p=>p===TRAPPED||p===SEALED||p===FROZEN||p===ROOTED;
+  const bound=p=>p===PULLED||p===TRAPPED||p===SEALED||p===FROZEN||p===ROOTED;
   const controlled=p=>bound(p)||p===LIFTED||p===LAUNCHED||p===STUNNED||p===REELING||p===KNOCKED||p===ICE_LIFT;
   // Power is speed, wave radius or buff duration. Control is stun ticks or negative launch speed.
   const moveSpec=(name,kind,damage,power,control,cooldown=0)=>({name,kind,damage,power,control,cooldown});
   // Rooms hosted by pre-pearl servers still simulate the original moves.
   const legacyIce=[moveSpec('冰魄',Bolt,18,11,0,180),moveSpec('霜环',Wave,16,182,-10,240),
     moveSpec('凝冰刺',Dash,16,12,38),moveSpec('极寒封界',Bolt,32,17,96)];
-  const movesFor=f=>f.id===1&&!f.iceKit?legacyIce:heroes[f.id].moves;
+  const legacyCrag=[moveSpec('崩山',Wave,18,160,-12,300),moveSpec('撼地',Dash,16,11,34,360),
+    moveSpec('裂岩震',Wave,15,242,0),moveSpec('金刚不坏',Armor,0,360,0)];
+  const movesFor=f=>f.id===2&&!f.cragKit?legacyCrag:f.id===1&&!f.iceKit?legacyIce:heroes[f.id].moves;
   const heroes=[
     {file:'blaze',name:'赤霄',role:'强攻',style:'突进爆发高，远程牵制弱',color:'#ff7744',hp:265,speed:5,punch:11,tempo:16,
       moves:[moveSpec('炎突',Dash,22,15,0,180),
@@ -46,12 +53,12 @@ const Arena = (() => {
              moveSpec('弹冰珠',Bolt,8,7,0),
              moveSpec('寒魄冰雨',Storm,5,162,0)],
       ultimate:'冰雨减速 80%，叠加回珠印记时冻结'},
-    {file:'crag',name:'玄岳',role:'重装',style:'血厚重拳，移动与出拳慢',color:'#ffba45',hp:295,speed:4,punch:12,tempo:24,
-      moves:[moveSpec('崩山',Wave,18,160,-12,300),
-             moveSpec('撼地',Dash,16,11,34,360),
-             moveSpec('裂岩震',Wave,15,242,0),
-             moveSpec('金刚不坏',Armor,0,360,0,0)],
-      ultimate:'6 秒霸体，伤害减半'},
+    {file:'crag',name:'玄岳',role:'重装',style:'双锤牵引，眩晕重砸',color:'#ffba45',hp:295,speed:4,punch:12,tempo:24,
+      moves:[moveSpec('回星引',Hook,8,480,60,300),
+             moveSpec('双星撼岳',Slam,22,206,0,360),
+             moveSpec('回星引',Hook,8,480,60),
+             moveSpec('怒岳真身',Rage,0,300,0)],
+      ultimate:'狂暴 5 秒 · 普攻翻倍，防御免伤'},
     {file:'jade',name:'飞岚',role:'疾速',style:'快步连拳，血少单击轻',color:'#48edac',hp:260,speed:7,punch:10,tempo:12,
       moves:[moveSpec('穿风',Dash,22,19,0,132),
              moveSpec('风刃',Bolt,18,16,0,195),
@@ -79,12 +86,19 @@ const Arena = (() => {
   ];
   const durations=[0,0,0,0,0,21,30,8,0,26,23,30,30,38,0,0,0,36,30,0,eclipseDuration];
   function duration(f){
+    if(f.cragKit){
+      if(f.pose===SPECIAL||f.pose===SECRET)return 37;
+      if(f.pose===BURST)return 34;
+      if(f.pose===FINISHER)return 14;
+      if(f.pose===VOLLEY)return 33;
+      if(f.pose===ORBIT)return 120;
+    }
     if(f.pose===PUNCH)return Math.abs(f.chain)===4?26:f.buff===Haste?10:heroes[f.id].tempo;
     if(f.pose===HURT&&Math.abs(f.blow)===3)return 12;
     return controlled(f.pose)?f.lock:durations[f.pose]||0;
   }
   function canUlt(f,trapped=false){
-    return !f.fatigue&&f.rage===100&&!f.y&&(!duration(f)||(f.pose===PUNCH&&f.connected)||(f.pose===WHEEL&&trapped))&&
+    return f.buff!==Rage&&!f.fatigue&&f.rage===100&&!f.y&&(!duration(f)||(f.pose===PUNCH&&f.connected)||(f.pose===WHEEL&&trapped))&&
       (movesFor(f)[3].kind!==Bolt||f.orb<0);
   }
   const clamp=x=>Math.max(48,Math.min(952,x));
@@ -105,7 +119,7 @@ const Arena = (() => {
     return {id,x,dir,y:0,vy:0,hp,maxHp:hp,pose:IDLE,age:0,cool:0,orb:-1,orbDir:1,
       rage:0,altCool:0,orbSlot:0,orbDamage:0,buff:0,buffLeft:0,lock:0,resist:0,canUlt:false,
       pressure:0,pressureUntil:0,fatigue:0,blocked:false,reversal:0,chain:0,linkUntil:0,blow:0,
-      iceKit:id===1,route:0,orbY:0,orbVy:0,bounces:0,touched:0,returning:0,
+      cragKit:id===2,destination:0,charged:0,reflect:-1,iceKit:id===1,route:0,orbY:0,orbVy:0,bounces:0,touched:0,returning:0,
       mark:0,chill:0,storm:0,zone:0,iced:0,
       held:0,pressed:0,lastInput:0,hit:-1,damage:0,connected:false,buffered:0,expires:0};
   }
@@ -137,6 +151,11 @@ const Arena = (() => {
       f.orb+=speed*f.orbDir;
       if(f.orb<0||f.orb>1000)f.orb=-1;
     }
+    // Spend exactly 16 ticks travelling, independent of the initial distance.
+    if(f.pose===PULLED){
+      f.x+=Math.trunc((f.destination-f.x)/(17-f.age));
+      if(f.age===16){f.lock-=16;pose(f,STUNNED);}
+    }
     if(duration(f)&&f.age>=duration(f))pose(f,IDLE);
     if(f.fatigue){
       f.buffered=0;
@@ -144,7 +163,7 @@ const Arena = (() => {
     }else if((keys&ULT)&&canUlt(f)){
       f.dir=dir;f.buffered=f.rage=0;pose(f,FINISHER);
       const ult=moves[3];
-      if(ult.kind>=Armor&&ult.kind<=Regen){f.buff=ult.kind;f.buffLeft=ult.power;}
+      if(ult.kind===Rage||(ult.kind>=Armor&&ult.kind<=Regen)){f.buff=ult.kind;f.buffLeft=ult.power;}
     }else if(!duration(f)){
       if(f.buffered&&tick<=f.expires)keys=(keys&~(UP|LOW))|f.buffered;
       f.buffered=0;
@@ -164,13 +183,18 @@ const Arena = (() => {
         const cool=button===1?'altCool':'cool';
         const skill=moves[action];
         const wheel=combos&&!f.id&&action===1&&(keys&wheelBuffer);
-        if(!air&&skill&&!f[cool]&&(f.orb<0||(!wheel&&skill.kind!==Bolt))){
+        if(f.cragKit&&action===1&&!f.altCool){
+          pose(f,f.buff===Rage?ORBIT:air?VOLLEY:BURST);
+          if(f.pose===VOLLEY){f.y=Math.max(16,f.y);f.vy=0;}
+          f.altCool=moves[1].cooldown;
+        }else if(!air&&skill&&!f[cool]&&(f.orb<0||(!wheel&&skill.kind!==Bolt))){
           const dragon=combos&&!f.id&&action===0&&(keys&UP);
           pose(f,wheel?WHEEL:dragon?DRAGON:casts[action]);
+          if(f.cragKit)f.charged=Number(f.buff===Rage);
           f[cool]=moves[button].cooldown;
         }else if(keys&HIT){
           pose(f,air?KICK:keys&UP?RISING:keys&LOW?SWEEP:PUNCH);
-          if((!f.id||f.iceKit)&&f.pose===PUNCH&&match.strikeSeed){
+          if((!f.id||f.iceKit||f.cragKit)&&f.pose===PUNCH&&match.strikeSeed){
             if(tick<=f.linkUntil)f.chain+=Math.sign(f.chain);
             else openString(f,match);
             f.linkUntil=0;
@@ -178,6 +202,8 @@ const Arena = (() => {
         }
         else pose(f,air?AIR:dx?WALK:IDLE);
       }
+    }else if(f.pose===ORBIT){
+      f.x+=axis(keys)*travel(f,2,tick);
     }else if(f.pose===PUNCH&&Math.abs(f.chain)>1&&f.age<=3){
       f.x+=4*f.dir;
     }else if(f.pose===REELING&&f.age>=6&&f.age<16){
@@ -205,7 +231,7 @@ const Arena = (() => {
     if(f.chill)f.chill--;
     if(f.chain&&f.pose!==PUNCH&&(f.pose>WALK||tick>f.linkUntil))f.chain=f.linkUntil=0;
     f.x=clamp(f.x);
-    if(f.vy||f.y){
+    if(f.pose!==VOLLEY&&(f.vy||f.y)){
       f.y=Math.max(0,f.y+f.vy);
       f.vy=f.y?f.vy-1:0;
     }
@@ -222,8 +248,42 @@ const Arena = (() => {
       me.x=clamp(other.x-dir*64);
     }
   }
+  function hammerContact(f,o,dx,dy){
+    const n=f.age;
+    if(f.pose===VOLLEY){
+      if((n!==11&&n!==24)||Math.abs(dx-121-Math.floor(f.y*106/100))>88||o.y>90)return;
+      const launch=n===24&&f.connected;
+      if(n===11)f.connected=true;
+      return {damage:n===11?10:14,effect:VOLLEY,control:launch?-16:0};
+    }
+    if(f.pose===ORBIT){
+      if(n%24===1&&Math.abs(dx)<=177&&Math.abs(dy)<124)
+        return {damage:o.pose===STUNNED?10:5,effect:ORBIT};
+      return;
+    }
+    if(f.connected||dx<0)return;
+    const moves=heroes[2].moves;
+    if((f.pose===SPECIAL||f.pose===SECRET)&&n===17&&dx<=moves[0].power&&o.y<110){
+      f.connected=true;
+      return {damage:moves[0].damage,effect:PULLED,control:f.charged?90:moves[0].control,destination:clamp(f.x+f.dir*(f.charged?124:104))};
+    }
+    if(f.pose===BURST&&n===15&&dx<=moves[1].power&&o.y<90){
+      f.connected=true;
+      return {damage:moves[1].damage*(o.pose===STUNNED?2:1),effect:BURST};
+    }
+    const start=f.chain===4?8:5;
+    if(f.pose===PUNCH&&n>=start&&n<=start+4&&dx<=145&&Math.abs(dy)<125){
+      f.connected=true;
+      const control=f.chain!==4?0:f.route===1?26:f.route===2?-15:32;
+      return {damage:(f.chain===4?22:heroes[2].punch)*(f.buff===Rage?2:1),normal:true,crag:true,
+        control,effect:PUNCH,blow:f.chain,route:f.route};
+    }
+  }
   function contact(f,o){
     const dx=(o.x-f.x)*f.dir,dy=o.y-f.y,hero=heroes[f.id],moves=movesFor(f);
+    if(f.cragKit&&(f.pose===PUNCH||f.pose===SPECIAL||f.pose===SECRET||
+        f.pose===BURST||f.pose===VOLLEY||f.pose===ORBIT))
+      return hammerContact(f,o,dx,dy);
     if(f.pose===ECLIPSE&&f.age===eclipseHit&&o.pose===SEALED)return {damage:80,effect:ECLIPSE};
     if(!f.iceKit&&f.orb>=0&&Math.abs(f.orb-o.x)<42&&o.y<80){
       f.orb=-1;
@@ -268,32 +328,43 @@ const Arena = (() => {
     }
     if(!damage)return;
     f.connected=true;
-    return {damage:boost(f,damage),control,normal:f.pose===PUNCH};
+    return {damage:f.buff===Rage?damage*2:boost(f,damage),control,normal:f.pose===PUNCH};
   }
   function takeHit(f,hit,away,tick){
     if(!hit||!f.hp)return;
     f.hit=tick;
-    f.blocked=f.pose===GUARD;
+    const bell=f.pose===GUARD&&f.buff===Rage;
+    f.blocked=f.pose===GUARD&&(bell||hit.effect!==PULLED||hit.control!==90);
+    if(bell){f.damage=f.blow=0;return;}
     f.blow=f.blocked?0:hit.blow||0;
     const damage=f.buff===Armor?Math.ceil(hit.damage/2):hit.damage;
     f.damage=f.blocked?Math.max(1,Math.floor((damage*15+50)/100)):damage;
-    if(f.buff!==Armor&&!bound(f.pose)&&(f.blocked||(hit.effect!==WHEEL&&hit.effect!==DRAGON)))
-      f.x=clamp(f.x+away*(f.blocked?4:hit.route===3&&hit.blow===3?-32:hit.blow?10:20));
+    if(hit.effect!==ORBIT&&hit.effect!==PULLED&&hit.effect!==VOLLEY&&
+       !(hit.normal&&hit.crag&&f.pose===STUNNED)&&f.buff!==Armor&&!bound(f.pose)&&(f.blocked||(hit.effect!==WHEEL&&hit.effect!==DRAGON)))
+      f.x=clamp(f.x+away*(f.blocked?4:!hit.crag&&hit.route===3&&hit.blow===3?-32:hit.blow?10:20));
     f.hp=Math.max(0,f.hp-f.damage);
     if(!f.hp){pose(f,DOWN);return;}
-    if(f.blocked)return;
+    if(hit.effect===ORBIT||(f.blocked&&!(hit.effect===VOLLEY&&hit.control&&!f.resist)))return;
     f.chain=f.linkUntil=0;
     f.pressure=0;
-    const pursuit=hit.route===2&&f.pose===ICE_LIFT&&hit.blow>=3;
+    const pursuit=!hit.crag&&hit.route===2&&f.pose===ICE_LIFT&&hit.blow>=3;
     if(f.buff===Armor||f.pose===FINISHER||f.pose===ECLIPSE||(controlled(f.pose)&&!pursuit))return;
-    if(hit.route===2&&(hit.blow===2||hit.blow===3)&&!f.resist){
-      f.vy=hit.blow===2?10:5;f.lock=23;
+    if(hit.route===2&&((!hit.crag&&hit.blow===2)||hit.blow===3)&&!f.resist){
+      f.vy=hit.crag?8:hit.blow===2?10:5;f.lock=23;
       pose(f,ICE_LIFT);f.age=0;
       return;
     }
     if(hit.control&&!f.resist){
       f.rage=Math.max(0,f.rage-15);
-      if(hit.effect===PUNCH||hit.effect===BURST){
+      if(hit.effect===PULLED){
+        f.y=f.vy=0;f.destination=hit.destination;f.lock=16+hit.control;pose(f,PULLED);
+      }else if(hit.effect===VOLLEY||(hit.crag&&hit.route===2)){
+        f.dir=-away;f.vy=-hit.control;f.lock=36;pose(f,LAUNCHED);
+      }else if(hit.crag){
+        f.dir=-away;f.lock=hit.control;
+        if(hit.route===3)f.y=f.vy=0;
+        pose(f,hit.route===3?KNOCKED:REELING);
+      }else if(hit.effect===PUNCH||hit.effect===BURST){
         f.dir=-away;f.lock=hit.control;
         const slam=hit.blow<0||hit.route===2;
         if(slam||hit.route===3)f.y=f.vy=0;
@@ -313,7 +384,7 @@ const Arena = (() => {
     }
   }
   function pressureOnBlock(attacker,target,tick){
-    if(target.hit!==tick)return;
+    if(target.hit!==tick||attacker.pose===ORBIT)return;
     if(!target.blocked){attacker.pressure=0;return;}
     if(++attacker.pressure<pressureLimit){
       attacker.pressureUntil=tick+pressureWindow;
@@ -347,14 +418,22 @@ const Arena = (() => {
       f.orb=Math.max(0,Math.min(1000,f.orb));f.returning=1;f.touched=0;
     }
   }
-  // Persistent ice hits don't interrupt the target on every pulse.
-  function iceDamage(o,damage,tick){
+  // Persistent hits don't interrupt the target on every pulse.
+  function pulseDamage(o,damage,tick){
     o.blocked=o.pose===GUARD;
+    if(o.blocked&&o.buff===Rage)damage=0;
     if(o.buff===Armor)damage=Math.ceil(damage/2);
-    if(o.blocked)damage=Math.max(1,Math.floor((damage*15+50)/100));
+    if(o.blocked&&damage)damage=Math.max(1,Math.floor((damage*15+50)/100));
     o.damage=damage;o.blow=0;o.hit=tick;
     o.hp=Math.max(0,o.hp-damage);
     if(!o.hp)pose(o,DOWN);
+  }
+  // Intercept before projectile contact, including ice returns and the fire wheel.
+  function intercept(f,o,tick){
+    if(f.pose!==ORBIT||o.orb<0||Math.abs(f.x-o.orb)>160||Math.abs((o.iceKit?o.orbY:75)-f.y-70)>128)return;
+    o.orb=-1;
+    f.reflect=tick;
+    if(!f.connected){f.connected=true;pulseDamage(o,6,tick);}
   }
   function iceContacts(f,o,tick){
     if(!f.iceKit||!o.hp)return;
@@ -362,7 +441,7 @@ const Arena = (() => {
     if(f.orb>=0&&!f.touched&&Math.abs(f.orb-o.x)<=44&&f.orbY>=o.y-12&&f.orbY<=o.y+116){
       f.touched=1;
       if(!f.returning){
-        iceDamage(o,f.orbDamage,tick);
+        pulseDamage(o,f.orbDamage,tick);
         if(!f.orbSlot)pressureOnBlock(f,o,tick);
       }else if(!f.orbSlot&&exposed)o.mark=90;
     }
@@ -371,7 +450,7 @@ const Arena = (() => {
     }
     const rain=heroes[1].moves[3];
     if(!f.storm||!o.hp||Math.abs(o.x-f.zone)>rain.power)return;
-    if(f.storm%frost.stormInterval===0)iceDamage(o,rain.damage,tick);
+    if(f.storm%frost.stormInterval===0)pulseDamage(o,rain.damage,tick);
     if(!o.hp||!exposed)return;
     o.chill=1;
     if(o.mark&&!f.iced&&!o.resist&&!controlled(o.pose)&&o.pose!==FINISHER&&o.pose!==ECLIPSE){
@@ -443,6 +522,7 @@ const Arena = (() => {
         else if(bound(b.pose))a.x=clamp(b.x-d*64);
         else{a.x=mid-d*32;b.x=mid+d*32;}
       }
+      intercept(a,b,this.tick);intercept(b,a,this.tick);
       iceContacts(a,b,this.tick);iceContacts(b,a,this.tick);
       const hits=[contact(b,a),contact(a,b)];
       for(let i=0;i<2;i++){
@@ -455,6 +535,12 @@ const Arena = (() => {
       }
       burn(a,this.tick);burn(b,this.tick);
       takeHit(a,hits[0],-d,this.tick);takeHit(b,hits[1],d,this.tick);
+      // Two simultaneous hooks converge without crossing or favouring seat zero.
+      if(a.pose===PULLED&&b.pose===PULLED&&!a.age&&!b.age){
+        const half=(a.charged||b.charged)?62:52;
+        const mid=Math.max(48+half,Math.min(952-half,Math.floor((a.x+b.x)/2)));
+        a.destination=mid-d*half;b.destination=mid+d*half;
+      }
       const active=a.hp&&b.hp&&this.roundTick<endTick;
       if(active){
         if(!a.iceKit||hits[1])pressureOnBlock(a,b,this.tick);
@@ -479,7 +565,7 @@ const Arena = (() => {
     const f=match.fighters[1];
     f.held=f.pressed=f.buffered=f.expires=f.reversal=f.chain=f.linkUntil=0;
     f.orb=-1;f.storm=0;
-    if([WALK,GUARD,PUNCH,KICK,RISING,SWEEP,DRAGON,WHEEL,ECLIPSE,...casts].includes(f.pose))
+    if([WALK,GUARD,PUNCH,KICK,RISING,SWEEP,DRAGON,WHEEL,ECLIPSE,VOLLEY,ORBIT,...casts].includes(f.pose))
       pose(f,f.y||f.vy?AIR:IDLE);
   }
   function bot(match,level){
@@ -496,6 +582,15 @@ const Arena = (() => {
     if(danger&&Math.random()<[.15,.46,.76][level])return forward===L?R:L;
     if(ai.pressure===pressureLimit-1&&you.pose===GUARD&&level===2)return 0;
     if(Math.random()<[.32,.15,.04][level])return 0;
+    if(ai.cragKit){
+      if(ai.y&&!ai.altCool&&Math.abs(dist-121-ai.y)<72)return ALT;
+      if(you.pose===STUNNED&&dist<=150)return !ai.altCool?ALT:HIT;
+      if(!ai.altCool&&dist<(ai.buff===Rage?174:195)&&Math.random()<.65)return ALT;
+      if(!ai.cool&&dist<486&&dist>125)return SKILL;
+      if(!ai.altCool&&dist>190&&dist<298&&Math.random()<.2)return JUMP;
+      if(dist<=145)return HIT;
+      return forward;
+    }
     if(ai.y&&dist<215)return forward|HIT;
     if(dist<=108&&Math.random()<.62)return HIT;
     if(!ai.cool&&inRange(moves[2])&&Math.random()<[.17,.35,.6][level])return LOW|SKILL;
@@ -507,6 +602,6 @@ const Arena = (() => {
     if(dist<260&&Math.random()<.23)return forward|JUMP;
     return forward;
   }
-  return {Match,previewStep,groundVelocity,clamp,bot,stopBot,rate,countdown,endTick,intermission,pressureLimit,fatigueTicks,heroes,casts,Dash,Bolt,Wave,blaze,frost,movesFor,legacyIce};
+  return {Match,previewStep,groundVelocity,clamp,bot,stopBot,rate,countdown,endTick,intermission,pressureLimit,fatigueTicks,heroes,casts,Dash,Bolt,Wave,blaze,frost,crag,movesFor,legacyIce};
 })();
 if(typeof module!=='undefined')module.exports=Arena;

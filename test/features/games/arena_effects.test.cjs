@@ -32,7 +32,7 @@ test('each cast, guard impact and fatigue frame draws both actors with finite co
     'fillRect', 'clearRect', 'quadraticCurveTo', 'bezierCurveTo',
   ]) context[op] = check;
   const canvas = {getContext: () => context};
-  const scripts = ['effects.js', 'paint.js'].map(name =>
+  const scripts = ['effects.js', 'crag.js', 'paint.js'].map(name =>
     fs.readFileSync(require.resolve('../../../assets/games/arena/' + name), 'utf8'));
   const art = vm.runInNewContext(scripts.join('\n') + '\nArenaArt', {
     Arena, tone() {}, window: {addEventListener() {}}, document: {getElementById: () => canvas},
@@ -75,7 +75,8 @@ test('each cast, guard impact and fatigue frame draws both actors with finite co
         b.hit = m.tick - age;
         draws = 0;
         art.draw(m, 0, 16 * m.tick++, 16);
-        assert.equal(draws, 2);
+        // The double overhead pose clips a second raised arm from the same sheet.
+        assert.equal(draws, a.cragKit&&pose===11&&age===10?3:2);
         assert.equal(depth, 0);
       }
     }
@@ -109,6 +110,7 @@ test('mirror matches recolor only the opponent without canvas filters or per-fra
   }
   const noop=()=>{};
   const context=new Proxy({
+    createLinearGradient:()=>({addColorStop:noop}),
     createRadialGradient:()=>({addColorStop:noop}),
     drawImage(source){if(!sheets.includes(source.src))sources.push(source);},
   },{get:(obj,key)=>obj[key]??noop});
@@ -129,7 +131,7 @@ test('mirror matches recolor only the opponent without canvas filters or per-fra
       return {getContext:()=>buffer,buffer};
     },
   };
-  const code=['effects.js','paint.js'].map(file=>
+  const code=['effects.js','crag.js','paint.js'].map(file=>
     fs.readFileSync(require.resolve('../../../assets/games/arena/'+file),'utf8'));
   const art=vm.runInNewContext(code.join('\n')+'\nArenaArt',{
     Arena,document,tone:noop,window:{addEventListener:noop},Worker,OffscreenCanvas,
@@ -215,7 +217,7 @@ test('local elemental layers follow combat ticks without blocking readiness or c
       tiles.push(sheet*9+(x+3*y)/256);
     },
   },{get:(obj,key)=>obj[key]??(()=>{})});
-  const code=['effects.js','paint.js'].map(file=>
+  const code=['effects.js','crag.js','paint.js'].map(file=>
     fs.readFileSync(require.resolve('../../../assets/games/arena/'+file),'utf8'));
   const art=vm.runInNewContext(code.join('\n')+'\nArenaArt',{
     Arena,document:{getElementById:()=>({getContext:()=>ctx})},tone(){},
@@ -358,9 +360,37 @@ test('local elemental layers follow combat ticks without blocking readiness or c
     assert.ok(upper.includes(30)&&upper.includes(31));
   }
 
+  // Exercise the actual hammer renderer with and without the slow-frame
+  // budget. Every draw must leave both combat state and canvas depth intact.
+  for(const dt of [16,33]){
+    const m=new Arena.Match(2,0,17);
+    m.tick=m.roundTick=200;
+    const [p,o]=m.fighters;
+    p.x=380;o.x=500;
+    art.reset();
+    for(const route of [1,2,3])for(const chain of [1,2,3,4]){
+      Object.assign(p,{pose:4,route,chain});
+      for(const age of [1,5,8,12,16,21]){
+        p.age=age;m.tick++;
+        const frames=draw(m,dt);
+        if(chain===4&&age===12)assert.ok(frames.includes([0,29,30,35][route]));
+      }
+    }
+    for(const pose of [Arena.crag.VOLLEY,Arena.crag.ORBIT,2,11,6]){
+      const wild=pose===Arena.crag.ORBIT||pose===2;
+      Object.assign(p,{pose,chain:0,y:pose===Arena.crag.VOLLEY?120:0,
+        buff:wild?Arena.crag.Rage:0,buffLeft:wild?225:0,reflect:m.tick+6});
+      for(const age of [0,6,11,15,21,24,26,29]){
+        p.age=age;m.tick++;
+        const frames=draw(m,dt);
+        if(pose===Arena.crag.VOLLEY&&age===24)assert.ok(frames.includes(35));
+        if(pose===Arena.crag.ORBIT)assert.ok(frames.includes(29));
+      }
+    }
+  }
   // Advance real attacks, including the first 20 ticks after recovery.
   // A player can walk out of their own visual tail and attack normally.
-  for(const [id,signature] of [15,41,18,20,22,23,25].entries()){
+  for(const [id,signature] of [15,41,32,20,22,23,25].entries()){
     art.reset();
     const m=new Arena.Match(id,id===2?0:2);
     m.roundTick=m.tick=200;

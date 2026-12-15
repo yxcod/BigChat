@@ -11,7 +11,7 @@ const ArenaNet=(Arena=>{
   ];
   const iceFields=['route','orbY','orbVy','bounces','touched','returning','mark','chill','storm','zone','iced'];
   function decode(state){
-    if(!state?.fightersV1&&!state?.strikes&&!state?.ice)return state;
+    if(!state?.fightersV1&&!state?.strikes&&!state?.ice&&!state?.crag)return state;
     const pair=state.fightersV1;
     if(pair&&(!Array.isArray(pair)||pair.length!==2||
        pair.some(row=>!Array.isArray(row)||row.length!==fields.length)))return null;
@@ -26,6 +26,14 @@ const ArenaNet=(Arena=>{
       fighters.forEach((p,i)=>{
         p.iceKit=p.id===1;
         iceFields.forEach((key,j)=>p[key]=state.ice[i][j]);
+      });
+    }
+    if(state.crag){
+      if(!Array.isArray(state.crag)||state.crag.length!==2||fighters?.length!==2||
+          state.crag.some(row=>!Array.isArray(row)||row.length!==4||!row.every(Number.isInteger)))return null;
+      fighters.forEach((p,i)=>{
+        p.cragKit=p.id===2;
+        [p.route,p.destination,p.charged,p.reflect]=state.crag[i];
       });
     }
     const data=state.strikes;
@@ -243,7 +251,7 @@ const ArenaNet=(Arena=>{
         const reversal=seed.replay.blaze;
         sim.combos=Array.isArray(reversal);
         sim.fighters.forEach((p,i)=>Object.assign(p,seed.fighters[i],{
-          iceKit:!!seed.fighters[i].iceKit,
+          iceKit:!!seed.fighters[i].iceKit,cragKit:!!seed.fighters[i].cragKit,
           reversal:reversal?.[i]??0,
           orbDamage:extra[i*3],pressureUntil:extra[i*3+1],pressed:extra[i*3+2]
         }));
@@ -290,7 +298,7 @@ const ArenaNet=(Arena=>{
       sim.tick=s.tick;
       for(let i=0;i<2;i++){
         const p=s.fighters[i],a=sim.fighters[i];
-        Object.assign(a,p,{iceKit:!!p.iceKit});
+        Object.assign(a,p,{iceKit:!!p.iceKit,cragKit:!!p.cragKit});
         // The old server has position and pose but no velocity or held keys.
         if(p.vy==null){
           const prev=this.previous?.fighters[i];
@@ -317,7 +325,7 @@ const ArenaNet=(Arena=>{
       const fighters=s.fighters.map((p,i)=>{
         const a=sim.fighters[i],last=this.last?.fighters[i];
         // Never predict the end of a hit reaction, stun, launch or fatigue.
-        if(p.pose===7||p.pose===14||p.pose===15||p.pose===Arena.blaze.REELING||p.pose===Arena.blaze.KNOCKED||p.fatigue)return p;
+        if(p.pose===Arena.crag.PULLED||p.pose===7||p.pose===14||p.pose===15||p.pose===Arena.blaze.REELING||p.pose===Arena.blaze.KNOCKED||p.fatigue)return p;
         // Only smooth small network corrections. Hit reactions, knockback,
         // round changes and large corrections apply immediately.
         if(last&&s.tick!==this.renderedTick&&p.hit===last.hit&&
@@ -328,7 +336,7 @@ const ArenaNet=(Arena=>{
         }
         // Damage, scores, meters, cooldowns and ultimate eligibility stay
         // authoritative even if the predicted move would make contact.
-        return {...p,x:a.x,y:a.y,dir:a.dir,age:a.age,pose:a.pose,chain:a.chain,
+        return {...p,x:a.x,y:a.y,dir:a.dir,age:a.age,pose:a.pose,chain:a.chain,route:a.route,charged:a.charged,
           orb:a.orb,orbDir:a.orbDir,orbSlot:a.orbSlot};
       });
       this.renderedTick=s.tick;

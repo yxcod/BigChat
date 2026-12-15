@@ -396,7 +396,11 @@ class GameSession extends ChangeNotifier {
     try {
       final next = await GameRoomClient.request('sync', {
         'roomId': id,
-        if (game?.id == 'arena') ...{'arenaStream': 1, 'rollback': 1},
+        if (game?.id == 'arena') ...{
+          'arenaStream': 1,
+          'rollback': 1,
+          'arenaHammers': 1,
+        },
       });
       if (generation == _generation) _accept(next, force: true);
     } on GameError catch (e) {
@@ -421,6 +425,8 @@ class GameSession extends ChangeNotifier {
       final response = await GameRoomClient.request(op, {
         'roomId': id,
         ...fields,
+        if (game?.id == 'arena' && (op == 'ready' || op == 'fighter'))
+          'arenaHammers': 1,
         if (game?.id == 'arena' && op == 'ready') ...{
           'arenaStream': 1,
           'rollback': 1,

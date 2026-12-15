@@ -29,6 +29,11 @@
     </button>
     <button data-key="16" id="punch" aria-label="攻击">
       <svg viewBox="0 0 48 48"><g transform="rotate(22 24 24)"><path d="M8 15V9Q8 6 11 6H15V17H8ZM17 16V5H24V16ZM26 16V5H33V16ZM35 17V7H39Q42 7 42 10V17ZM7 19H21V22L14 26L18 32L20 30L18 27L24 23V19H42V27L36 34H13L7 27ZM13 36H36V43H13Z"/></g></svg>
+      <svg class="hammer" viewBox="0 0 48 48">
+        <path d="M5 27 10 17 21 15 30 24 28 35 18 41 8 37Z"/>
+        <path d="M21 17Q27 3 39 7Q47 10 37 21L30 28" fill="none" stroke="currentColor" stroke-dasharray="4 2" stroke-width="4"/>
+        <path fill="#a83a17" d="M17 19 24 28 17 36 10 28Z"/><path d="M17 24 20 28 17 31 14 28Z"/>
+      </svg>
       <small>攻击</small>
     </button>
     <button data-key="32" id="power" aria-label="技能一">
@@ -45,6 +50,11 @@
     </button>
     <button data-key="256" id="alt" aria-label="技能二">
       <svg viewBox="0 0 48 48"><path d="M29 2 7 28h14l-4 18L42 18H27Z"/></svg>
+      <svg class="hammer" viewBox="0 0 48 48">
+        <path d="M10 17 13 4 17 16 21 5 22 19 15 25Z M38 17 35 4 31 16 27 5 26 19 33 25Z"/>
+        <circle cx="13" cy="28" r="9"/><circle cx="35" cy="28" r="9"/>
+        <path d="M2 43 11 38 18 41 24 37 30 41 37 38 46 43Z"/>
+      </svg>
       <small id="skill2">焰轮</small>
     </button>
     <button data-key="512" id="ultimate" aria-label="释放大招" hidden>
@@ -70,6 +80,6 @@
   </output></aside>
 </main>
 <section id="overlay"><div id="panel">正在进入擂台…</div></section>
-<script src="rules.js"></script><script src="playout.js"></script><script src="netcode.js"></script><script src="effects.js"></script><script src="paint.js"></script><script src="controls.js"></script><script src="live_stream.js"></script><script src="peer_link.js"></script><script src="fight.js"></script>
+<script src="rules.js"></script><script src="playout.js"></script><script src="netcode.js"></script><script src="effects.js"></script><script src="crag.js"></script><script src="paint.js"></script><script src="controls.js"></script><script src="live_stream.js"></script><script src="peer_link.js"></script><script src="fight.js"></script>
 </body>
 </html>

@@ -118,10 +118,10 @@ function selectionDetail(){
   for(const button of document.querySelectorAll('[data-hero]'))
     button.setAttribute('aria-pressed',String(+button.dataset.hero===pick));
   $('brief').style.setProperty('--accent',hero.color);
-  $('brief').innerHTML='<div class="stats"><b>'+hero.role+'</b>　生命 '+hero.hp+'　拳力 '+(hero.file==='blaze'?'9–20':hero.file==='frost'?'8–18':hero.punch)+
+  $('brief').innerHTML='<div class="stats"><b>'+hero.role+'</b>　生命 '+hero.hp+'　拳力 '+(hero.file==='blaze'?'9–20':hero.file==='frost'?'8–18':hero.file==='crag'?'12–22':hero.punch)+
     '　移速 '+hero.speed+'　<span>'+hero.style+'</span></div>'+
     '<div class="tech">技能　'+hero.moves[0].name+' / '+hero.moves[1].name+
-    '　　秘技　↓＋'+hero.moves[0].name+' · '+hero.moves[2].name+'</div>'+
+    (pick===2?'　　空中 · 飞星连坠　狂暴 · 镇岳回轮':'　　秘技　↓＋'+hero.moves[0].name+' · '+hero.moves[2].name)+'</div>'+
     '<strong>'+hero.moves[3].name+'</strong>　'+hero.ultimate;
   text($('cpu'),'对手 · '+(Arena.heroes[opponent]?.name??'随机')+'  ↻');
 }
@@ -179,6 +179,12 @@ function settings(){
   const frost=hero.file==='frost'&&(!online||fighter?.iceKit);
   const describe=move=>({1:'突进',2:'飞弹',3:'震波'}[move.kind])+(move.control>0?'眩晕':move.control<0?'击飞':'')+' · '+move.damage+' 伤害';
   const guide=legacy?'旧版房间 · 每局 60 秒<br>上推＋攻击出上段，下推＋攻击扫腿，跳跃＋攻击飞踢。<br>服务器更新后开放七名斗士、双技能和大招。':
+    (fighter?.cragKit||(!fighter&&hero.file==='crag'))?
+    '<b>玄岳 · 双锤四连</b>　横扫千军击退，潜龙升岳挑空，双星坠岳击倒。格挡计段，末段被挡不控人。<br>'+
+    '<b>回星引</b>　8 伤害，拉近后晕 1 秒。接一次普攻再重砸，能赶上双倍伤害。<br>'+
+    '<b>双星撼岳</b>　重砸 22，命中眩晕目标 44。空中改为飞星连坠，10＋14，双中可穿普通格挡击飞。<br>'+
+    '<b>怒岳真身</b>　满怒变身 5 秒，普攻翻倍，回星引穿普通格挡并晕 1.5 秒，后退金钟免伤。<br>'+
+    '<b>镇岳回轮</b>　狂暴时替代重砸，2 秒内最多 5 次接触，各 5 点，眩晕翻倍。拦截飞弹，首次反震 6 点。三种形态共用冷却。':
     frost?'<b>凌霜 · 四连击</b>　霜轮回旋 50% 击退，冰川升坠 25% 击倒，飞雪折返 25% 定身。被挡也计段。<br>'+
     '<b>回旋冰珠</b>　去程 18 伤害，回程仅施加 80% 减速印记，持续 1.5 秒。<br>'+
     '<b>↓＋回旋冰珠</b>　每次弹中 8 伤害，无印记，与回旋冰珠共用冷却。<br>'+
@@ -187,7 +193,7 @@ function settings(){
     '<b>'+hero.name+'</b>　上推＋攻击击飞　下推＋攻击扫腿　跳跃＋攻击飞踢<br>'+
     '<b>'+first.name+'</b> '+describe(first)+'　<b>'+second.name+'</b> '+describe(second)+'<br>'+
     '<b>秘技 '+secret.name+'</b>　下推＋'+first.name+'　'+describe(secret)+'，与'+first.name+'共用冷却<br>'+
-    '<b>大招 '+ultimate.name+'</b>　'+(hero.file==='frost'?'冰弹冻结 1.6 秒':hero.ultimate)+'<br>'+
+    '<b>大招 '+ultimate.name+'</b>　'+(hero.file==='frost'?'冰弹冻结 1.6 秒':hero.file==='crag'?'兼容模式 · 6 秒霸体，伤害减半':hero.ultimate)+'<br>'+
     (hero.file==='blaze'&&blazeEnabled()?
       ((!online||view?.strikes)?'<b>四连击</b>　连按或按住普攻，被挡也算一段。第四击为崩拳（70%）或重砸（30%），未被挡时击退或击倒。<br>':'')+
       '<b>烈焰升龙拳</b>　上推＋炎突，挑空敌人。<br>'+
@@ -308,7 +314,10 @@ function hud(t,display){
         v.rage.classList.toggle('full',p.rage===100);
         text(v.energy,String(p.rage));
       }
-      const status=p.pose===Arena.frost.FROZEN?'冻结 '+((p.lock-p.age)/60).toFixed(1)+'s':
+      const status=p.pose===Arena.crag.PULLED?'牵引':
+        p.pose===Arena.crag.ORBIT?'回轮 '+((120-p.age)/60).toFixed(1)+'s':
+        p.buff===Arena.crag.Rage&&p.pose===2?'金钟免伤 '+(p.buffLeft/60).toFixed(1)+'s':
+        p.pose===Arena.frost.FROZEN?'冻结 '+((p.lock-p.age)/60).toFixed(1)+'s':
         p.pose===Arena.frost.ROOTED?'锁霜':p.pose===Arena.frost.ICE_LIFT?'浮空':
         p.mark?'回珠 −80% '+(Math.ceil(p.mark/6)/10).toFixed(1)+'s':p.chill?'冰雨 −80%':
         p.fatigue?'疲劳 '+(Math.ceil(p.fatigue*10/Arena.rate)/10).toFixed(1)+'s':
@@ -316,7 +325,7 @@ function hud(t,display){
         p.pose===TRAPPED?'焰囚 '+(Math.ceil((p.lock-p.age)/6)/10).toFixed(1)+'s':
         p.pose===REELING?'击退':p.pose===KNOCKED?'倒地':
         p.pose===SEALED?'坠日':p.pose===14||p.pose===LIFTED?'击飞':p.pose===15?'眩晕 '+((p.lock-p.age)/60).toFixed(1)+'s':
-        p.buffLeft?['','','','','霸体','疾速','增伤','回复'][p.buff]+' '+Math.ceil(p.buffLeft/60)+'s':
+        p.buffLeft?['','','','','霸体','疾速','增伤','回复','','狂暴'][p.buff]+' '+Math.ceil(p.buffLeft/60)+'s':
         p.resist?'抗控':'';
       text(v.status,ended||pause?'':status);
       v.status.classList.toggle('warning',!!p.fatigue||p.pressure===Arena.pressureLimit-1);
@@ -332,8 +341,9 @@ function hud(t,display){
       $('power').dataset.hero=String(p.id);
       $('power').style.setProperty('--heroColor',hero.color);
     }
+    $('controls').classList.toggle('hammers',!!p.cragKit);
     $('power').classList.toggle('ice',p.id===1);
-    $('power').classList.toggle('hiddenMove',low);
+    $('power').classList.toggle('hiddenMove',low&&!p.cragKit);
     function cooldown(id,label,remaining,move){
       $(id).classList.toggle('cool',remaining>0);
       text($(label),remaining?(Math.ceil(remaining/6)/10).toFixed(1):move.name);
@@ -341,10 +351,11 @@ function hud(t,display){
     const blaze=!p.id&&blazeEnabled();
     const dragon=blaze&&!low&&(held&64);
     const eclipse=!p.id&&display.fighters[1-seat].pose===TRAPPED;
-    text($('ultimateLabel'),eclipse?'坠日':'大招');
+    text($('ultimateLabel'),eclipse?'坠日':p.cragKit?'狂暴':'大招');
     $('ultimate').classList.toggle('eclipse',eclipse);
     cooldown('power','skill',p.cool,dragon?{name:'升龙'}:p.iceKit?{name:low?'弹珠':'回珠'}:Arena.movesFor(p)[low?2:0]);
-    cooldown('alt','skill2',p.altCool,hero.moves[1]);
+    cooldown('alt','skill2',p.altCool,p.cragKit?
+      {name:p.buff===Arena.crag.Rage?'回轮':p.y?'连坠':'撼岳'}:Arena.movesFor(p)[1]);
     ArenaPad.update(display,seat);
   }
   if(pause!==roundPaused){

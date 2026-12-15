@@ -175,7 +175,7 @@ function arenaEffects(g,glow){
   // No timers or particle objects. A single world-space anchor per seat
   // survives the recovery animation. Rewinds and cancelled casts drop it.
   function finisher(p,i,tick,size,floor){
-    if(p.iceKit)return;
+    if(p.iceKit||p.cragKit)return;
     const active=p.pose===13;
     let mark=ultimates[i];
     if(active){
@@ -528,7 +528,7 @@ function arenaEffects(g,glow){
   // Small contact stars on hits one to three. Only a confirmed fourth
   // contact lights up the full horizontal burst or the floor fracture.
   function strikeImpact(p,i,x,y,size,age,attacker){
-    const n=Math.abs(p.blow),slam=p.blow===-4;
+    const n=Math.abs(p.blow),slam=p.blow===-4||(attacker.cragKit&&attacker.route===3&&n===4);
     if(age>=(n===4?25:6))return;
     const dir=attacker.x<x?1:-1;
     if(impactOrigins[i]?.tick!==p.hit||impactOrigins[i].blow!==p.blow){
@@ -1047,5 +1047,8 @@ function arenaEffects(g,glow){
       iceTile(2,o.x+r*Math.cos(a),o.y+r*Math.sin(a)+u*u*48,13,34,k,a-1.57);
     }
   }
-  return {rimeGround,iceActor,iceField,iceFlight,budget,blazeActor,prison,finisher,buff,melee,paintedCast,paintedHit,cast,frozen,shield,impact,tired,footwork,projectile,dash,crest,reset};
+  function mineral(...args){
+    g.save();solarTile(...args);g.restore();
+  }
+  return {mineral,reduced:()=>lean>0,rimeGround,iceActor,iceField,iceFlight,budget,blazeActor,prison,finisher,buff,melee,paintedCast,paintedHit,cast,frozen,shield,impact,tired,footwork,projectile,dash,crest,reset};
 }

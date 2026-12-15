@@ -15,7 +15,7 @@ const ArenaPad=(()=>{
   };
   const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
   let options,saved={},draft=null,selected=stick,drag=null,steering=null,keys=0;
-  let bounds,hero=0,geometry=[],toolbarHeight=0,width=0,height=0;
+  let bounds,hammers=false,hero=0,geometry=[],toolbarHeight=0,width=0,height=0;
   function publish(){
     let next=0;
     for(const n of fingers.values())next|=n;
@@ -25,7 +25,7 @@ const ArenaPad=(()=>{
     if(next===keys)return;
     keys=next;
     for(const el of buttons)el.classList.toggle('down',!!(keys&Number(el.dataset.key)));
-    const label=keys&64?(hero?'上踢腿':'上勾拳'):keys&128?'下扫腿':'';
+    const label=keys&64?(hammers?'挑锤':hero?'上踢腿':'上勾拳'):keys&128?(hammers?'扫锤':'下扫腿'):'';
     intent.hidden=!label;intent.textContent=label;
     options.input(keys);
   }
@@ -222,6 +222,7 @@ const ArenaPad=(()=>{
   }
   function update(view,seat){
     hero=view.fighters[seat].id;
+    hammers=!!view.fighters[seat].cragKit;
     if(draft)return;
     const usable=view.winnerSeat===-2&&view.roundWinner===-2&&view.fighters[seat].canUlt;
     if(ultimate.hidden !== !usable)ultimate.hidden=!usable;

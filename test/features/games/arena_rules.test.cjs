@@ -286,7 +286,7 @@ test('blaze wave and flying wheel share the second button in both directions',()
   }
 });
 
-test('ultimates apply damage, long control, armor, speed, burst or capped healing', () => {
+test('ultimates apply damage, long control, rage, speed, burst or capped healing', () => {
   for(const id of heroes.keys()){
     const m=closeRange(id);
     const [a,b]=m.fighters;
@@ -299,7 +299,8 @@ test('ultimates apply damage, long control, armor, speed, burst or capped healin
     if(id===6)assert.ok(b.pose===15&&b.lock>=78);
     if(id===2){
       advance(m,30);advance(m,8,0,UP|HIT);
-      assert.deepEqual([a.pose,a.hp],[0,a.maxHp-35-8]);
+      // A raging Crag has no passive armor. Only an active block is invincible.
+      assert.deepEqual([a.pose,a.hp],[14,a.maxHp-35-16]);
     }
     if(id===3){
       advance(m,30);

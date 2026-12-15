@@ -48,7 +48,7 @@ class BuiltInGame {
 enum ArenaFighter {
   blaze('赤霄', '近身突进'),
   frost('凌霜', '御珠控场'),
-  crag('玄岳', '重装霸体'),
+  crag('玄岳', '双锤狂暴'),
   jade('飞岚', '疾速连拳'),
   volt('紫电', '爆发增伤'),
   tide('逐浪', '自我恢复'),

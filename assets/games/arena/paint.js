@@ -54,6 +54,8 @@ const ArenaArt=(()=>{
   let height,floor,size,jump,shake=0;
   const sparks=[];
   const fx=arenaEffects(g,glow);
+  const hammers=arenaHammers(g,fx);
+  const {Rage,ORBIT,VOLLEY,PULLED}=Arena.crag;
   const sounds=[new Map(),new Map()];
   function once(i,key,tick){
     const prev=sounds[i].get(key);
@@ -130,7 +132,7 @@ const ArenaArt=(()=>{
       case DRAGON:return p.age<4?5:p.age<22?15:p.age<32?6:5;
       case WHEEL:return p.age<8?11:p.age<21?12:10;
       case ECLIPSE:return p.age<6?11:p.age<26?15:p.age<41?12:5;
-      case FROZEN:case ROOTED:case ICE_LIFT:case TRAPPED:case SEALED:case LIFTED:case REELING:case KNOCKED:return 13;
+      case PULLED:case FROZEN:case ROOTED:case ICE_LIFT:case TRAPPED:case SEALED:case LIFTED:case REELING:case KNOCKED:return 13;
       case 1:return 2+Math.floor((p.stride??p.age)/strideTicks)%2;
       case 2:return 4;
       case 3:return p.age<3?5:6;
@@ -277,7 +279,10 @@ const ArenaArt=(()=>{
         const n=Math.abs(p.blow||0);
         if(!n&&!fx.paintedHit(p,attacker))burst(x+28*p.dir,y-size*.54,blocked?'#63daff':'#ffb342',blocked?6:13);
         shake=Math.max(shake,n===4?11:n?n:blocked?1:p.damage>15?8:4);
-        if(attacker.iceKit&&!blocked){
+        if(attacker.cragKit&&!blocked&&(n===4||p.damage>=22)){
+          tone(160,43,.27);tone(740,97,.13);tone(86,39,.34);
+          shake=Math.max(shake,p.damage>=40?13:9);
+        }else if(attacker.iceKit&&!blocked){
           tone(n===4?1420:985,410,.085);
           tone(n===4?190:145,48,n===4 ? .32 : .095);
           if(n===4)tone(730,177,.24);
@@ -291,7 +296,9 @@ const ArenaArt=(()=>{
     const changed=lastPose[i]!==p.pose;
     lastPose[i]=p.pose;
     if((changed||p.pose===4&&p.chain)&&once(i,p.pose,tick-p.age)){
-      if(p.pose===FROZEN){tone(1290,380,.31);tone(350,74,.22);}
+      if(p.pose===ORBIT){tone(135,490,.24);tone(260,65,.36);}
+      else if(p.pose===VOLLEY)tone(440,120,.21);
+      else if(p.pose===FROZEN){tone(1290,380,.31);tone(350,74,.22);}
       else if(p.iceKit&&p.pose===13){tone(245,1190,.52);tone(157,41,1.2);shake=5;}
       else if(p.pose===ECLIPSE){
         tone(120,720,.55);tone(54,180,.63);
@@ -311,11 +318,18 @@ const ArenaArt=(()=>{
     }
     g.save();
     g.translate(x,y);g.scale(p.dir,1);
+    if(!result&&p.cragKit){
+      const slam=p.pose===11&&p.age>=15&&p.age<19;
+      const fall=p.pose===VOLLEY&&((p.age>=11&&p.age<14)||(p.age>=24&&p.age<27));
+      if((slam||fall)&&once(i,fall&&p.age>=24?'fall2':'hammer',tick-p.age)){
+        shake=Math.max(shake,slam?9:5);tone(135,44,.23);tone(520,140,.085);
+      }
+    }
     if(!result&&!p.mark)fx.footwork(p,size,tick);
     if(!result)fx.blazeActor(p,size,tick,false);
-    if(!result&&p.buffLeft&&!fx.buff(p,size,tick))aura(p,color,t);
+    if(!result&&!p.cragKit&&p.buffLeft&&!fx.buff(p,size,tick))aura(p,color,t);
     if(!result)fx.iceActor(p,attacker,size,tick,jump,false,i);
-    if(!result&&!p.iceKit&&skill&&!fx.cast(p,i,tick,size,skill))castEffect(p,skill,color,t);
+    if(!result&&!p.iceKit&&!p.cragKit&&skill&&!fx.cast(p,i,tick,size,skill))castEffect(p,skill,color,t);
     if(image.complete&&image.naturalWidth){
       const w=image.naturalWidth/4,h=image.naturalHeight/4;
       g.save();
@@ -344,7 +358,7 @@ const ArenaArt=(()=>{
         g.translate(0,-size*.48);
         g.rotate(p.pose===15?.12*Math.sin(p.age*.32):-.76*Math.sin(Math.PI*p.age/p.lock));
         g.translate(0,size*.48);
-      }else if(!result&&!p.iceKit&&p.pose===9&&p.age>=4&&p.age<=15){
+      }else if(!result&&!p.cragKit&&!p.iceKit&&p.pose===9&&p.age>=4&&p.age<=15){
         const rise=Math.sin(Math.PI*(p.age-3)/13);
         g.translate(size*.12*rise,-size*.125*rise);
         if(p.id){
@@ -352,7 +366,7 @@ const ArenaArt=(()=>{
           g.rotate(-.45-.27*rise);
           g.translate(0,size*.38);
         }
-      }else if(!result&&!p.iceKit&&p.pose===10&&k===7){
+      }else if(!result&&!p.cragKit&&!p.iceKit&&p.pose===10&&k===7){
         g.translate(0,size*.12);
         g.rotate(.23);
       }else if(!result&&p.pose===4){
@@ -360,7 +374,9 @@ const ArenaArt=(()=>{
       }
       const cel=!result&&strikeCel(p);
       const casting=!result&&pearlCel(p);
-      if(casting){
+      if(p.cragKit){
+        hammers.draw(p,attacker,tick,size,jump,mirror?opponentAtlas(image):image,k,origin,foot,lift,result);
+      }else if(casting){
         const [sx,sy,sw,sh,cx,base]=casting,scale=size/425;
         const pursuit=p.pose===4&&p.route===2&&p.chain===3;
         const dy=pursuit?-size*.4*Math.sin(Math.PI*p.age/16):lift;
@@ -379,17 +395,17 @@ const ArenaArt=(()=>{
         g.drawImage(sheet,col*w,row*h,w,h,-size*origin,-size*foot+lift,size,size);
       }
       g.restore();
-      if(!result&&!p.iceKit&&!fx.melee(p,size)&&(p.pose===9||p.pose===10))trail(p,color);
+      if(!result&&!p.cragKit&&!p.iceKit&&!fx.melee(p,size)&&(p.pose===9||p.pose===10))trail(p,color);
     }
     if(!result)fx.blazeActor(p,size,tick,true);
     if(!result)fx.iceActor(p,attacker,size,tick,jump,true,i);
     if(!result&&p.pose===15&&!fx.frozen(p,size,tick))dizzy(t);
-    if(p.pose===2&&!result)fx.shield(p,size,tick);
+    if(p.pose===2&&!result&&p.buff!==Rage)fx.shield(p,size,tick);
     if(p.pose===16&&!result)fx.tired(p,size,tick);
     g.restore();
     if(!result && !(p.iceKit&&p.pose===4&&p.route===2&&p.chain===3) && p.y<20 && own && p.pose!==15 && p.pose!==TRAPPED && p.pose!==SEALED && p.pose!==KNOCKED && !p.fatigue){
       g.fillStyle='#ffed76';g.strokeStyle='#28142e';g.lineWidth=2;
-      const top=y-size-5+Math.sin(t*.006)*3;
+      const top=y-size*(p.buff===Rage?1.53:p.cragKit&&p.pose===11?1.42:1)-5+Math.sin(t*.006)*3;
       g.beginPath();g.moveTo(x-10,top-13);g.lineTo(x+10,top-13);g.lineTo(x,top);g.closePath();g.fill();g.stroke();
     }
     if(p.orb>=0&&!result){
@@ -410,7 +426,7 @@ const ArenaArt=(()=>{
     g.fillStyle=blocked?'#affaff':p.damage>=20?'#ffb94e':'#ffebab';
     g.font=blocked?'italic 900 21px sans-serif':'italic 900 28px sans-serif';
     g.textAlign='center';g.strokeStyle='#171029';g.lineJoin='round';g.lineWidth=5;
-    const label=(blocked?'格挡 ':'')+(p.damage?'-'+p.damage:'');
+    const label=blocked&&!p.damage?'免疫':(blocked?'格挡 ':'')+(p.damage?'-'+p.damage:'');
     g.strokeText(label,0,0);g.fillText(label,0,0);g.restore();
   }
   // Hold just the two rendered poses. The input queue, match clock, HUD,
@@ -426,8 +442,10 @@ const ArenaArt=(()=>{
     }
     for(let i=0;i<2;i++){
       const p=pair[i];
-      if(!p.blow||p.blocked)continue;
-      const end=p.hit+[0,2,2,3,6][Math.abs(p.blow)];
+      const attacker=pair[1-i];
+      const slam=attacker.cragKit&&attacker.pose===11&&attacker.connected&&p.damage>=22;
+      if((!p.blow&&!slam)||p.blocked)continue;
+      const end=p.hit+(slam?(p.damage===44?6:4):[0,2,2,3,6][Math.abs(p.blow)]);
       if(tick<p.hit||tick>=end)continue;
       freeze={seat:i,hit:p.hit,blow:p.blow,end,pair:pair.map(f=>({...f}))};
       return freeze.pair;
@@ -448,6 +466,7 @@ const ArenaArt=(()=>{
     if(!done){
       let dim=0;
       for(const p of state.fighters){
+        if(p.buff===Rage)dim=Math.max(dim,Math.min(.58,p.buffLeft/20));
         if(p.storm)dim=Math.max(dim,Math.min(1,p.storm/14));
         if(p.pose===13)dim=Math.max(dim,Math.min(1,(p.age+2)/6,(38-p.age)/14));
         if(p.pose===ECLIPSE)dim=Math.max(dim,Math.min(1,p.age/9,(eclipseDuration-p.age)/14));
@@ -503,12 +522,21 @@ const ArenaArt=(()=>{
     if(!done){
       g.globalCompositeOperation='source-over';
       state.fighters.forEach((p,i)=>{
-        const combo=p.iceKit&&p.pose===4&&p.chain===4?['','霜轮回旋','冰川升坠','飞雪折返'][p.route]:p.pose===DRAGON?'烈焰升龙拳':p.pose===WHEEL?'焰轮囚阵':p.pose===ECLIPSE?'焰狱坠日':'';
+        const combo=p.cragKit&&p.pose===4&&p.chain===4?['','横扫千军','潜龙升岳','双星坠岳'][p.route]:
+          p.pose===VOLLEY?'飞星连坠':p.pose===ORBIT?'镇岳回轮':p.iceKit&&p.pose===4&&p.chain===4?['','霜轮回旋','冰川升坠','飞雪折返'][p.route]:p.pose===DRAGON?'烈焰升龙拳':p.pose===WHEEL?'焰轮囚阵':p.pose===ECLIPSE?'焰狱坠日':'';
+        if(p.cragKit&&(p.pose===12||p.age>=30))return;
         if(p.pose!==13&&p.pose!==12&&!combo)return;
         const ult=p.pose===13||p.pose===ECLIPSE;
         let x=i===seat?290:710;
         const target=state.fighters[1-i];
         if(p.iceKit)x=p.pose===4?(i===seat?428:572):target.x<500?710:290;
+        if(p.cragKit){
+          // Leave the airborne silhouette and hit count unobstructed.
+          const left=p.x<500;
+          x=left?820:180;
+          if(p.pose===4)x=i===seat?452:548;
+          else if(Math.abs(x-target.x)<132)x=left?592:408;
+        }
         if(p.pose===DRAGON)x=p.x<500?745:255;
         if(p.pose===ECLIPSE)x=target.x<500?710:290;
         const y=height*.273;

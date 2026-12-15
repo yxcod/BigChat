@@ -88,6 +88,7 @@ class GameRuntime {
   static const _arenaFiles = {
     'game.html': 'text/html; charset=utf-8',
     'rules.js': 'application/javascript',
+    'crag.js': 'application/javascript',
     'paint.js': 'application/javascript',
     'palette.js': 'application/javascript',
     'effects.js': 'application/javascript',

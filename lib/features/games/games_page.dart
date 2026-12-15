@@ -45,10 +45,10 @@ Future<void> openGame(
   try {
     final online = invite != null || mode == 'online';
     final room = online
-        ? await GameRoomClient.request(
-            invite == null ? 'create' : 'join',
-            invite == null ? {'game': game.id} : {'roomId': invite.roomId},
-          )
+        ? await GameRoomClient.request(invite == null ? 'create' : 'join', {
+            if (invite == null) 'game': game.id else 'roomId': invite.roomId,
+            if (game.id == 'arena') 'arenaHammers': 1,
+          })
         : null;
     if (!context.mounted || owner != GlobalUtil().userName) return;
     if (room != null &&

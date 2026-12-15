@@ -170,3 +170,7 @@ p{margin:8px auto 12px;color:#d6e0ff;font-size:clamp(13px,3.7vh,17px);line-heigh
 .settings #panel .routes button{font-size:clamp(11px,3.6vh,14px);margin:0;padding:7px 3px;white-space:nowrap}
 #panel .routes [aria-pressed=true]{color:#13233e;background:linear-gradient(#9affdf,#54d6c8);border-color:#bafff5}
 #routeStatus{color:#86ffdc;font-weight:600}
+
+#controls svg.hammer,#controls.hammers :is(#punch,#alt) svg:not(.hammer){display:none}
+#controls.hammers #punch svg.hammer,#controls.hammers #alt:not(.cool) svg.hammer{display:block}
+#controls.hammers #alt:not(.cool){--edge:#fce49b;--inner:#a06a37;--outer:#351e17eb}
