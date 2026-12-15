@@ -9,8 +9,9 @@ const ArenaNet=(Arena=>{
     'orbDir','hit','damage','blocked','pressure','fatigue','ack','held',
     'lastInput','vy','connected','buffered','expires'
   ];
+  const iceFields=['route','orbY','orbVy','bounces','touched','returning','mark','chill','storm','zone','iced'];
   function decode(state){
-    if(!state?.fightersV1&&!state?.strikes)return state;
+    if(!state?.fightersV1&&!state?.strikes&&!state?.ice)return state;
     const pair=state.fightersV1;
     if(pair&&(!Array.isArray(pair)||pair.length!==2||
        pair.some(row=>!Array.isArray(row)||row.length!==fields.length)))return null;
@@ -19,6 +20,14 @@ const ArenaNet=(Arena=>{
       for(let i=0;i<fields.length;i++)p[fields[i]]=row[i];
       return p;
     }):state.fighters?.map(p=>({...p}));
+    if(state.ice){
+      if(!Array.isArray(state.ice)||state.ice.length!==2||fighters?.length!==2||
+          state.ice.some(row=>!Array.isArray(row)||row.length!==iceFields.length||!row.every(Number.isInteger)))return null;
+      fighters.forEach((p,i)=>{
+        p.iceKit=p.id===1;
+        iceFields.forEach((key,j)=>p[key]=state.ice[i][j]);
+      });
+    }
     const data=state.strikes;
     if(!data)return {...state,fighters};
     if(!Array.isArray(data)||data.length!==7||fighters?.length!==2)return null;
@@ -33,7 +42,7 @@ const ArenaNet=(Arena=>{
   function camera(state,seat){
     if(seat!==1)return state;
     return {...state,fighters:state.fighters.map(p=>({
-      ...p,x:1000-p.x,dir:-p.dir,orb:p.orb<0?p.orb:1000-p.orb,orbDir:-p.orbDir
+      ...p,...(p.storm?{zone:1000-p.zone}:{}),x:1000-p.x,dir:-p.dir,orb:p.orb<0?p.orb:1000-p.orb,orbDir:-p.orbDir
     }))};
   }
   const Playout=typeof module!=='undefined'?require('../shared/playout.js'):GamePlayout;
@@ -234,6 +243,7 @@ const ArenaNet=(Arena=>{
         const reversal=seed.replay.blaze;
         sim.combos=Array.isArray(reversal);
         sim.fighters.forEach((p,i)=>Object.assign(p,seed.fighters[i],{
+          iceKit:!!seed.fighters[i].iceKit,
           reversal:reversal?.[i]??0,
           orbDamage:extra[i*3],pressureUntil:extra[i*3+1],pressed:extra[i*3+2]
         }));
@@ -280,7 +290,7 @@ const ArenaNet=(Arena=>{
       sim.tick=s.tick;
       for(let i=0;i<2;i++){
         const p=s.fighters[i],a=sim.fighters[i];
-        Object.assign(a,p);
+        Object.assign(a,p,{iceKit:!!p.iceKit});
         // The old server has position and pose but no velocity or held keys.
         if(p.vy==null){
           const prev=this.previous?.fighters[i];

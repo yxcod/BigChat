@@ -47,7 +47,7 @@ class BuiltInGame {
 // This order is the fighter ID in the room protocol and the WebView.
 enum ArenaFighter {
   blaze('赤霄', '近身突进'),
-  frost('凌霜', '远程冰波'),
+  frost('凌霜', '御珠控场'),
   crag('玄岳', '重装霸体'),
   jade('飞岚', '疾速连拳'),
   volt('紫电', '爆发增伤'),

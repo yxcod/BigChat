@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const Arena = require('../../../assets/games/arena/rules.js');
-const sheets=['elements.webp','duel.webp','crowns.webp','solar.webp'];
+const sheets=['elements.webp','duel.webp','crowns.webp','solar.webp','pearl-ice.webp'];
 
 // Execute the actual renderer with a recording context. Syntax checks alone
 // cannot catch a missing variable in a spell that only runs on specific frames.
@@ -109,7 +109,8 @@ test('mirror matches recolor only the opponent without canvas filters or per-fra
   }
   const noop=()=>{};
   const context=new Proxy({
-    drawImage(source){sources.push(source);},
+    createRadialGradient:()=>({addColorStop:noop}),
+    drawImage(source){if(!sheets.includes(source.src))sources.push(source);},
   },{get:(obj,key)=>obj[key]??noop});
   const document={
     getElementById:()=>({getContext:()=>context}),
@@ -163,10 +164,16 @@ test('mirror matches recolor only the opponent without canvas filters or per-fra
   const [fallback]=draw(1,1,1);
   assert.equal(fallback.buffer.original,other);
   assert.equal(fallback.buffer.fallback,'source-atop');
-  assert.equal(closed,1);
+  // Casting poses have their own palette cache. Switching the base sheet
+  // still releases the previous fighter bitmap.
+  assert.equal(closed,0);
   assert.equal(terminated,2);
   assert.equal(draw(1,1,0)[0],fallback);
   assert.equal(reads,2);
+  draw(2,2,0);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(closed,1);
+  assert.equal(terminated,3);
 });
 
 test('local elemental layers follow combat ticks without blocking readiness or changing simulation', async()=>{
@@ -188,6 +195,11 @@ test('local elemental layers follow combat ticks without blocking readiness or c
       const sheet=sheets.indexOf(image.src);
       if(sheet<0)return;
       const [x,y,w,h]=coords;
+      if(sheet===4){
+        assert.ok(w>0&&h>0&&x>=0&&y>=0&&x+w<=942&&y+h<=942);
+        tiles.push(36+Math.floor((x+w/2)/314)+3*Math.floor((y+h/2)/314));
+        return;
+      }
       if(sheet===3){
         assert.ok(w>0&&h>0&&x>=0&&y>=0&&x+w<=1254&&y+h<=1254);
         tiles.push(27+Math.floor((x+w/2)/418)+3*Math.floor((y+h/2)/418));
@@ -218,7 +230,8 @@ test('local elemental layers follow combat ticks without blocking readiness or c
     art.draw(m,0,m.tick*1000/60,dt);
     assert.equal(JSON.stringify(m),before);
     assert.equal(depth,0);
-    assert.ok(tiles.length<=24);
+    assert.ok(tiles.filter(t=>t<36).length<=24);
+    assert.ok(tiles.length<=44,'combined atlas budget '+tiles.length);
     return tiles.slice();
   }
   const wave=new Arena.Match(4,1);
@@ -246,22 +259,22 @@ test('local elemental layers follow combat ticks without blocking readiness or c
       m.step();
       const layers=draw(m);
       for(const tile of layers)seen.add(tile);
-      if(id===1&&f===40)assert.ok(caster.pose===0&&layers.includes(3));
-      if(id===1&&f===70)assert.ok(victim.pose===15&&layers.includes(4));
-      if(f===154)assert.deepEqual(layers,[]);
+      if(id===1&&f===40)assert.ok(caster.pose===0&&layers.includes(38));
+      if(id===1&&f===70)assert.ok(victim.pose===0&&victim.chill&&layers.includes(37));
+      if(f===154)assert.deepEqual(layers.filter(t=>t!==36&&t!==38),[]);
     }
     assert.ok(victim.hp<victim.maxHp);
-    for(const tile of (id===0?[0,1,2]:id===1?[3,4,5]:[6,7,8]))assert.ok(seen.has(tile));
+    for(const tile of (id===0?[0,1,2]:id===1?[36,37,38,41,43]:[6,7,8]))assert.ok(seen.has(tile));
   }
   art.reset();
   const guard=new Arena.Match(1,2);
   guard.tick=100;
   Object.assign(guard.fighters[1],{pose:2,blocked:true,damage:5,hit:99});
-  assert.deepEqual(draw(guard),[]);
+  assert.ok(draw(guard).includes(36));
   Object.assign(guard.fighters[0],{pose:6,age:10,orbSlot:0,orb:490});
-  assert.ok(draw(guard).includes(13));
+  assert.ok(draw(guard).includes(44));
   assert.ok(!draw(guard).includes(17));
-  assert.equal(atlases,4);
+  assert.equal(atlases,5);
   for(const seed of [1,12345])for(const block of [false,true]){
     art.reset();
     const m=new Arena.Match(0,2,seed);
@@ -303,7 +316,7 @@ test('local elemental layers follow combat ticks without blocking readiness or c
 
   // Advance real attacks, including the first 20 ticks after recovery.
   // A player can walk out of their own visual tail and attack normally.
-  for(const [id,signature] of [15,16,18,20,22,23,25].entries()){
+  for(const [id,signature] of [15,41,18,20,22,23,25].entries()){
     art.reset();
     const m=new Arena.Match(id,id===2?0:2);
     m.roundTick=m.tick=200;
@@ -317,12 +330,14 @@ test('local elemental layers follow combat ticks without blocking readiness or c
       const tiles=draw(m);
       if(a===15||a===44)assert.ok(tiles.includes(signature),id+' at '+a);
       if(a===44)assert.equal(p.pose,1);
-      if(a>=58)assert.ok(!tiles.includes(signature)||id===2);
+      if(a>=58)assert.ok(!tiles.includes(signature)||id===2||id===1&&p.storm>0);
     }
   }
   for(const id of [0,1]){
     const m=new Arena.Match(id,2);
     const p=m.fighters[0];
+    // Pre-pearl rooms retain the original frost layers.
+    p.iceKit=false;
     for(const pose of [2,4,5,6,9,10,11,12]){
       art.reset();
       Object.assign(p,{pose,age:6});

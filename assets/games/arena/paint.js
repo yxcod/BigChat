@@ -9,7 +9,12 @@ const ArenaArt=(()=>{
   });
   // Never read back pixels or create a full bitmap on the input thread.
   // Show the normal sprite during warmup, then swap the opponent only.
-  const strikes=new Image(),alternates=[null,null];
+  const strikes=new Image(),alternates=[null,null,null];
+  const poses=new Image();
+  poses.decoding='async';poses.fetchPriority='low';poses.src='pearl-poses.webp';
+  let poseReady=false;
+  poses.decode().then(()=>{poseReady=true;},()=>{});
+  const {FROZEN,ROOTED,ICE_LIFT}=Arena.frost;
   strikes.decoding='async';strikes.fetchPriority='low';strikes.src='strikes.webp';
   let strikeReady=false;
   strikes.decode().then(()=>{strikeReady=true;},()=>{});
@@ -26,7 +31,7 @@ const ArenaArt=(()=>{
     return sheet;
   }
   function opponentAtlas(image){
-    const index=image===strikes?1:0,alternate=alternates[index];
+    const index=image===poses?2:image===strikes?1:0,alternate=alternates[index];
     if(alternate?.source===image)return alternate.sheet;
     alternate?.worker?.terminate();
     alternate?.sheet.close?.();
@@ -79,8 +84,37 @@ const ArenaArt=(()=>{
     [0,458,439,360,175,807],[449,425,345,394,602,809],[847,426,375,393,1009,808],
     [50,836,332,416,201,1241],[425,823,359,425,596,1241],[806,931,425,317,996,1239]
   ];
+  const pearlCels=[
+    [54,1,320,412,231,404],[441,2,360,409,631,402],[836,56,409,352,1021,396],
+    [20,415,390,416,221,820],[422,414,352,416,604,820],[850,410,368,371,1024,765],
+    [49,831,328,418,222,1243],[421,831,380,420,627,1243],[809,854,437,397,1020,1239]
+  ];
+  const forms=[[1,2,3,8],[2,4,5,2],[1,3,6,8]];
+  function pearlCel(p){
+    if(!p.iceKit||!poseReady)return null;
+    const a=p.age;
+    let frame;
+    switch(p.pose){
+      case 0:frame=p.orb>=0?6:0;break;
+      case 4:{
+        const heavy=p.chain===4;
+        frame=a<(heavy?5:2)?(heavy&&p.route===2?7:6):
+          a<(heavy?17:11)?forms[(p.route||1)-1][(p.chain||1)-1]:6;
+        break;
+      }
+      case 5:frame=5;break;
+      case 6:frame=a<5?6:a<19?1:6;break;
+      case 9:frame=a<4?2:a<16?4:6;break;
+      case 10:frame=a<4?6:a<17?2:0;break;
+      case 11:frame=a<4?6:a<21?(a%9<5?3:1):6;break;
+      case 12:frame=a<7?4:a<19?2:6;break;
+      case 13:frame=a<4?6:a<26?7:4;break;
+      default:return null;
+    }
+    return pearlCels[frame];
+  }
   function strikeCel(p){
-    if(p.pose!==4||!p.chain||!strikeReady)return null;
+    if(p.id!==0||p.pose!==4||!p.chain||!strikeReady)return null;
     const n=Math.abs(p.chain);
     if(n===4){
       if(p.age<6)return p.chain<0?punches[7]:null;
@@ -96,14 +130,14 @@ const ArenaArt=(()=>{
       case DRAGON:return p.age<4?5:p.age<22?15:p.age<32?6:5;
       case WHEEL:return p.age<8?11:p.age<21?12:10;
       case ECLIPSE:return p.age<6?11:p.age<26?15:p.age<41?12:5;
-      case TRAPPED:case SEALED:case LIFTED:case REELING:case KNOCKED:return 13;
+      case FROZEN:case ROOTED:case ICE_LIFT:case TRAPPED:case SEALED:case LIFTED:case REELING:case KNOCKED:return 13;
       case 1:return 2+Math.floor((p.stride??p.age)/strideTicks)%2;
       case 2:return 4;
       case 3:return p.age<3?5:6;
       case 4:return Math.abs(p.chain)===4?(p.age<6?11:p.age<=17?9:10):p.age<3?8:p.age<=7?9:10;
       case 5:return p.age<2?6:7;
       case 6:case 11:case 12:case 13:{
-        const kind=Arena.heroes[p.id].moves[Arena.casts.indexOf(p.pose)].kind;
+        const kind=Arena.movesFor(p)[Arena.casts.indexOf(p.pose)].kind;
         if(kind>Arena.Wave)return p.age<6?11:15;
         if(kind===Arena.Wave)return p.age<6?5:p.age<22?12:10;
         return p.age<(kind===Arena.Bolt?9:5)?11:p.age<21?12:10;
@@ -235,7 +269,7 @@ const ArenaArt=(()=>{
     const origin=running?runAnchors[p.id][k-2]/128:[.45,.45,0,0,.46,.47,.46,.31,.45,.44,.45,.46,.43,.50,.40,.48][k];
     const foot=[.98,.98,.98,.98,.98,.98,.83,.87,.96,.96,.96,.96,.97,.97,.97,.97][k];
     const hero=Arena.heroes[p.id],color=hero.color;
-    const skill=hero.moves[Arena.casts.indexOf(p.pose)];
+    const skill=Arena.movesFor(p)[Arena.casts.indexOf(p.pose)];
     if(p.hit!==lastHit[i]){
       lastHit[i]=p.hit;
       if(p.hit>=0&&tick-p.hit<10&&once(i,'hit',p.hit)){
@@ -243,7 +277,11 @@ const ArenaArt=(()=>{
         const n=Math.abs(p.blow||0);
         if(!n&&!fx.paintedHit(p,attacker))burst(x+28*p.dir,y-size*.54,blocked?'#63daff':'#ffb342',blocked?6:13);
         shake=Math.max(shake,n===4?11:n?n:blocked?1:p.damage>15?8:4);
-        if(n===4){
+        if(attacker.iceKit&&!blocked){
+          tone(n===4?1420:985,410,.085);
+          tone(n===4?190:145,48,n===4 ? .32 : .095);
+          if(n===4)tone(730,177,.24);
+        }else if(n===4){
           tone(186,43,.21);tone(p.blow>0?92:70,32,.34);tone(610,88,.067);
         }else if(n)tone(239-n*27,70-n*7,.062+.014*n);
         else if(blocked){tone(1020,570,.09);tone(630,285,.16);}
@@ -253,7 +291,9 @@ const ArenaArt=(()=>{
     const changed=lastPose[i]!==p.pose;
     lastPose[i]=p.pose;
     if((changed||p.pose===4&&p.chain)&&once(i,p.pose,tick-p.age)){
-      if(p.pose===ECLIPSE){
+      if(p.pose===FROZEN){tone(1290,380,.31);tone(350,74,.22);}
+      else if(p.iceKit&&p.pose===13){tone(245,1190,.52);tone(157,41,1.2);shake=5;}
+      else if(p.pose===ECLIPSE){
         tone(120,720,.55);tone(54,180,.63);
       }else if(p.pose===DRAGON)tone(140,950,.29);
       else if(p.pose===WHEEL)tone(710,160,.37);
@@ -274,7 +314,8 @@ const ArenaArt=(()=>{
     if(!result)fx.footwork(p,size,tick);
     if(!result)fx.blazeActor(p,size,tick,false);
     if(!result&&p.buffLeft&&!fx.buff(p,size,tick))aura(p,color,t);
-    if(!result&&skill&&!fx.cast(p,i,tick,size,skill))castEffect(p,skill,color,t);
+    if(!result)fx.iceActor(p,attacker,size,tick,jump,false);
+    if(!result&&!p.iceKit&&skill&&!fx.cast(p,i,tick,size,skill))castEffect(p,skill,color,t);
     if(image.complete&&image.naturalWidth){
       const w=image.naturalWidth/4,h=image.naturalHeight/4;
       g.save();
@@ -299,11 +340,11 @@ const ArenaArt=(()=>{
         g.translate(size*.09,0);g.rotate(.09);
       }else if(!result&&p.pose===ECLIPSE&&k===12){
         g.rotate(.25);
-      }else if(!result&&(p.pose===14||p.pose===15||p.pose===LIFTED)){
+      }else if(!result&&(p.pose===14||p.pose===15||p.pose===LIFTED||p.pose===ICE_LIFT)){
         g.translate(0,-size*.48);
         g.rotate(p.pose===15?.12*Math.sin(p.age*.32):-.76*Math.sin(Math.PI*p.age/p.lock));
         g.translate(0,size*.48);
-      }else if(!result&&p.pose===9&&p.age>=4&&p.age<=15){
+      }else if(!result&&!p.iceKit&&p.pose===9&&p.age>=4&&p.age<=15){
         const rise=Math.sin(Math.PI*(p.age-3)/13);
         g.translate(size*.12*rise,-size*.125*rise);
         if(p.id){
@@ -311,14 +352,23 @@ const ArenaArt=(()=>{
           g.rotate(-.45-.27*rise);
           g.translate(0,size*.38);
         }
-      }else if(!result&&p.pose===10&&k===7){
+      }else if(!result&&!p.iceKit&&p.pose===10&&k===7){
         g.translate(0,size*.12);
         g.rotate(.23);
       }else if(!result&&p.pose===4){
         g.translate(Math.sin(p.age*Math.PI/(Math.abs(p.chain)===4?26:hero.tempo))*size*.055,0);
       }
       const cel=!result&&strikeCel(p);
-      if(cel){
+      const casting=!result&&pearlCel(p);
+      if(casting){
+        const [sx,sy,sw,sh,cx,base]=casting,scale=size/425;
+        const pursuit=p.pose===4&&p.route===2&&p.chain===3;
+        const dy=pursuit?-size*.4*Math.sin(Math.PI*p.age/16):lift;
+        const lean=p.pose===4||skill?Math.sin(Math.min(1,p.age/15)*Math.PI):0;
+        g.translate(size*.06*lean,dy);g.rotate(.05*lean);
+        g.drawImage(mirror?opponentAtlas(poses):poses,sx,sy,sw,sh,
+          (sx-cx)*scale,(sy-base)*scale,sw*scale,sh*scale);
+      }else if(cel){
         const [sx,sy,sw,sh,cx,base]=cel,scale=size/425;
         const lunge=p.chain===3||p.chain===-3 ? size*.14 : 0;
         if(p.chain===-3)g.rotate(.145);
@@ -329,19 +379,23 @@ const ArenaArt=(()=>{
         g.drawImage(sheet,col*w,row*h,w,h,-size*origin,-size*foot+lift,size,size);
       }
       g.restore();
-      if(!result&&!fx.melee(p,size)&&(p.pose===9||p.pose===10))trail(p,color);
+      if(!result&&!p.iceKit&&!fx.melee(p,size)&&(p.pose===9||p.pose===10))trail(p,color);
     }
     if(!result)fx.blazeActor(p,size,tick,true);
+    if(!result)fx.iceActor(p,attacker,size,tick,jump,true);
     if(!result&&p.pose===15&&!fx.frozen(p,size,tick))dizzy(t);
     if(p.pose===2&&!result)fx.shield(p,size,tick);
     if(p.pose===16&&!result)fx.tired(p,size,tick);
     g.restore();
-    if(!result && p.y<20 && own && p.pose!==15 && p.pose!==TRAPPED && p.pose!==SEALED && p.pose!==KNOCKED && !p.fatigue){
+    if(!result && !(p.iceKit&&p.pose===4&&p.route===2&&p.chain===3) && p.y<20 && own && p.pose!==15 && p.pose!==TRAPPED && p.pose!==SEALED && p.pose!==KNOCKED && !p.fatigue){
       g.fillStyle='#ffed76';g.strokeStyle='#28142e';g.lineWidth=2;
       const top=y-size-5+Math.sin(t*.006)*3;
       g.beginPath();g.moveTo(x-10,top-13);g.lineTo(x+10,top-13);g.lineTo(x,top);g.closePath();g.fill();g.stroke();
     }
-    if(p.orb>=0&&!result)fx.projectile(p,floor,size,tick);
+    if(p.orb>=0&&!result){
+      if(p.iceKit)fx.iceFlight(p,floor,size,tick,jump);
+      else fx.projectile(p,floor,size,tick);
+    }
   }
   function damageNumber(p,x,y,tick){
     const age=tick-p.hit;
@@ -381,7 +435,7 @@ const ArenaArt=(()=>{
     return pair;
   }
   function draw(state,seat,t,dt){
-    fx.budget(dt,state.fighters[0].pose===13&&state.fighters[1].pose===13);
+    fx.budget(dt,state.fighters.every(p=>p.pose===13||p.storm));
     g.clearRect(0,0,1000,height);
     g.save();
     if(shake>0){g.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake=Math.max(0,shake-dt*.03);}
@@ -394,6 +448,7 @@ const ArenaArt=(()=>{
     if(!done){
       let dim=0;
       for(const p of state.fighters){
+        if(p.storm)dim=Math.max(dim,Math.min(1,p.storm/14));
         if(p.pose===13)dim=Math.max(dim,Math.min(1,(p.age+2)/6,(38-p.age)/14));
         if(p.pose===ECLIPSE)dim=Math.max(dim,Math.min(1,p.age/9,(eclipseDuration-p.age)/14));
       }
@@ -410,6 +465,7 @@ const ArenaArt=(()=>{
       const rise=(p.pose===DRAGON||p.pose===LIFTED) ? .78 : 1;
       return [x,floor-y*jump*rise];
     });
+    if(!done)for(const p of state.fighters)if(p.storm)fx.iceField(p,size,floor,tick,false);
     if(!done)for(let i=0;i<2;i++)fx.finisher(state.fighters[i],i,state.tick,size,floor);
     for(let i=0;i<2;i++)fx.prison(state.fighters[i],state.fighters[1-i],i,state.tick,size,floor,false,done,dt);
     for(const i of [1-seat,seat]){
@@ -417,6 +473,7 @@ const ArenaArt=(()=>{
       actor(p,i,...xy[i],t,result,i!==seat&&p.id===pair[seat].id,i===seat,tick,pair[1-i]);
     }
     for(let i=0;i<2;i++)fx.prison(state.fighters[i],state.fighters[1-i],i,state.tick,size,floor,true,done,dt);
+    if(!done)for(const p of state.fighters)if(p.storm)fx.iceField(p,size,floor,tick,true);
     if(!done)pair.forEach((p,i)=>{
       fx.impact(p,i,...xy[i],size,tick,pair[1-i]);
       damageNumber(p,...xy[i],tick);
@@ -445,11 +502,12 @@ const ArenaArt=(()=>{
     if(!done){
       g.globalCompositeOperation='source-over';
       state.fighters.forEach((p,i)=>{
-        const combo=p.pose===DRAGON?'烈焰升龙拳':p.pose===WHEEL?'焰轮囚阵':p.pose===ECLIPSE?'焰狱坠日':'';
+        const combo=p.iceKit&&p.pose===4&&p.chain===4?['','霜轮回旋','冰川升坠','飞雪折返'][p.route]:p.pose===DRAGON?'烈焰升龙拳':p.pose===WHEEL?'焰轮囚阵':p.pose===ECLIPSE?'焰狱坠日':'';
         if(p.pose!==13&&p.pose!==12&&!combo)return;
-        const hero=Arena.heroes[p.id],ult=p.pose===13||p.pose===ECLIPSE;
+        const ult=p.pose===13||p.pose===ECLIPSE;
         let x=i===seat?290:710;
         const target=state.fighters[1-i];
+        if(p.iceKit)x=p.pose===4?(i===seat?428:572):target.x<500?710:290;
         if(p.pose===DRAGON)x=p.x<500?745:255;
         if(p.pose===ECLIPSE)x=target.x<500?710:290;
         const y=height*.273;
@@ -458,9 +516,9 @@ const ArenaArt=(()=>{
         const band=g.createLinearGradient(-125,0,125,0);
         band.addColorStop(0,'transparent');band.addColorStop(.5,'#110c27');band.addColorStop(1,'transparent');
         g.fillStyle=band;g.fillRect(-125,-30,250,43);
-        g.fillStyle=hero.color;g.fillRect(-71,10,142,2);
+        g.fillStyle=Arena.heroes[p.id].color;g.fillRect(-71,10,142,2);
         g.fillStyle=ult?'#fff0a3':'#e1fffc';g.textAlign='center';g.font='900 26px sans-serif';
-        g.fillText((ult?'奥义  ':'秘技  ')+(combo||hero.moves[ult?3:2].name),0,0);g.restore();
+        g.fillText((ult?'奥义  ':p.pose===4?'':'秘技  ')+(combo||Arena.movesFor(p)[ult?3:2].name),0,0);g.restore();
       });
     }
     g.globalAlpha=.7;

@@ -41,6 +41,8 @@ void main() {
       'crowns.webp',
       'solar.webp',
       'strikes.webp',
+      'pearl-ice.webp',
+      'pearl-poses.webp',
       'cover.webp',
       'pk.webp',
       for (final hero in ArenaFighter.values) ...[

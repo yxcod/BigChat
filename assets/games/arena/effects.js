@@ -62,7 +62,7 @@ function arenaEffects(g,glow){
       return;
     }
     const [sx,sy,sw,sh]=crops[id],scale=solar.img.naturalWidth/1254;
-    const t=front==null?0:id===2?.45:.58;
+    const t=front==null?0:id===2 ? .45:.58;
     const offset=front?t:0,part=front===false?t:1-offset;
     g.globalAlpha=clamp(opacity);
     if(angle){g.save();g.translate(x,y);g.rotate(angle);x=y=0;}
@@ -175,6 +175,7 @@ function arenaEffects(g,glow){
   // No timers or particle objects. A single world-space anchor per seat
   // survives the recovery animation. Rewinds and cancelled casts drop it.
   function finisher(p,i,tick,size,floor){
+    if(p.iceKit)return;
     const active=p.pose===13;
     let mark=ultimates[i];
     if(active){
@@ -431,7 +432,7 @@ function arenaEffects(g,glow){
     tile(lance,-13,0,111,60+5*pulse);
   }
   function frozen(p,size,tick){
-    if(!elements.ready||p.lock!==Arena.heroes[1].moves[3].control)return false;
+    if(!elements.ready||p.lock!==Arena.legacyIce[3].control)return false;
     const u=clamp((p.age+1)/7),fade=clamp((p.lock-p.age)/11);
     g.save();g.scale(size/150,size/150);
     if(!lean)tile(mist,0,-24,204,68+10*Math.sin(tick*.2),fade*.8);
@@ -572,6 +573,7 @@ function arenaEffects(g,glow){
   // Keep the burst anchored at contact rather than dragging it with knockback.
   function impact(p,i,x,y,size,tick,attacker){
     const age=tick-p.hit;
+    if(attacker.iceKit&&p.hit>=0&&!p.blocked&&age>=0)return iceImpact(p,i,x,y,size,age,attacker);
     if(p.blow&&!p.blocked&&age>=0)return strikeImpact(p,i,x,y,size,age,attacker);
     if(p.hit<0||age<0||age>=17||(p.pose===LIFTED&&age>5))return;
     const block=p.blocked??!p.damage;
@@ -585,7 +587,7 @@ function arenaEffects(g,glow){
     const scale=size/150*(block ? .76 : heavy ? 1.18 : .9);
     g.save();g.translate(origin.x,origin.y);g.scale(scale*origin.dir,scale);
     if(paintedHit(p,attacker)){
-      const ultimate=attacker.id<2&&p.damage===Arena.heroes[attacker.id].moves[3].damage;
+      const ultimate=attacker.id<2&&p.damage===Arena.movesFor(attacker)[3].damage;
       const radius=attacker.id===4||ultimate?98+pop*112:55+pop*54;
       if(attacker.id===0){
         tile(flare,0,-14*pop,radius*1.17,radius,out);
@@ -759,5 +761,192 @@ function arenaEffects(g,glow){
   function reset(){
     aftermath.fill(null);impactOrigins.fill(null);paths.fill(null);ultimates.fill(null);lean=0;
   }
-  return {budget,blazeActor,prison,finisher,buff,melee,paintedCast,paintedHit,cast,frozen,shield,impact,tired,footwork,projectile,dash,crest,reset};
+  // Effects are sampled from the combat clock. No particle history to replay
+  // after a correction, and no extra animation or network timers.
+  const pearl=loadSheet('pearl-ice.webp');
+  const iceTiles=[
+    [16,10,293,291],[320,1,303,304],[700,0,179,303],
+    [0,312,308,282],[315,312,308,274],[629,307,312,278],
+    [15,602,285,321],[309,598,312,312],[628,657,312,188]
+  ];
+  const {FROZEN,ROOTED}=Arena.frost;
+  function iceTile(id,x,y,w,h,opacity=1,angle=0){
+    if(opacity<=0||w<=0||h<=0)return;
+    g.save();
+    g.globalAlpha=clamp(opacity);
+    if(pearl.ready){
+      const [sx,sy,sw,sh]=iceTiles[id];
+      g.translate(x,y);g.rotate(angle);
+      g.drawImage(pearl.img,sx,sy,sw,sh,-w/2,-h/2,w,h);
+    }else if(id===0||id===2||id===6){
+      glow(x,y,w*.74,'#56faff');
+      g.fillStyle='#c0faff';g.beginPath();g.ellipse(x,y,w*.32,h*.36,angle,0,tau);g.fill();
+    }
+    g.restore();
+  }
+  function sphere(x,y,d,t,alpha=1){
+    g.save();
+    g.globalAlpha=alpha;
+    glow(x,y,d*.91,'#29cfff');
+    iceTile(0,x,y,d,d,alpha,t*.047);
+    if(!lean){
+      g.globalCompositeOperation='lighter';
+      glow(x-d*.21,y-d*.27,d*.16,'#bfffff');
+      for(let j=0;j<3;j++){
+        const a=t*.072+j*tau/3;
+        iceTile(2,x+d*.56*Math.cos(a),y+d*.46*Math.sin(a),d*.12,d*.22,.9*alpha,a);
+      }
+    }
+    g.restore();
+  }
+  function iceActor(p,other,size,tick,jump,front){
+    const a=p.age,s=size;
+    if(front){
+      if(p.pose===FROZEN||p.pose===ROOTED){
+        const frozen=p.pose===FROZEN;
+        const k=clamp(Math.min((a+2)/6,(p.lock-a)/7));
+        iceTile(frozen?6:5,0,-s*(frozen ? .5:.14)*k,s*(frozen?1.27:.84),s*(frozen?1.21:.41)*k,frozen ? .72:.95);
+        iceTile(7,0,-s*.12,s*1.3,s*.55,k*.7);
+      }else if(p.mark||p.chill){
+        iceTile(7,0,-s*.11,s*1.08,s*.58,.7);
+        if(p.mark)iceTile(1,0,-s*.44,s*.39,s*.39,.92,tick*.045);
+      }
+    }
+    if(!p.iceKit||p.pose===8)return;
+    if(p.pose===11){
+      const k=clamp(Math.min((a+1)/7,(30-a)/9)),phase=a*.65;
+      const rx=30+144*k,ry=s*(.1+.22*k),cy=-s*.43;
+      // Project the two halves separately so the orbit passes behind her.
+      g.save();g.translate(0,cy);g.scale(rx,ry);
+      iceTile(3,0,0,2.32,2.32,k*(front ? .86:.62),front?-1.57:1.57);
+      if(!lean)iceTile(3,0,0,2.02,1.45,k*.6,(front?-1.57:1.57)+.28*Math.sin(phase));
+      g.restore();
+      if(!front)iceTile(1,0,0,rx*2.2,ry*1.85,k*.9);
+      for(let j=lean?1:4;j>=0;j--){
+        const u=phase-j*.29;
+        if((Math.sin(u)>0)!==front)continue;
+        const x=rx*Math.cos(u),y=cy+ry*Math.sin(u);
+        if(!j)sphere(x,y,s*.31,tick);
+        else iceTile(0,x,y,s*.27,s*.27,.5-j*.085,u);
+      }
+      return;
+    }
+    if(!front)return;
+    const bob=Math.sin(tick*.088)*s*.028;
+    let x=-s*.26,y=-s*.685+bob,d=s*.255;
+    if(p.pose===13||p.storm){
+      if(p.pose===13&&a<9){
+        const k=a/9;
+        sphere(x*(1-k),y-s*.52*k,d+s*.36*k,tick);
+      }
+      if(p.pose===13||p.pose<4)return;
+    }
+    if(p.pose===4||p.pose===5||p.pose===9||p.pose===10){
+      const n=p.chain||1,route=p.route||1,heavy=n===4;
+      const start=heavy?6:p.pose===10?5:p.pose===9?4:3;
+      const reach=route===3?155:130;
+      const dist=Math.max(58,Math.min(reach,(other.x-p.x)*p.dir));
+      const extend=clamp(a/start);
+      const overShoulder=p.pose===4&&route===3&&n===2&&p.connected;
+      const back=overShoulder?0:clamp((a-start-(heavy?6:3))/(heavy?11:8));
+      const k=extend*(1-back),arc=Math.sin(k*Math.PI);
+      let tx=dist,ty=-s*.52+(p.y-other.y)*jump;
+      if(p.pose===10||p.pose===4&&((route===1&&n===2)||(route===2&&n===1)))ty=-s*.14;
+      if(p.pose===9||p.pose===4&&route===2&&n===2)ty=-s*(.15+clamp((a-start+1)/5)*.7);
+      if(p.pose===4&&route===2&&heavy)ty=-s*.08;
+      if(p.pose===4&&route===3&&n===2)tx+=42;
+      if(p.pose===4&&route===3&&n===3){
+        const over=1-back;
+        x+=(dist+56-x)*over;y-=s*.16*over;tx=dist-12;
+      }
+      if(p.pose===4&&route===3&&heavy)ty=-s*.19;
+      x+=(tx-x)*k;
+      y+=(ty-y)*k;
+      if(route===3&&n===2)y-=arc*s*.67;
+      if(route===2&&heavy)y-=arc*s*.68;
+      if(route===1&&n===3)y-=arc*s*.38;
+      d+=s*k*(heavy ? .18:.025);
+      if(k>.18){
+        const angle=route===2&&heavy?1.18:route===3&&n===3?Math.PI:ty<-.66*s?-.56:0;
+        iceTile(8,x-40*Math.cos(angle),y-40*Math.sin(angle),100,d*1.25,k*.84,angle);
+        if(n===3||heavy)iceTile(3,x,y,d*2.05,d*1.72,k*.75,a*.37);
+      }
+    }else if((p.pose===6||p.pose===12)&&a<9){
+      const k=a/9;
+      x+=(50-x)*k;y+=(-(p.pose===12?68:78)*jump-y)*k;
+      y-=Math.sin(k*Math.PI)*s*(p.pose===12 ? .52:.12);
+      d+=k*10;
+      iceTile(1,x,y,d*1.55,d*1.55,k*.76,-a*.18);
+    }else if(p.orb>=0)return;
+    else if(p.pose===1||p.pose===3){x=-s*.34;y=-s*.57+bob;}
+    else if(p.pose===2){x=s*.32;y=-s*.49;}
+    else if(p.pose!==0&&p.pose!==6&&p.pose!==12){x=-s*.38;y=-s*.46+bob;}
+    sphere(x,y,d,tick);
+  }
+  function iceFlight(p,floor,size,tick,jump){
+    const skip=p.orbSlot===2,recall=skip&&p.returning;
+    const catchUp=p.returning?clamp(1-Math.abs(p.orb-p.x)/65):0;
+    const y=floor-p.orbY*jump-catchUp*(size*.68-p.orbY*jump),d=size*(recall ? .17:.32);
+    g.save();g.translate(p.orb-catchUp*size*.26*p.dir,y);g.scale(p.orbDir,1);
+    if(skip&&!recall&&p.orbY<37){
+      const k=1-(p.orbY-14)/23;
+      iceTile(4,0,floor-y-6,85,29,k);
+    }
+    const slope=skip&&!recall?Math.atan2(-p.orbVy*jump,7):0;
+    g.rotate(slope);
+    const tail=skip&&!recall?Math.min(2.9,.6+(p.orbY-14)/28):2.9;
+    iceTile(8,-d*tail*.36,0,d*tail,d*1.15,recall ? .45:.95);
+    if(!lean&&tail>2)iceTile(7,-d*1.24,0,d*2.8,d*1.19,.46);
+    if(p.returning&&!skip)iceTile(1,0,0,d*1.69,d*1.69,.88,-tick*.09);
+    sphere(0,0,d,tick,recall ? .62:1);
+    g.restore();
+  }
+  function iceField(p,size,floor,tick,front){
+    if(!p.storm)return;
+    const age=Arena.frost.stormTicks-p.storm,k=clamp(Math.min((age+5)/12,p.storm/14));
+    const x=p.zone,s=size,r=Arena.heroes[1].moves[3].power;
+    if(!front){
+      const t=clamp(age/21),cx=p.x+(x-p.x)*t,cy=floor-s*(1.15+.065*t);
+      const d=s*(.73+.085*Math.sin(age*.14))*k;
+      iceTile(7,x,floor-s*.86,r*2.85,s*2.4,k*.75);
+      iceTile(1,cx,cy,d*1.94,d*1.94,k*.88,-age*.046);
+      sphere(cx,cy,d,tick,k);
+      iceTile(1,x,floor,r*2.35,s*.59,k*.97);
+      iceTile(5,x,floor-s*.2,r*2.15,s*.71,k*.84);
+    }
+    // Each falling shard has an independent flight, contact and decay phase.
+    for(let j=front?1:0;j<(lean?5:9);j+=2){
+      const t=(age+j*11)%31;
+      const lane=(j*109+Math.floor((age+j*11)/31)*17)%277-138;
+      const h=s*(j%3===0 ? .71:.46),dx=x+lane;
+      if(t<23){
+        const u=t/23,px=dx+37*(1-u),py=floor-(floor-h*.8)*(1-u*(.62+.38*u))-h*.42;
+        if(!lean&&!front)iceTile(8,px+7,py-h*.63,h*1.63,h*.44,k*.68,1.76);
+        iceTile(2,px,py,h*.43,h,k*(front ? .8:1),.17);
+      }else{
+        const u=(t-23)/8;
+        iceTile(4,dx,floor-12,58+u*55,45+u*42,k*(1-u));
+      }
+    }
+    if(front)iceTile(7,x,floor-7,r*2.55,s*.44,k*.95);
+  }
+  function iceImpact(p,i,x,y,size,age,attacker){
+    const heavy=p.blow===4,life=heavy?23:10;
+    if(age>=life)return;
+    if(impactOrigins[i]?.tick!==p.hit){
+      const low=heavy&&attacker.route!==1||attacker.pose===10;
+      impactOrigins[i]={tick:p.hit,x,y:y-size*(low ? .14:.51)};
+    }
+    const o=impactOrigins[i],u=age/life,k=1-u;
+    const d=size*(heavy?1.22:.49)*(.75+.65*Math.sin(u*2.4));
+    iceTile(4,o.x,o.y,d,d*.91,k);
+    if(!heavy)return;
+    if(attacker.route===1)iceTile(3,o.x,o.y,d*1.42,d,k*.87,Math.PI+u*1.8);
+    else iceTile(5,o.x,o.y-d*.17,d*1.22,d*.8,k);
+    if(!lean)for(let j=0;j<7;j++){
+      const a=j*tau/7,r=size*(.24+.8*u);
+      iceTile(2,o.x+r*Math.cos(a),o.y+r*Math.sin(a)+u*u*48,13,34,k,a-1.57);
+    }
+  }
+  return {iceActor,iceField,iceFlight,budget,blazeActor,prison,finisher,buff,melee,paintedCast,paintedHit,cast,frozen,shield,impact,tired,footwork,projectile,dash,crest,reset};
 }

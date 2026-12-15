@@ -295,7 +295,8 @@ test('ultimates apply damage, long control, armor, speed, burst or capped healin
     assert.deepEqual([a.rage,a.pose],[0,13]);
     advance(m,11);
     if(id===0)assert.deepEqual([b.hp,b.pose],[212,14]);
-    if(id===1||id===6)assert.ok(b.pose===15&&b.lock>=78);
+    if(id===1)assert.ok(b.pose===0&&b.chill&&!b.mark&&a.storm);
+    if(id===6)assert.ok(b.pose===15&&b.lock>=78);
     if(id===2){
       advance(m,30);advance(m,8,0,UP|HIT);
       assert.deepEqual([a.pose,a.hp],[0,a.maxHp-35-8]);
