@@ -1,13 +1,13 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../api/getInfoAPI.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_theme_context.dart';
 import '../../core/cache/app_image_cache.dart';
+import '../../shared/widgets/photo_preview.dart';
 import '../../shared/widgets/user_avatar.dart';
 import '../../core/media/video_media.dart';
 import '../../features/moments/data/moments_repository.dart';
@@ -479,7 +479,6 @@ class _ProfilePageState extends State<ProfilePage>
   }
 
   Widget _buildPreviewImage(String path) {
-    final previewUrl = AppImageCache.thumbnailUrl(path);
     final fallback = ColoredBox(
       color: context.appSearchBackground,
       child: Icon(Icons.broken_image_outlined, color: context.appTextSecondary),
@@ -487,12 +486,10 @@ class _ProfilePageState extends State<ProfilePage>
     return ClipRRect(
       borderRadius: BorderRadius.circular(11),
       child: path.startsWith('http://') || path.startsWith('https://')
-          ? CachedNetworkImage(
-              cacheManager: AppImageCache.manager,
-              imageUrl: previewUrl,
-              cacheKey: AppImageCache.cacheKey(previewUrl),
+          ? PhotoPreview(
+              image: AppImageCache.provider(path),
               fit: BoxFit.cover,
-              errorWidget: (_, _, _) => fallback,
+              errorBuilder: (_, _, _) => fallback,
             )
           : Image.file(
               File(path),

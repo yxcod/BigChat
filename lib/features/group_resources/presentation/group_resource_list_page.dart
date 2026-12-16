@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../../core/cache/app_image_cache.dart';
+import '../../../shared/widgets/photo_preview.dart';
 import '../../../core/media/chat_file_saver.dart';
 import '../../../core/media/chat_media_saver.dart';
 import '../../../core/media/video_media.dart';
@@ -513,14 +514,18 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
                 imageProvider: localPath == null
                     ? AppImageCache.provider(url)
                     : FileImage(File(localPath)),
-                previewProvider: _previewProvider(item, url),
+                previewProvider: localPath == null
+                    ? AppImageCache.thumbnailProvider(url)
+                    : null,
                 onSave: () => _save(item),
               ),
               onLongPress: () => _showResourceActions(item),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(8),
-                child: Image(
-                  image: _previewProvider(item, url),
+                child: PhotoPreview(
+                  image: localPath == null
+                      ? AppImageCache.provider(url)
+                      : FileImage(File(localPath)),
                   fit: BoxFit.cover,
                   errorBuilder: (_, _, _) => ColoredBox(
                     color: context.appSurface,
@@ -704,8 +709,10 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
     if (item.isImage) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(8),
-        child: Image(
-          image: _previewProvider(item, url),
+        child: PhotoPreview(
+          image: localPath == null
+              ? AppImageCache.provider(url)
+              : FileImage(File(localPath)),
           width: 48,
           height: 48,
           fit: BoxFit.cover,
@@ -747,13 +754,6 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
     final localPath = _validCoverPath(item);
     if (localPath != null) return localPath;
     return item.hasCover ? _repository.coverUrl(item.id) : null;
-  }
-
-  ImageProvider<Object> _previewProvider(GroupResource item, String url) {
-    final localPath = _validLocalPath(item);
-    return localPath == null
-        ? AppImageCache.thumbnailProvider(url)
-        : FileImage(File(localPath));
   }
 
   Widget _fileIcon(bool video) => Container(

@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_theme_context.dart';
 import '../../../core/cache/app_image_cache.dart';
+import '../../../shared/widgets/photo_preview.dart';
 import '../../../shared/widgets/fullscreen_image_viewer.dart';
 import '../../../utils/gloabl.dart';
 import '../data/merchant_review_image_uploader.dart';
@@ -476,7 +477,7 @@ class _CommentThumbnail extends StatelessWidget {
           borderRadius: BorderRadius.circular(9),
           child: SizedBox.square(
             dimension: 92,
-            child: Image(
+            child: PhotoPreview(
               image: imageProvider,
               fit: BoxFit.cover,
               errorBuilder: (_, _, _) => const ColoredBox(

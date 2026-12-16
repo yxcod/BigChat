@@ -29,6 +29,7 @@ class ServerMerchantReviewImageUploader implements MerchantReviewImageUploader {
     final uploaded = await _httpUtil.uploadImageFile(
       imageName,
       localPath,
+      cachePhoto: true,
       userName: authorId,
     );
     if (!uploaded) throw Exception('服务器未接收图片');

@@ -8,19 +8,24 @@ import 'package:flutter_base/shared/widgets/chat_image_bubble.dart';
 import 'package:flutter_base/shared/widgets/fullscreen_image_viewer.dart';
 import 'package:flutter_base/utils/gloabl.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../support/photo_cache.dart';
 
 void main() {
   for (final group in [false, true]) {
     testWidgets(
       '${group ? "group" : "private"} photo opens original only on tap',
       (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        final requests = installPhotoCache();
         final global = GlobalUtil();
         global.userName = 'viewer';
         global.token = 'test';
         addTearDown(global.resetSessionState);
         final message = Message(
           msgId: 1,
-          content: 'old photo.jpg',
+          content: 'old photo $group.jpg',
           isMe: false,
           senderId: 'sender',
           time: '12:00',
@@ -47,6 +52,7 @@ void main() {
                 onQuote: () {},
               );
         await tester.pumpWidget(MaterialApp(home: Scaffold(body: bubble)));
+        await tester.pump();
         final tile = find.byType(ChatImageBubble);
         final provider =
             tester.widget<ChatImageBubble>(tile).imageProvider
@@ -57,6 +63,7 @@ void main() {
           'thumb': '1',
         });
         expect(find.byType(FullscreenImageViewer), findsNothing);
+        expect(requests.urls, [provider.url]);
         await tester.tap(tile);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 210));
@@ -69,6 +76,21 @@ void main() {
           original,
         );
         expect(viewer.imageProvider, isNot(provider));
+        expect(requests.urls, [provider.url, original]);
+        Navigator.of(tester.element(find.byType(FullscreenImageViewer))).pop();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pump();
+        await waitForPhoto(
+          tester,
+          () =>
+              tester.widget<ChatImageBubble>(tile).imageProvider is ResizeImage,
+        );
+        expect(
+          tester.widget<ChatImageBubble>(tile).imageProvider,
+          isA<ResizeImage>(),
+        );
+        expect(requests.urls, [provider.url, original]);
       },
     );
   }

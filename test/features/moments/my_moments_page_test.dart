@@ -6,6 +6,8 @@ import 'package:flutter_base/features/moments/presentation/my_moments_page.dart'
 import 'package:flutter_base/shared/widgets/fullscreen_image_viewer.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/photo_cache.dart';
+
 void main() {
   testWidgets('page displays only the current user moments', (tester) async {
     final repository = LocalMomentsRepository();
@@ -135,6 +137,7 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(800, 1400));
     addTearDown(() => tester.binding.setSurfaceSize(null));
+    final requests = installPhotoCache();
     const url =
         'https://server/api/image/download?userName=friend&imageName=legacy.png&key=abc';
     final repository = LocalMomentsRepository();
@@ -178,6 +181,16 @@ void main() {
     expect((viewer.imageProvider as CachedNetworkImageProvider).url, url);
     expect(viewer.imageProvider, isNot(preview));
     expect(viewer.onSave, isNotNull);
+    Navigator.of(tester.element(find.byType(FullscreenImageViewer))).pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    await waitForPhoto(tester, () {
+      final updated = tester.widget<Image>(
+        find.descendant(of: tile, matching: find.byType(Image)),
+      );
+      return updated.image is ResizeImage;
+    });
+    expect(requests.urls, [preview.url, url]);
   });
 
   testWidgets('friend moment media offers a bottom save action', (

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_theme_context.dart';
 import '../../../core/cache/app_image_cache.dart';
+import '../../../shared/widgets/photo_preview.dart';
 import '../../../shared/widgets/fullscreen_image_viewer.dart';
 import '../../../utils/gloabl.dart';
 import '../data/baidu_poi_search_client.dart';
@@ -382,7 +383,7 @@ class _MerchantGalleryState extends State<_MerchantGallery> {
                   ),
                   child: Hero(
                     tag: heroTag,
-                    child: Image(
+                    child: PhotoPreview(
                       image: provider,
                       width: double.infinity,
                       fit: BoxFit.cover,

@@ -48,12 +48,12 @@ class _ChatImageBubbleState extends State<ChatImageBubble> {
     _imageSize = null;
     _stream = stream;
     _listener = ImageStreamListener((info, _) {
-      if (!mounted) return;
       final size = Size(
         info.image.width.toDouble(),
         info.image.height.toDouble(),
       );
-      if (size.width > 0 && size.height > 0) {
+      info.dispose();
+      if (mounted && size.width > 0 && size.height > 0 && size != _imageSize) {
         setState(() => _imageSize = size);
       }
     }, onError: (_, _) {});

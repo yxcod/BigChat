@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_theme_context.dart';
 import '../../../core/cache/app_image_cache.dart';
+import '../../../shared/widgets/photo_preview.dart';
 import '../../../shared/widgets/fullscreen_image_viewer.dart';
 import '../../../utils/gloabl.dart';
 import '../../../utils/storageUtil.dart';
@@ -723,7 +724,7 @@ class _MerchantUploadedImageCarouselState
                       borderRadius: BorderRadius.circular(13),
                       child: Hero(
                         tag: heroTag,
-                        child: Image(
+                        child: PhotoPreview(
                           image: provider,
                           width: double.infinity,
                           fit: BoxFit.cover,

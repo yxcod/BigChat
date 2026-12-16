@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_theme_context.dart';
 import '../../../core/cache/app_image_cache.dart';
+import '../../../shared/widgets/photo_preview.dart';
 import '../../../shared/widgets/user_avatar.dart';
 import '../../user_space/presentation/space_cover.dart';
 import '../../../core/media/video_media.dart';
@@ -1305,7 +1306,7 @@ class _MomentMediaGrid extends StatelessWidget {
         );
       } else {
         await const ChatMediaSaver().saveImage(
-          source: path,
+          source: _existingLocal(localPaths, path) ?? path,
           fileName: _fileName(path),
         );
       }
@@ -1390,13 +1391,15 @@ class _MomentMediaGrid extends StatelessWidget {
                     onLongPress: () => _showSaveMenu(context, path),
                   );
                 }
-                final remote = _isRemote(path);
-                final preview = remote
-                    ? AppImageCache.thumbnailProvider(path)
-                    : FileImage(File(path));
+                final local = _isRemote(path)
+                    ? _existingLocal(localPaths, path)
+                    : path;
+                final original = local == null
+                    ? AppImageCache.provider(path)
+                    : FileImage(File(local));
                 return GestureDetector(
                   key: ValueKey('moment_image_$index'),
-                  onTap: () => remote
+                  onTap: () => local == null
                       ? showFullscreenPhoto(
                           context,
                           path,
@@ -1404,14 +1407,14 @@ class _MomentMediaGrid extends StatelessWidget {
                         )
                       : showFullscreenImage(
                           context,
-                          imageProvider: preview,
+                          imageProvider: original,
                           onSave: () => _save(context, path),
                         ),
                   onLongPress: () => _showSaveMenu(context, path),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(7),
-                    child: Image(
-                      image: preview,
+                    child: PhotoPreview(
+                      image: original,
                       fit: BoxFit.cover,
                       errorBuilder: (_, _, _) => ColoredBox(
                         color: context.appSearchBackground,

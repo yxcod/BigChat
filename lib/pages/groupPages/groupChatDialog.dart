@@ -29,6 +29,7 @@ import '../../api/groupChatRecordAPI.dart';
 import '../../utils/user_profile_navigator.dart';
 import '../../features/chat/domain/chat_message_mapper.dart';
 import '../../core/cache/app_image_cache.dart';
+import '../../shared/widgets/photo_preview.dart';
 import '../../shared/widgets/user_avatar.dart';
 import '../../core/config/refresh_intervals.dart';
 import '../../core/media/app_media_url.dart';
@@ -659,6 +660,7 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
       await HttpUtil().uploadImageFile(
         imageName,
         imageFile.path,
+        cachePhoto: true,
         queryParameters: _privacy.enabled ? {'privacy': '1'} : null,
         cancelToken: cancelToken,
       );
@@ -2958,19 +2960,23 @@ class GroupMessageBubble extends StatelessWidget {
     final imageUrl = _resolveImageUrl();
     return GestureDetector(
       onTap: () => showFullscreenPhoto(context, imageUrl),
-      child: ChatImageBubble(
-        imageProvider: AppImageCache.thumbnailProvider(imageUrl),
-        borderRadius: BorderRadius.only(
-          topLeft: const Radius.circular(16),
-          topRight: const Radius.circular(16),
-          bottomLeft: message.isMe
-              ? const Radius.circular(16)
-              : const Radius.circular(4),
-          bottomRight: message.isMe
-              ? const Radius.circular(4)
-              : const Radius.circular(16),
+      child: PhotoPreview(
+        image: AppImageCache.provider(imageUrl),
+        placeholder: const SizedBox(width: 160, height: 120),
+        builder: (provider) => ChatImageBubble(
+          imageProvider: provider,
+          borderRadius: BorderRadius.only(
+            topLeft: const Radius.circular(16),
+            topRight: const Radius.circular(16),
+            bottomLeft: message.isMe
+                ? const Radius.circular(16)
+                : const Radius.circular(4),
+            bottomRight: message.isMe
+                ? const Radius.circular(4)
+                : const Radius.circular(16),
+          ),
+          maxWidth: MediaQuery.of(context).size.width * 0.6,
         ),
-        maxWidth: MediaQuery.of(context).size.width * 0.6,
       ),
     );
   }

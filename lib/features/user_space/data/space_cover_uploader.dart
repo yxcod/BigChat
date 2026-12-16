@@ -32,6 +32,7 @@ class ServerSpaceCoverUploader implements SpaceCoverUploader {
     final success = await _httpUtil.uploadImageFile(
       name,
       localPath,
+      cachePhoto: true,
       userName: ownerUserName,
     );
     if (!success) throw Exception('封面上传失败');

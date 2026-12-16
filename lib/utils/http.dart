@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import './gloabl.dart';
 import '../core/network/app_connection_monitor.dart';
 import '../core/media/voice_message.dart';
+import '../core/cache/app_image_cache.dart';
 
 class HttpUtil {
   static final HttpUtil _instance = HttpUtil._internal();
@@ -194,6 +195,7 @@ class HttpUtil {
   Future<bool> uploadImageFile(
     String imageName,
     String filePath, {
+    bool cachePhoto = false,
     String? userName,
     Map<String, dynamic>? queryParameters,
     Options? options,
@@ -205,15 +207,30 @@ class HttpUtil {
       filename: imageName,
       contentType: _imageMediaType(imageName),
     );
-    return _uploadImageMultipart(
+    final owner = userName ?? _globalUtil.userName;
+    final uploaded = await _uploadImageMultipart(
       imageName,
       file,
-      userName: userName,
+      userName: owner,
       queryParameters: queryParameters,
       options: options,
       cancelToken: cancelToken,
       onSendProgress: onSendProgress,
     );
+    // Seed only normal photo uploads. The request's privacy flag is fixed
+    // even if the chat switches modes while the upload is in flight.
+    if (uploaded &&
+        cachePhoto &&
+        queryParameters?['privacy']?.toString() != '1' &&
+        owner != null &&
+        owner == _globalUtil.userName &&
+        _globalUtil.token != null) {
+      await AppImageCache.cacheUploadedFile(
+        _globalUtil.getImageURL(owner, imageName),
+        filePath,
+      );
+    }
+    return uploaded;
   }
 
   Future<bool> uploadImage(

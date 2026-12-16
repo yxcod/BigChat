@@ -9,6 +9,7 @@ import '../../features/user_space/presentation/space_cover.dart';
 import '../../shared/widgets/user_avatar.dart';
 import '../../app/theme/app_theme_context.dart';
 import '../../core/cache/app_image_cache.dart';
+import '../../shared/widgets/photo_preview.dart';
 import '../../features/moments/data/moments_repository.dart';
 import '../../features/moments/data/server_moments_repository.dart';
 import '../../features/moments/domain/moment.dart';
@@ -666,8 +667,8 @@ class _FriendDetailPageState extends State<FriendDetailPage>
                         child: ClipRRect(
                           key: ValueKey('friend_moment_preview_image_$index'),
                           borderRadius: BorderRadius.circular(10),
-                          child: Image(
-                            image: AppImageCache.thumbnailProvider(
+                          child: PhotoPreview(
+                            image: AppImageCache.provider(
                               previewImages[index],
                             ),
                             fit: BoxFit.cover,

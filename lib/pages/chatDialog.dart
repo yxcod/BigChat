@@ -18,6 +18,7 @@ import '../utils/http.dart';
 import '../utils/user_profile_navigator.dart';
 import '../utils/presence_event.dart';
 import '../core/cache/app_image_cache.dart';
+import '../shared/widgets/photo_preview.dart';
 import '../shared/widgets/user_avatar.dart';
 import '../shared/widgets/app_back_button.dart';
 import '../shared/widgets/chat_more_actions_sheet.dart';
@@ -384,6 +385,7 @@ class _ChatDialogPageState extends State<ChatDialogPage>
       await HttpUtil().uploadImageFile(
         imageName,
         imageFile.path,
+        cachePhoto: true,
         queryParameters: _privacy.enabled ? {'privacy': '1'} : null,
         cancelToken: cancelToken,
       );
@@ -2428,9 +2430,13 @@ class MessageBubble extends StatelessWidget {
 
   Widget _buildImageMessage() {
     final imageURL = _resolveImageUrl();
-    return ChatImageBubble(
-      imageProvider: AppImageCache.thumbnailProvider(imageURL),
-      borderRadius: BorderRadius.zero,
+    return PhotoPreview(
+      image: AppImageCache.provider(imageURL),
+      placeholder: const SizedBox(width: 160, height: 120),
+      builder: (provider) => ChatImageBubble(
+        imageProvider: provider,
+        borderRadius: BorderRadius.zero,
+      ),
     );
   }
 
