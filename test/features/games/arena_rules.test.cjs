@@ -16,6 +16,7 @@ test('stopping the bot cancels pending inputs, active dashes and projectiles onl
   for(const id of [0,1]){
     const m=new Match(4,id);
     const [player,cpu]=m.fighters;
+    player.voltKit=false; // Legacy uppercut wave launches the test dummy.
     advance(m,countdown);
     advance(m,10,0,SKILL);
     assert.ok(id===0?cpu.x<735:cpu.orb>=0);
@@ -54,7 +55,7 @@ test('countdown, a brief jump attack between ticks, and guard', () => {
   assert.equal(b.hp, 266);
   advance(m, 35);
   advance(m, 200, RIGHT | HIT, RIGHT);
-  assert.equal(b.hp, 266-4*2); // Follow-through now brings the fourth punch into range.
+  assert.equal(b.hp, 266-7*2); // The longer reach allows three more guarded hits.
   assert.equal(b.blocked, true);
   assert.equal(a.rage,0);
 });
@@ -103,11 +104,11 @@ test('ice projectile and dash have distinct ranges, time wins one round only', (
   const [a, b] = m.fighters;
   advance(m, countdown);
   advance(m, 48, 0, SKILL);
-  assert.equal(a.hp, 247);
+  assert.equal(a.hp, 245);
   assert.equal(b.cool, 3*rate-47);
   advance(m, 55, RIGHT);
   advance(m, 23, SKILL);
-  assert.equal(b.hp, 258);
+  assert.equal(b.hp, 255);
   advance(m, endTick-m.tick);
   assert.deepEqual([m.roundWinner, m.winnerSeat], [0, -2]);
 });
@@ -200,7 +201,7 @@ test('only damaging grounded normals build rage, independent of projectile landi
   advance(miss,20);
   advance(miss,30,SKILL);
   advance(miss,20,HIT);
-  assert.equal(miss.fighters[1].hp,247);
+  assert.equal(miss.fighters[1].hp,245);
   assert.equal(miss.fighters[0].rage,0);
 });
 
@@ -218,7 +219,7 @@ test('rage caps at five normals and a held premature ultimate cannot auto-fire',
   advance(m,1);
   assert.deepEqual([a.rage,a.canUlt,a.pose],[0,false,13]);
   advance(m,40,ULT);
-  assert.equal(b.hp,265-(9+10+12+20+9+10)-53);
+  assert.equal(b.hp,265-(10+11+13+24+10+11)-60);
   assert.equal(a.rage,0);
 });
 
@@ -240,25 +241,28 @@ test('control costs 15 rage, interrupts input and never chains through recovery 
   }
 });
 
-test('all seven heroes share the primary button cooldown across directional variants', () => {
-  assert.equal(heroes.length,7);
+test('all eleven heroes share the primary button cooldown across directional variants', () => {
+  assert.equal(heroes.length,11);
   for(const hero of heroes.keys()){
-    const moves=[[SKILL,6],[LOW|SKILL,12]];
+    const moves=hero===5?[[SKILL,35],[LEFT|SKILL,36]]:[[SKILL,6],[LOW|SKILL,hero===3||hero===4||hero===7||hero===8?6:12]];
+    if(hero===4)moves.push([LEFT|SKILL,31]);
     if(hero===0)moves.push([UP|SKILL,17]);
     const duration=heroes[hero].moves[0].cooldown;
     for(const [first,start] of moves)for(const [next,end] of moves){
       const m=new Match(hero,1),f=m.fighters[0];
       advance(m,countdown);
       advance(m,1,first);
-      assert.deepEqual([f.pose,f.cool,f.altCool],[start,duration,0]);
-      advance(m,40);
+      // Shen starts sober (Ghost). The drink below changes the next cast to four blades.
+      assert.deepEqual([f.pose,f.cool,f.altCool],[hero===8?48:start,duration,0]);
+      const recovery=hero===5?48:40;
+      advance(m,recovery);
       advance(m,1,next);
-      assert.deepEqual([f.pose,f.cool],[0,duration-41]);
+      assert.deepEqual([f.pose,f.cool],[next&LEFT?1:0,duration-recovery-1]);
       advance(m,1,ALT);
-      assert.deepEqual([f.pose,f.cool,f.altCool],[11,duration-42,heroes[hero].moves[1].cooldown]);
-      advance(m,duration-44);
+      assert.deepEqual([f.pose,f.cool,f.altCool],[hero===8?45:11,duration-recovery-2,heroes[hero].moves[1].cooldown]);
+      advance(m,duration-recovery-4);
       advance(m,1,next);
-      assert.deepEqual([f.pose,f.cool],[0,1]);
+      assert.deepEqual([f.pose,f.cool],[next&LEFT?1:0,1]);
       advance(m,1,next);
       assert.deepEqual([f.pose,f.cool],[end,duration]);
     }
@@ -294,7 +298,7 @@ test('ultimates apply damage, long control, rage, speed, burst or capped healing
     advance(m,1,ULT);
     assert.deepEqual([a.rage,a.pose],[0,13]);
     advance(m,11);
-    if(id===0)assert.deepEqual([b.hp,b.pose],[212,14]);
+    if(id===0)assert.deepEqual([b.hp,b.pose],[205,14]);
     if(id===1)assert.ok(b.pose===0&&b.chill&&!b.mark&&a.storm);
     if(id===6)assert.ok(b.pose===15&&b.lock>=78);
     if(id===2){
@@ -310,10 +314,10 @@ test('ultimates apply damage, long control, rage, speed, burst or capped healing
     }
     if(id===4){
       advance(m,30);advance(m,5,HIT);
-      assert.equal(b.damage,18);
+      assert.deepEqual([a.buff,a.cells,b.damage],[12,3,9]);
     }
     advance(m,450);
-    if(id===5)assert.equal(a.hp,a.maxHp);
+    if(id===5)assert.equal(a.hp,a.maxHp-35);
     assert.equal(a.buffLeft,0);
     assert.equal(a.buff,0);
   }
@@ -339,7 +343,7 @@ test('relative retreat switches sides and never blocks while attacking or in the
   assert.deepEqual([a.pose,b.pose],[2,2]);
   advance(m,1,RIGHT|HIT,LEFT|JUMP);
   assert.deepEqual([a.pose,b.pose],[4,3]);
-  advance(m,6,RIGHT,LEFT);
+  advance(m,2,RIGHT,LEFT);
   assert.equal(b.pose,3);
 });
 
@@ -360,7 +364,7 @@ test('four blocked hits give the defender 30 ticks to counter despite buffered i
   }
   assert.equal(a.canUlt,false);
   advance(m,4,ULT|JUMP|ALT,HIT);
-  assert.equal(a.hp,a.maxHp-9);
+  assert.equal(a.hp,a.maxHp-10);
   assert.equal(b.rage,20);
   advance(m,25,LEFT|JUMP|HIT|SKILL);
   assert.deepEqual([a.fatigue,a.pose,a.y,a.rage,a.cool,a.altCool],[1,16,0,100,0,0]);
@@ -415,12 +419,12 @@ test('blaze uppercut carries both fighters, lands once and shares the dash coold
     advance(m,10);
     assert.equal(a.pose,17);
     assert.equal(b.pose,22);
-    assert.equal(b.hp,b.maxHp-26);
+    assert.equal(b.hp,b.maxHp-30);
     assert.equal(b.y,a.y+28);
     assert.equal(a.vy,b.vy);
     assert.equal(a.cool,171);
     advance(m,30);
-    assert.deepEqual([a.y,b.y,b.hp],[0,0,b.maxHp-26]);
+    assert.deepEqual([a.y,b.y,b.hp],[0,0,b.maxHp-30]);
     advance(m,1,SKILL,SKILL);
     assert.equal(a.pose,0);
   }
@@ -528,8 +532,8 @@ test('Chixiao chooses one branch per string, with identical tap and hold timing 
       assert.equal(m.strikeSeed,branchSeed);
       if(b.hit===m.tick)hits.push([i,b.blow,b.damage]);
     }
-    assert.deepEqual(hits,[[3,branch,9],[19,2*branch,10],[35,3*branch,12],[54,4*branch,20]]);
-    assert.deepEqual([a.rage,b.hp,b.lock,b.pose],[80,214,branch>0?24:32,branch>0?23:24]);
+    assert.deepEqual(hits,[[3,branch,10],[19,2*branch,11],[35,3*branch,13],[54,4*branch,24]]);
+    assert.deepEqual([a.rage,b.hp,b.lock,b.pose],[80,207,branch>0?24:32,branch>0?23:24]);
     const x=b.x;
     advance(m,b.lock);
     assert.equal(b.pose,0);
@@ -559,7 +563,7 @@ test('guard advances either string, but never grants rage or applies heavy contr
       if(mask&8){
         advance(m,1,seat?HIT:0,seat?0:HIT);
         assert.equal(b.pose,4);
-      }else assert.deepEqual([b.damage,b.pose],[20,branch>0?23:24]);
+      }else assert.deepEqual([b.damage,b.pose],[24,branch>0?23:24]);
     }
   }
 });
@@ -594,7 +598,7 @@ test('only an unguarded fourth punch earns the heavy hit and control respects im
     if(defense==='resist')b.resist=55;
     advance(m,12,HIT,defense==='guard'?RIGHT:0);
     assert.ok(![23,24].includes(b.pose));
-    const damage={guard:2,whiff:0,armor:10,resist:20}[defense];
+    const damage={guard:2,whiff:0,armor:12,resist:24}[defense];
     assert.equal(b.hp,hp-damage);
     assert.equal(a.rage,damage>=10?80:60);
     assert.equal(a.linkUntil,0);

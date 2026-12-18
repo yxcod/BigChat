@@ -43,7 +43,7 @@ test('hammer normals hit once through 210 on either side, in all routes and both
     if(powered)rage(p);
     const start=chain===4?8:5;
     Object.assign(p,{pose:4,route,chain,dir,age:start-1});
-    const damage=distance>210?0:(chain===4?22:12)*(powered?2:1);
+    const damage=distance>210?0:powered?(chain===4?39:21):(chain===4?22:12);
     run(m,1);
     assert.equal(o.maxHp-o.hp,damage);
     run(m,6);
@@ -120,13 +120,13 @@ test('hover freezes the caster, hits independently, both contacts launch even on
     assert.ok(p.y<h);
   }
 });
-test('rage expires at 300 ticks, does not reset cooldowns and doubles only normal attacks',()=>{
+test('rage expires at 300 ticks, does not reset cooldowns and enhances only normal attacks',()=>{
   const m=fight(),[p,o]=m.fighters;
   p.rage=100;
   run(m,35,B);run(m,1,ULT);
   assert.deepEqual([p.buff,p.buffLeft,p.altCool],[Rage,300,325]);
   run(m,14);run(m,6,HIT);
-  assert.equal(o.damage,24);
+  assert.equal(o.damage,21);
   run(m,279,B);assert.equal(p.buff,Rage);assert.notEqual(p.pose,ORBIT);
   run(m,1);assert.equal(p.buff,0);
   run(m,25,B);assert.equal(p.pose,11);

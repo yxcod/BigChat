@@ -20,6 +20,7 @@ class GameRuntime {
     this.streamInfo,
     this.onStreamFrame,
     this.onReady,
+    this.arenaRoomId,
   });
   final void Function(String, GameData) onLocalResult;
   final Future<GameData?> Function()? streamInfo;
@@ -61,6 +62,15 @@ class GameRuntime {
   bool _visible = true;
   final BuiltInGame game;
   final String mode;
+  final String? arenaRoomId;
+
+  // Both seats and reconnects share the same UUID. Keep art off the frame stream.
+  static int arenaStage(String roomId) =>
+      roomId.codeUnits.fold<int>(
+        0,
+        (hash, unit) => (hash * 31 + unit) & 0x7fffffff,
+      ) %
+      5;
   final void Function(GameData) onAction;
   HttpServer? _server;
   WebViewController? controller;
@@ -88,7 +98,34 @@ class GameRuntime {
   static const _arenaFiles = {
     'game.html': 'text/html; charset=utf-8',
     'rules.js': 'application/javascript',
+    'mengli.js': 'application/javascript',
+    'jade.js': 'application/javascript',
     'crag.js': 'application/javascript',
+    'qian.js': 'application/javascript',
+    'qian-forms.webp': 'image/webp',
+    'qian-fx.webp': 'image/webp',
+    'qian-steps.webp': 'image/webp',
+    'ling.js': 'application/javascript',
+    'ling-forms.webp': 'image/webp',
+    'ling-steps.webp': 'image/webp',
+    'ling-fx.webp': 'image/webp',
+    'shen.js': 'application/javascript',
+    'shen-forms.webp': 'image/webp',
+    'shen-walk.webp': 'image/webp',
+    'shen-arts.webp': 'image/webp',
+    'shen-fx.webp': 'image/webp',
+    'shen-edge.webp': 'image/webp',
+    'monk.js': 'application/javascript',
+    'monk.webp': 'image/webp',
+    'dharma.webp': 'image/webp',
+    'volt.js': 'application/javascript',
+    'thunder.webp': 'image/webp',
+    'volt-poses.webp': 'image/webp',
+    'volt-steps.webp': 'image/webp',
+    'numbers.js': 'application/javascript',
+    'sfx_index.js': 'application/javascript',
+    'sfx.js': 'application/javascript',
+    'sfx.wav': 'audio/wav',
     'paint.js': 'application/javascript',
     'palette.js': 'application/javascript',
     'effects.js': 'application/javascript',
@@ -103,8 +140,36 @@ class GameRuntime {
     'jade.webp': 'image/webp',
     'volt.webp': 'image/webp',
     'tide.webp': 'image/webp',
+    'mengli.webp': 'image/webp',
+    'phoenix.webp': 'image/webp',
     'petal.webp': 'image/webp',
     'stage.webp': 'image/webp',
+    'stage-1.webp': 'image/webp',
+    'stage-2.webp': 'image/webp',
+    'stage-3.webp': 'image/webp',
+    'stage-4.webp': 'image/webp',
+    'pk.webp': 'image/webp',
+    'face_petal.webp': 'image/webp',
+    'face_blaze.webp': 'image/webp',
+    'pick_blaze.webp': 'image/webp',
+    'face_frost.webp': 'image/webp',
+    'pick_frost.webp': 'image/webp',
+    'face_crag.webp': 'image/webp',
+    'pick_crag.webp': 'image/webp',
+    'face_jade.webp': 'image/webp',
+    'pick_jade.webp': 'image/webp',
+    'face_volt.webp': 'image/webp',
+    'pick_volt.webp': 'image/webp',
+    'face_monk.webp': 'image/webp',
+    'pick_monk.webp': 'image/webp',
+    'face_mengli.webp': 'image/webp',
+    'pick_mengli.webp': 'image/webp',
+    'face_shen.webp': 'image/webp',
+    'pick_shen.webp': 'image/webp',
+    'face_ling.webp': 'image/webp',
+    'pick_ling.webp': 'image/webp',
+    'face_qian.webp': 'image/webp',
+    'pick_qian.webp': 'image/webp',
     'elements.webp': 'image/webp',
     'duel.webp': 'image/webp',
     'crowns.webp': 'image/webp',
@@ -206,6 +271,8 @@ class GameRuntime {
     final url = Uri.http('127.0.0.1:${server.port}', '/game.html', {
       'game': game.id,
       'mode': mode,
+      if (game.id == 'arena' && mode == 'online' && arenaRoomId != null)
+        'stage': arenaStage(arenaRoomId!).toString(),
       if (game.id == 'arena' && mode == 'online') 'stun': _stun,
       for (final key in [
         'size',

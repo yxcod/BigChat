@@ -46,15 +46,22 @@ class BuiltInGame {
 
 // This order is the fighter ID in the room protocol and the WebView.
 enum ArenaFighter {
-  blaze('赤霄', '近身突进'),
+  blaze('赤炎', '近身突进'),
   frost('凌霜', '御珠控场'),
   crag('玄岳', '双锤狂暴'),
-  jade('飞岚', '疾速连拳'),
-  volt('紫电', '爆发增伤'),
-  tide('逐浪', '自我恢复'),
-  petal('绯音', '范围控制');
+  jade('燕岚', '双刺疾风'),
+  volt('紫电', '雷拳爆发'),
+  monk('无忧', '化劲反击'),
+  petal('绯音', '范围控制'), // Archived matches only. Fighter IDs are stable.
+  mengli('梦璃', '琴音叠印'),
+  shen('沈行舟', '醉剑穿影'),
+  ling('铃', '双辫连踢'),
+  qian('千机', '牵丝控偶');
 
   const ArenaFighter(this.title, this.style);
+  static final playable = List<ArenaFighter>.unmodifiable(
+    values.where((hero) => hero != petal),
+  );
   final String title, style;
   String get label => '$title · $style';
 
@@ -192,7 +199,17 @@ class GameError implements Exception {
 
 class GameRoomClient {
   // Keep the original capability for servers which predate the reach fix.
-  static const arenaCapabilities = {'arenaHammers': 1, 'arenaHammerRange': 1};
+  static const arenaCapabilities = {
+    'arenaHammers': 1,
+    'arenaHammerRange': 1,
+    'arenaJade': 3,
+    'arenaMusic': 2,
+    'arenaShen': 2,
+    'arenaLing': 1,
+    'arenaQian': 1,
+    'arenaVolt': 2,
+    'arenaMonk': 1,
+  };
 
   static int _serial = 0;
   static Future<GameRoom> request(

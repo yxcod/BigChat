@@ -104,3 +104,34 @@ test('second skill is independent and ultimate follows eligibility and punch pos
   assert.ok(ult.hidden);
   assert.equal(messages.at(-1),0);
 });
+
+test('Jade shows the forward opener on either side, including a held stick during crossover',()=>{
+  const {controls,elements,fire}=pad();
+  const view={roundWinner:-2,winnerSeat:-2,fighters:[{id:3,jadeKit:true,x:420},{id:0,x:530}]};
+  controls.update(view,0);
+  fire('stick','pointerdown',1,180,260);
+  fire('stick','pointermove',1,234,260);
+  assert.equal(elements.intent.textContent,'回燕');
+  view.fighters[0].x=620;
+  controls.update(view,0);
+  assert.equal(elements.intent.hidden,true);
+  fire('stick','pointermove',1,118,260);
+  assert.equal(elements.intent.textContent,'回燕');
+});
+
+test('Shen updates the down hint while held and sends both controls for Moon',()=>{
+  const {controls,elements,fire,messages}=pad();
+  const p={id:8,x:265,wine:1,canUlt:true};
+  const view={roundWinner:-2,winnerSeat:-2,fighters:[p,{id:0,x:735}]};
+  controls.update(view,0);
+  fire('stick','pointerdown',1,180,235);
+  fire('stick','pointermove',1,180,295);
+  assert.match(elements.intent.textContent,/饮酒两次/);
+  p.wine=2;
+  controls.update(view,0);
+  assert.match(elements.intent.textContent,/流云.*断月/);
+  fire('ultimate','pointerdown',2);
+  fire('stick','pointerup',1);
+  fire('ultimate','pointerup',2);
+  assert.deepEqual(messages,[128,640,512,0]);
+});

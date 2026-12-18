@@ -279,6 +279,7 @@ class GameSession extends ChangeNotifier {
         );
       },
       (op, fields) => command(op, {...fields, 'revision': room?.revision}),
+      arenaRoomId: room?.id,
       onLocalResult: _localResult,
       streamInfo: () async {
         final id = room?.id;

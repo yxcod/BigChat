@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_base/features/games/game_room.dart';
+import 'package:flutter_base/features/games/game_runtime.dart';
 import 'package:flutter_base/features/games/game_session.dart';
 import 'package:flutter_base/features/games/game_title_page.dart';
 import 'package:flutter_base/features/games/games_page.dart';
@@ -11,6 +12,31 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final game = BuiltInGame.catalog['arena']!;
   const id = 'c88a0d98-b66f-4fc5-8201-6a9b64b9e2b0';
+
+  test('arena maps rooms to one stable local scene and keeps archived IDs', () {
+    expect(ArenaFighter.playable.map((f) => f.index), [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      7,
+      8,
+      9,
+      10,
+    ]);
+    expect(ArenaFighter.byId(6)?.title, '绯音');
+    expect(ArenaFighter.byId(7)?.title, '梦璃');
+    final scenes = <int>{
+      for (var i = 0; i < 50; i++) GameRuntime.arenaStage('$id-$i'),
+    };
+    expect(scenes, {0, 1, 2, 3, 4});
+    expect(
+      GameRuntime.arenaStage(id),
+      GameRuntime.arenaStage(String.fromCharCodes(id.codeUnits)),
+    );
+  });
 
   test('arena invitation and offline WebView assets are available', () async {
     final invite = GameInvite.parse(GameInvite(game, id, 1, 2).content)!;
@@ -25,6 +51,37 @@ void main() {
       'netcode.js',
       'rules.js',
       'crag.js',
+      'mengli.js',
+      'mengli.webp',
+      'phoenix.webp',
+      'jade.js',
+      'volt.js',
+      'qian.js',
+      'qian-forms.webp',
+      'qian-fx.webp',
+      'qian-steps.webp',
+      'ling.js',
+      'ling-forms.webp',
+      'ling-steps.webp',
+      'ling-fx.webp',
+      'shen.js',
+      'pick_shen.webp',
+      'face_shen.webp',
+      'shen-forms.webp',
+      'shen-walk.webp',
+      'shen-arts.webp',
+      'shen-fx.webp',
+      'shen-edge.webp',
+      'monk.js',
+      'monk.webp',
+      'dharma.webp',
+      'thunder.webp',
+      'volt-poses.webp',
+      'volt-steps.webp',
+      'numbers.js',
+      'sfx_index.js',
+      'sfx.js',
+      'sfx.wav',
       'paint.js',
       'palette.js',
       'effects.js',
@@ -37,6 +94,7 @@ void main() {
       'tide.webp',
       'petal.webp',
       'stage.webp',
+      for (int i = 1; i < 5; i++) 'stage-$i.webp',
       'elements.webp',
       'duel.webp',
       'crowns.webp',
@@ -49,7 +107,7 @@ void main() {
       'pk.webp',
       for (final hero in ArenaFighter.values) ...[
         'face_${hero.name}.webp',
-        if (hero.index >= 2) 'pick_${hero.name}.webp',
+        if (ArenaFighter.playable.contains(hero)) 'pick_${hero.name}.webp',
       ],
     ]) {
       final bytes = await rootBundle.load('assets/games/arena/$file');
@@ -107,7 +165,7 @@ void main() {
       'capacity': 2,
       'players': [
         {'user': 'host', 'ready': true, 'fighter': 0},
-        {'user': 'guest', 'ready': false, 'fighter': 6},
+        {'user': 'guest', 'ready': false, 'fighter': 5},
       ],
     });
     presentGame();
@@ -115,8 +173,8 @@ void main() {
     expect(find.text('选择英雄'), findsOneWidget);
     expect(find.text('已锁定'), findsOneWidget);
     expect(find.text('近身突进'), findsOneWidget);
-    expect(find.text('范围控制'), findsOneWidget);
-    expect(tester.getCenter(find.text('范围控制')).dx, lessThan(284));
+    expect(find.text('化劲反击'), findsOneWidget);
+    expect(tester.getCenter(find.text('化劲反击')).dx, lessThan(284));
     expect(tester.getCenter(find.text('近身突进')).dx, greaterThan(284));
     expect(find.text('锁定英雄').hitTestable(), findsOneWidget);
     expect(find.text('聊天').hitTestable(), findsOneWidget);

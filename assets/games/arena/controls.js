@@ -15,7 +15,8 @@ const ArenaPad=(()=>{
   };
   const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
   let options,saved={},draft=null,selected=stick,drag=null,steering=null,keys=0;
-  let bounds,hammers=false,hero=0,geometry=[],toolbarHeight=0,width=0,height=0;
+  let wine=0,monk=false,volt=false,finish=false,over=false;
+  let bounds,singing=false,jade=false,forward=0,hammers=false,hero=0,geometry=[],toolbarHeight=0,width=0,height=0;
   function publish(){
     let next=0;
     for(const n of fingers.values())next|=n;
@@ -25,9 +26,14 @@ const ArenaPad=(()=>{
     if(next===keys)return;
     keys=next;
     for(const el of buttons)el.classList.toggle('down',!!(keys&Number(el.dataset.key)));
-    const label=keys&64?(hammers?'挑锤':hero?'上踢腿':'上勾拳'):keys&128?(hammers?'扫锤':'下扫腿'):'';
-    intent.hidden=!label;intent.textContent=label;
+    showIntent();
     options.input(keys);
+  }
+  function showIntent(){
+    const label=hero===10?(keys&64?'挑空':keys&128?'扫倒 / 易位':(keys&3)===forward?'击退':''):hero===9?(keys&64?'飞燕凌空':keys&128?'扫影 / 绊月':''):hero===8?(keys&64?'挑空':keys&128?(wine===2?'流云 / 断月':'断月需饮酒两次'):(keys&3)===forward?(wine?'沧浪四剑':'醉影留痕'):(keys&3)===3-forward?(wine?'回身':'微醺 · 回身'):''):monk?((keys&3)===3-forward?finish?'归元':'斗转':over&&keys&128?'神掌':''):volt?(keys&64?finish?'雷勾':'上勾拳':keys&128?over?'天罚 / 雷桩':'雷桩':
+      (keys&3)===3-forward?finish?'退步惊雷':'回身':''):hero===7?(keys&128?singing?'绝响':'离魂':!singing&&(keys&3)===(3-forward)?'遁影':''):keys&64?(jade?'扶摇':hammers?'挑锤':hero?'上踢腿':'上勾拳'):
+      keys&128?(hammers?'扫锤':'下扫腿'):jade&&(keys&3)===forward?'回燕':'';
+    intent.hidden=!label;intent.textContent=label;
   }
   function centre(){
     steering=null;
@@ -221,8 +227,17 @@ const ArenaPad=(()=>{
     byId('cancel').onclick=()=>close(false);
   }
   function update(view,seat){
+    const oldMonk=monk,oldVolt=volt,oldFinish=finish,oldOver=over;
+    const p=view.fighters[seat];
+    monk=!!p.monkKit;volt=!!p.voltKit;finish=(monk||volt)&&p.chain===3&&p.linkUntil>=view.tick;over=volt&&p.buff===12||monk&&p.buff===13;
+    const oldWine=wine;wine=p.wine||0;
+    const oldForward=forward,oldJade=jade,oldHero=hero,oldSong=singing;
+    singing=view.fighters[seat].pose===13;
     hero=view.fighters[seat].id;
+    jade=!!view.fighters[seat].jadeKit;
     hammers=!!view.fighters[seat].cragKit;
+    forward=(jade||hero>=7||volt||monk)&&view.fighters[seat].x>view.fighters[1-seat].x?1:2;
+    if(oldWine!==wine||oldMonk!==monk||oldVolt!==volt||oldFinish!==finish||oldOver!==over||oldForward!==forward||oldJade!==jade||oldHero!==hero||oldSong!==singing)showIntent();
     if(draft)return;
     const usable=view.winnerSeat===-2&&view.roundWinner===-2&&view.fighters[seat].canUlt;
     if(ultimate.hidden !== !usable)ultimate.hidden=!usable;

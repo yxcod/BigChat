@@ -69,7 +69,18 @@ void main() {
         'tick': 7500,
       });
       final entry = result(r)!;
-      expect(entry.mine, '赤霄');
+      expect(entry.mine, '赤炎');
+      for (final pair in {'赤霄': '赤炎', '飞岚': '燕岚', '绯铃': '铃'}.entries) {
+        final old = GameRecord.fromJson({
+          ...entry.toJson(),
+          'mine': pair.key,
+          'rival': pair.key,
+          'opponent': pair.key,
+        });
+        expect(old.mine, pair.value);
+        expect(old.rival, pair.value);
+        expect(old.opponent, pair.key);
+      }
       expect(entry.rival, '绯音');
       expect(entry.opponent, '小夏');
       expect(entry.verdict, '胜利');
@@ -127,7 +138,7 @@ void main() {
       expect(
         GameRecord.offline(arena, 'a', {
           ...solo,
-          'fighters': [8, 3],
+          'fighters': [ArenaFighter.values.length, 3],
         }),
         isNull,
       );

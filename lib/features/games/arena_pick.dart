@@ -9,7 +9,7 @@ const _art = 'assets/games/arena/';
 const _gold = Color(0xffffd582);
 const _ice = Color(0xff93f4ff);
 const _ink = Color(0xff071023);
-const _heroes = ArenaFighter.values;
+final _heroes = ArenaFighter.playable;
 
 extension on ArenaFighter {
   String get role => switch (this) {
@@ -18,8 +18,12 @@ extension on ArenaFighter {
     ArenaFighter.crag => '重装',
     ArenaFighter.jade => '疾速',
     ArenaFighter.volt => '爆发',
-    ArenaFighter.tide => '续航',
+    ArenaFighter.monk => '化劲',
     ArenaFighter.petal => '牵制',
+    ArenaFighter.mengli => '远程',
+    ArenaFighter.shen => '醉剑',
+    ArenaFighter.ling => '腿法',
+    ArenaFighter.qian => '傀儡师',
   };
   Color get tint => const [
     Color(0xffff7744),
@@ -27,8 +31,12 @@ extension on ArenaFighter {
     Color(0xffffba45),
     Color(0xff48edac),
     Color(0xffc081ff),
-    Color(0xff35dbdc),
+    Color(0xffffc664),
     Color(0xffff82b7),
+    Color(0xffffae65),
+    Color(0xff72f9e1),
+    Color(0xffff6784),
+    Color(0xff6bfbe2),
   ][index];
 }
 
@@ -127,7 +135,7 @@ class _ArenaPickState extends State<ArenaPick> {
           final w = box.maxWidth, h = box.maxHeight;
           final scale = math.min(w / 850, h / 390);
           final footer = (h * .105).clamp(32.0, 46.0);
-          final deck = math.min(h * .24, w * .113);
+          final deck = math.min(h * .35, w * .188);
           final top = h - footer - deck;
           final buttonWidth = w * .156;
           final session = GameSession.current;
@@ -148,7 +156,7 @@ class _ArenaPickState extends State<ArenaPick> {
               isLabelVisible: badge,
               child: Icon(icon, size: 17 * scale),
             ),
-            label: Text(label, style: TextStyle(fontSize: 12 * scale)),
+            label: Text(label, style: TextStyle(fontSize: 13 * scale)),
           );
           return Stack(
             fit: StackFit.expand,
@@ -199,7 +207,7 @@ class _ArenaPickState extends State<ArenaPick> {
                             _ink,
                             Colors.transparent,
                           ],
-                          stops: [.35, .43, .57, .65],
+                          stops: [.32, .475, .525, .68],
                         ),
                       ),
                     ),
@@ -212,12 +220,16 @@ class _ArenaPickState extends State<ArenaPick> {
                             Color(0xed040916),
                             Colors.transparent,
                             Colors.transparent,
-                            Color(0xba020615),
+                            Color(0xef020615),
                           ],
                           stops: [0, .31, .67, 1],
                         ),
                       ),
                     ),
+                    if (!MediaQuery.disableAnimationsOf(context))
+                      _Sparks(
+                        key: ValueKey((mine, rival, _locked, other?['ready'])),
+                      ),
                     Positioned(
                       top: 0,
                       left: w * .024,
@@ -270,7 +282,20 @@ class _ArenaPickState extends State<ArenaPick> {
                       left: w * .38,
                       width: w * .24,
                       height: top * .46,
-                      child: Image.asset('${_art}pk.webp', fit: BoxFit.contain),
+                      child: TweenAnimationBuilder<double>(
+                        key: ValueKey((mine, rival, _locked, other?['ready'])),
+                        tween: Tween(begin: 1.24, end: 1),
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 460),
+                        curve: Curves.easeOutBack,
+                        builder: (_, zoom, child) =>
+                            Transform.scale(scale: zoom, child: child),
+                        child: Image.asset(
+                          '${_art}pk.webp',
+                          fit: BoxFit.contain,
+                        ),
+                      ),
                     ),
                     Positioned(
                       bottom: top * .055,
@@ -278,13 +303,24 @@ class _ArenaPickState extends State<ArenaPick> {
                       right: w * .033,
                       child: Row(
                         children: [
-                          _FighterTitle(mine, false, scale),
+                          SizedBox(
+                            width: w * .37,
+                            child: FittedBox(
+                              alignment: Alignment.centerLeft,
+                              fit: BoxFit.scaleDown,
+                              child: _FighterTitle(mine, false, scale),
+                            ),
+                          ),
+                          const Spacer(),
                           if (other != null)
-                            const Spacer()
-                          else
-                            const Spacer(flex: 2),
-                          if (other != null)
-                            _FighterTitle(rival, true, scale)
+                            SizedBox(
+                              width: w * .37,
+                              child: FittedBox(
+                                alignment: Alignment.centerRight,
+                                fit: BoxFit.scaleDown,
+                                child: _FighterTitle(rival, true, scale),
+                              ),
+                            )
                           else
                             Flexible(
                               child: FittedBox(
@@ -333,6 +369,10 @@ class _ArenaPickState extends State<ArenaPick> {
                 child: Row(
                   children: [
                     _Roster(
+                      widget.room.data['arenaMusic'] == 2,
+                      widget.room.data['arenaShen'] == 2,
+                      widget.room.data['arenaLing'] == 1,
+                      widget.room.data['arenaQian'] == 1,
                       mine,
                       false,
                       _locked,
@@ -354,6 +394,10 @@ class _ArenaPickState extends State<ArenaPick> {
                     ),
                     SizedBox(width: w * .014),
                     _Roster(
+                      widget.room.data['arenaMusic'] == 2,
+                      widget.room.data['arenaShen'] == 2,
+                      widget.room.data['arenaLing'] == 1,
+                      widget.room.data['arenaQian'] == 1,
                       other == null ? null : rival,
                       true,
                       other?['ready'] == true,
@@ -395,7 +439,7 @@ class _ArenaPickState extends State<ArenaPick> {
                           child: Text(
                             hint,
                             style: TextStyle(
-                              fontSize: 12 * scale,
+                              fontSize: 13 * scale,
                               color: const Color(0xffc8cfe0),
                             ),
                           ),
@@ -423,32 +467,98 @@ class _Portrait extends StatelessWidget {
   const _Portrait(this.hero, this.right);
   final ArenaFighter hero;
   final bool right;
+
   @override
-  Widget build(BuildContext context) {
-    final cover = hero.index < 2;
-    final reverse = right != (hero == ArenaFighter.frost);
-    return Expanded(
-      child: ClipRect(
-        child: Transform.flip(
-          flipX: reverse,
-          child: FractionallySizedBox(
-            widthFactor: cover ? 2 : .86,
-            alignment: hero == ArenaFighter.frost
-                ? Alignment.centerRight
-                : Alignment.centerLeft,
-            child: Image.asset(
-              cover ? '${_art}cover.webp' : '${_art}pick_${hero.name}.webp',
-              fit: BoxFit.cover,
-              alignment: cover
-                  ? const Alignment(0, -.45)
-                  : const Alignment(0, -.6),
-              excludeFromSemantics: true,
-            ),
+  Widget build(BuildContext context) => Expanded(
+    child: ClipRect(
+      child: Transform.flip(
+        flipX: right,
+        child: TweenAnimationBuilder<double>(
+          key: ValueKey(hero),
+          tween: Tween(begin: 1.075, end: 1),
+          curve: Curves.easeOutCubic,
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 400),
+          builder: (_, zoom, child) =>
+              Transform.scale(scale: zoom, child: child),
+          child: Image.asset(
+            '${_art}pick_${hero.name}.webp',
+            fit: BoxFit.cover,
+            alignment: const Alignment(0, -.66),
+            excludeFromSemantics: true,
           ),
         ),
       ),
-    );
+    ),
+  );
+}
+
+// A finite burst on each pick or lock. No idle ticker competes with the match.
+class _Sparks extends StatefulWidget {
+  const _Sparks({required super.key});
+  @override
+  State<_Sparks> createState() => _SparksState();
+}
+
+class _SparksState extends State<_Sparks> with SingleTickerProviderStateMixin {
+  late final _burst = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1350),
+  )..forward();
+  @override
+  void dispose() {
+    _burst.dispose();
+    super.dispose();
   }
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    child: RepaintBoundary(child: CustomPaint(painter: _SparksPainter(_burst))),
+  );
+}
+
+class _SparksPainter extends CustomPainter {
+  _SparksPainter(this.progress) : super(repaint: progress);
+  final Animation<double> progress;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final t = progress.value;
+    if (t >= 1) return;
+    final center = Offset(size.width * .5, size.height * .66);
+    final line = Paint()..strokeCap = StrokeCap.round;
+    final r = size.height * .2;
+    for (int i = 0; i < 40; i++) {
+      final sign = i.isEven ? 1 : -1;
+      final v = (t * 1.3 - (i % 7) * .05).clamp(0.0, 1.0);
+      final d = 1 - (1 - v) * (1 - v);
+      final origin = center + Offset(sign * r * .8, 0);
+      final tip =
+          origin +
+          Offset(
+            sign * d * size.width * (.18 + .30 * ((i * 37) % 13) / 13),
+            r * (math.sin(i * 3.73) * d * 2.4 - v * v * 2.2),
+          );
+      line
+        ..strokeWidth = .7 + i % 3 * .45
+        ..color = (i.isEven ? _ice : _gold).withValues(
+          alpha: math.sin(math.pi * v) * .94,
+        );
+      canvas.drawLine(tip, Offset.lerp(tip, origin, .09)!, line);
+    }
+    if (t < .55) {
+      final v = t / .55;
+      line
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2 * (1 - v)
+        ..color = _gold.withValues(alpha: (1 - v) * .65);
+      canvas.drawCircle(center, r * (.5 + v * 1.05), line);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SparksPainter old) => old.progress != progress;
 }
 
 class _Player extends StatelessWidget {
@@ -477,6 +587,7 @@ class _Player extends StatelessWidget {
               style: TextStyle(
                 fontWeight: FontWeight.w700,
                 fontSize: 16 * scale,
+                color: Colors.white,
               ),
             ),
           ),
@@ -508,7 +619,7 @@ class _Player extends StatelessWidget {
                     ? '已锁定'
                     : '选择中',
                 style: TextStyle(
-                  fontSize: 12 * scale,
+                  fontSize: 13 * scale,
                   fontWeight: FontWeight.w700,
                   color: locked ? _ink : tint,
                 ),
@@ -535,7 +646,7 @@ class _FighterTitle extends StatelessWidget {
         Text(
           hero.title,
           style: TextStyle(
-            fontSize: 37 * scale,
+            fontSize: 34 * scale,
             height: 1.15,
             fontStyle: FontStyle.italic,
             fontWeight: FontWeight.w900,
@@ -559,7 +670,7 @@ class _FighterTitle extends StatelessWidget {
           child: Text(
             hero.role,
             style: TextStyle(
-              fontSize: 12 * scale,
+              fontSize: 13 * scale,
               color: tint,
               fontWeight: FontWeight.w700,
             ),
@@ -570,6 +681,7 @@ class _FighterTitle extends StatelessWidget {
           hero.style,
           style: TextStyle(
             fontSize: 13 * scale,
+            color: Colors.white,
             fontWeight: FontWeight.w600,
             shadows: const [Shadow(blurRadius: 4, color: Colors.black)],
           ),
@@ -580,17 +692,57 @@ class _FighterTitle extends StatelessWidget {
 }
 
 class _Roster extends StatelessWidget {
-  const _Roster(this.current, this.right, this.locked, this.scale, this.onPick);
+  final bool music, shen, ling, qian;
+  const _Roster(
+    this.music,
+    this.shen,
+    this.ling,
+    this.qian,
+    this.current,
+    this.right,
+    this.locked,
+    this.scale,
+    this.onPick,
+  );
   final ArenaFighter? current;
   final bool right, locked;
   final double scale;
   final ValueChanged<ArenaFighter>? onPick;
   @override
-  Widget build(BuildContext context) => Expanded(
-    child: Row(
-      children: [for (final hero in _heroes) Expanded(child: _tile(hero))],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final available = _heroes
+        .where(
+          (hero) =>
+              (music || hero != ArenaFighter.mengli) &&
+              (shen || hero != ArenaFighter.shen) &&
+              (ling || hero != ArenaFighter.ling) &&
+              (qian || hero != ArenaFighter.qian),
+        )
+        .toList();
+    final cols = (available.length + 1) ~/ 2;
+    return Expanded(
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: 4 * scale),
+        child: Column(
+          children: [
+            for (int row = 0; row < 2; row++)
+              Expanded(
+                child: Row(
+                  children: [
+                    for (int col = 0; col < cols; col++)
+                      Expanded(
+                        child: row * cols + col < available.length
+                            ? _tile(available[row * cols + col])
+                            : const SizedBox.shrink(),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _tile(ArenaFighter hero) {
     final selected = hero == current;
@@ -606,92 +758,85 @@ class _Roster extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onPick == null ? null : () => onPick!(hero),
         child: ExcludeSemantics(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              SizedBox(
-                height: 10 * scale,
-                child: selected
-                    ? OverflowBox(
-                        maxHeight: 24 * scale,
-                        child: Icon(
-                          Icons.arrow_drop_down,
-                          size: 22 * scale,
-                          color: tint,
-                        ),
-                      )
-                    : null,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            margin: EdgeInsets.all(3 * scale),
+            clipBehavior: Clip.antiAlias,
+            foregroundDecoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(6 * scale),
+              border: Border.all(
+                color: selected ? tint : Colors.white38,
+                width: selected ? 2 * scale : .7,
               ),
-              Flexible(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 2.4 * scale),
-                  child: AspectRatio(
-                    aspectRatio: 144 / 156,
-                    child: Container(
-                      clipBehavior: Clip.antiAlias,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(5 * scale),
-                        gradient: RadialGradient(
-                          radius: .95,
-                          colors: [hero.tint, _ink],
-                        ),
-                        boxShadow: selected
-                            ? [
-                                BoxShadow(
-                                  color: glow,
-                                  spreadRadius: scale,
-                                  blurRadius: 8 * scale,
-                                ),
-                              ]
-                            : null,
+            ),
+            decoration: BoxDecoration(
+              color: hero.tint.withValues(alpha: .23),
+              borderRadius: BorderRadius.circular(6 * scale),
+              boxShadow: selected
+                  ? [
+                      BoxShadow(
+                        color: glow.withValues(alpha: .82),
+                        blurRadius: 9 * scale,
                       ),
-                      foregroundDecoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(5 * scale),
-                        color: selected ? null : const Color(0x33040a16),
-                        border: Border.all(
-                          color: selected ? tint : Colors.white38,
-                          width: selected ? 2 * scale : .7,
-                        ),
-                      ),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          Transform.flip(
-                            flipX: right,
-                            child: Image.asset(
-                              '${_art}face_${hero.name}.webp',
-                              fit: BoxFit.cover,
-                            ),
-                          ),
-                          if (selected && locked)
-                            Align(
-                              alignment: Alignment.bottomRight,
-                              child: ColoredBox(
-                                color: tint,
-                                child: Icon(
-                                  Icons.check_rounded,
-                                  size: 15 * scale,
-                                  color: _ink,
-                                ),
-                              ),
-                            ),
+                    ]
+                  : [],
+            ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Transform.flip(
+                  flipX: right,
+                  child: Image.asset(
+                    '${_art}face_${hero.name}.webp',
+                    fit: BoxFit.cover,
+                    alignment: const Alignment(0, -.64),
+                  ),
+                ),
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.transparent, Color(0xf5020719)],
+                      stops: [.45, 1],
+                    ),
+                  ),
+                ),
+                Positioned(
+                  bottom: 2.5 * scale,
+                  left: 2,
+                  right: 2,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      hero.title,
+                      maxLines: 1,
+                      style: TextStyle(
+                        color: selected ? tint : Colors.white,
+                        fontSize: 13 * scale,
+                        height: 1.25,
+                        fontWeight: FontWeight.w800,
+                        shadows: const [
+                          Shadow(color: Colors.black, blurRadius: 4),
                         ],
                       ),
                     ),
                   ),
                 ),
-              ),
-              SizedBox(height: 3 * scale),
-              Text(
-                hero.title,
-                style: TextStyle(
-                  color: selected ? tint : const Color(0xffccd2e1),
-                  fontSize: 12 * scale,
-                  height: 1.2,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
+                if (selected && locked)
+                  Align(
+                    alignment: Alignment.topRight,
+                    child: ColoredBox(
+                      color: tint,
+                      child: Icon(
+                        Icons.check_rounded,
+                        size: 15 * scale,
+                        color: _ink,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),

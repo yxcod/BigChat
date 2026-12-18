@@ -10,8 +10,10 @@ const ArenaNet=(Arena=>{
     'lastInput','vy','connected','buffered','expires'
   ];
   const iceFields=['route','orbY','orbVy','bounces','touched','returning','mark','chill','storm','zone','iced'];
+  const jadeFields=['gust','route','slip','echo','birdDir','birdX','birdY','birdAge','birdHit',
+    'twinX','twinY','twinAge','twinHit','crossFrom','crossTick'];
   function decode(state){
-    if(!state?.fightersV1&&!state?.strikes&&!state?.ice&&!state?.crag)return state;
+    if(!state?.fightersV1&&!state?.strikes&&!state?.ice&&!state?.crag&&!state?.jade&&!state?.music&&!state?.qian&&!state?.ling&&!state?.shen&&!state?.monk&&!state?.volt&&!state?.impact)return state;
     const pair=state.fightersV1;
     if(pair&&(!Array.isArray(pair)||pair.length!==2||
        pair.some(row=>!Array.isArray(row)||row.length!==fields.length)))return null;
@@ -20,6 +22,10 @@ const ArenaNet=(Arena=>{
       for(let i=0;i<fields.length;i++)p[fields[i]]=row[i];
       return p;
     }):state.fighters?.map(p=>({...p}));
+    // Two optional nibbles leave the fixed fightersV1 layout unchanged.
+    if(Number.isInteger(state.impact))fighters?.forEach((p,i)=>{
+      p.impact=(state.impact>>(4*i))&15;
+    });
     if(state.ice){
       if(!Array.isArray(state.ice)||state.ice.length!==2||fighters?.length!==2||
           state.ice.some(row=>!Array.isArray(row)||row.length!==iceFields.length||!row.every(Number.isInteger)))return null;
@@ -41,6 +47,95 @@ const ArenaNet=(Arena=>{
         [p.route,p.destination,p.charged,p.reflect]=state.crag[i];
       });
     }
+    if(state.jade){
+      if(!state.strikes||!Array.isArray(state.jade)||state.jade.length!==2||fighters?.length!==2||
+          state.jade.some((row,i)=>!Array.isArray(row)||!row.every(Number.isInteger)||
+            row.length!==(fighters[i].id===3?jadeFields.length:1)))return null;
+      fighters.forEach((p,i)=>{
+        p.jadeKit=p.id===3;
+        state.jade[i].forEach((value,j)=>p[jadeFields[j]]=value);
+      });
+    }
+    if(state.qian){
+      if(!state.strikes||!Array.isArray(state.qian)||state.qian.length!==2||fighters?.length!==2)return null;
+      for(const [i,p] of fighters.entries()){
+        const row=state.qian[i];
+        if(!Array.isArray(row)||row.length!==(p.id===10?3:0)||!row.every(Number.isInteger))return null;
+        if(p.id!==10)continue;
+        [p.route,p.thread,p.dollX]=row;
+        if(p.route<0||p.route>3||p.thread<0||p.thread>252||
+           (p.thread?p.dollX<48||p.dollX>952:p.dollX!==-1))return null;
+      }
+    }else if(fighters?.some(p=>p.id===10))return null;
+    if(state.ling){
+      const keys=['tether','pullTo','route','bells','bellFade','ringPower','kicks'];
+      if(!state.strikes||!Array.isArray(state.ling)||state.ling.length!==2||fighters?.length!==2)return null;
+      for(const [i,p] of fighters.entries()){
+        const row=state.ling[i];
+        if(!Array.isArray(row)||row.length!==(p.id===9?7:2)||!row.every(Number.isInteger))return null;
+        row.forEach((v,j)=>p[keys[j]]=v);
+        if(p.tether<0||p.tether>88||p.pullTo<0||p.pullTo>1000)return null;
+        if(p.id===9&&(p.route<0||p.route>3||p.bells<0||p.bells>4||p.bellFade<0||p.bellFade>180||
+           p.ringPower<0||p.ringPower>1||![0,5,7,9].includes(p.kicks)))return null;
+      }
+    }else if(fighters?.some(p=>p.id===9))return null;
+    if(state.shen){
+      const keys='route wine wineLeft recut originX shadowTick waveX waveDir waveLeft'.split(' ');
+      if(!state.strikes||!Array.isArray(state.shen)||state.shen.length!==2||fighters?.length!==2)return null;
+      for(const [i,p] of fighters.entries()){
+        const row=state.shen[i];
+        if(!Array.isArray(row)||!row.every(Number.isInteger))return null;
+        if(p.id!==8){if(row.length)return null;continue;}
+        const n=keys.length;
+        if(row.length!==n&&(row.length<n+2||row.length>n+26||(row.length-n-2)%6))return null;
+        keys.forEach((key,j)=>p[key]=row[j]);
+        p.bladeMask=row[n]??0;p.bladeHit=row[n+1]??-1;p.blades=[];
+        for(let j=n+2;j<row.length;j+=6){
+          const [slot,age,x,y,vx,vy]=row.slice(j,j+6);
+          if(slot<0||slot>3||age< -39||age>50)return null;
+          p.blades.push({slot,age,x,y,vx,vy});
+        }
+      }
+    }
+    if(fighters?.some(p=>p.id===8&&!Number.isInteger(p.wine)))return null;
+    if(state.monk){
+      const fields='gust route zen fadeZen perfect rest karma borrow redirect focus bead beadDir range beadPower cage mirrorX mirrorDir mirrorDamage palmX palm palmPower'.split(' ');
+      if(!state.strikes||!Array.isArray(state.monk)||state.monk.length!==2||fighters?.length!==2)return null;
+      for(const [i,p] of fighters.entries()){
+        const row=state.monk[i];
+        if(!Array.isArray(row)||row.length!==(p.id===5?fields.length:1)||!row.every(Number.isInteger))return null;
+        p.monkKit=p.id===5;
+        row.forEach((v,j)=>p[fields[j]]=v);
+      }
+    }
+    if(state.volt){
+      const fields='shock route cells decay amped repeat rodX rod detonate aim bolt force parry barrierX barrier'.split(' ');
+      if(!state.strikes||!Array.isArray(state.volt)||state.volt.length!==2||fighters?.length!==2)return null;
+      for(const [i,p] of fighters.entries()){
+        const row=state.volt[i];
+        if(!Array.isArray(row)||!row.every(Number.isInteger))return null;
+        if(p.id!==4){if(row.length!==1)return null;p.shock=row[0];continue;}
+        if(row.length<fields.length||(row.length-fields.length)%4)return null;
+        p.voltKit=true;p.shots=[];
+        fields.forEach((field,j)=>p[field]=row[j]);
+        for(let j=fields.length;j<row.length;j+=4)
+          p.shots.push({x:row[j],dir:row[j+1],kind:row[j+2],damage:row[j+3]});
+      }
+    }
+    if(state.music){
+      const names='phrase phraseUntil ward echoX echoLeft fieldX fieldLeft offense charge shotWait land stacks markTicks'.split(' ');
+      if(!Array.isArray(state.music)||state.music.length!==2||fighters?.length!==2)return null;
+      for(const [i,p] of fighters.entries()){
+        const row=state.music[i];
+        if(!Array.isArray(row)||!row.every(Number.isInteger))return null;
+        if(p.id!==7){if(row.length)return null;continue;}
+        if(row.length<names.length||(row.length-names.length)%4)return null;
+        names.forEach((k,j)=>p[k]=row[j]);
+        p.waves=[];
+        for(let j=names.length;j<row.length;j+=4)
+          p.waves.push({x:row[j],dir:row[j+1],kind:row[j+2],left:row[j+3]});
+      }
+    }else if(fighters?.some(p=>p.id===7&&!p.waves))return null;
     const data=state.strikes;
     if(!data)return {...state,fighters};
     if(!Array.isArray(data)||data.length!==7||fighters?.length!==2)return null;
@@ -55,7 +150,13 @@ const ArenaNet=(Arena=>{
   function camera(state,seat){
     if(seat!==1)return state;
     return {...state,fighters:state.fighters.map(p=>({
-      ...p,...(p.storm?{zone:1000-p.zone}:{}),x:1000-p.x,dir:-p.dir,orb:p.orb<0?p.orb:1000-p.orb,orbDir:-p.orbDir
+      ...p,...(p.thread?{dollX:1000-p.dollX}:{}),...(p.pullTo?{pullTo:1000-p.pullTo}:{}),...(p.id===8?{waveDir:-p.waveDir,waveX:1000-p.waveX,originX:1000-p.originX,
+        blades:p.blades?.map(b=>({...b,x:1000-b.x,vx:-b.vx}))}:{}),...(p.monkKit?{bead:p.bead<0?-1:1000-p.bead,beadDir:-p.beadDir,
+        mirrorX:p.mirrorX<0?-1:1000-p.mirrorX,mirrorDir:-p.mirrorDir,palmX:p.palmX?1000-p.palmX:0}:{}),
+      ...(p.voltKit?{barrierX:p.barrierX?1000-p.barrierX:0,rodX:p.rodX?1000-p.rodX:0,aim:p.aim?1000-p.aim:0,
+        shots:p.shots.map(s=>({...s,x:1000-s.x,dir:-s.dir}))}:{}),...(p.id===7?{echoX:p.echoX?1000-p.echoX:0,fieldX:p.fieldX?1000-p.fieldX:0,
+        waves:p.waves.map(w=>({...w,x:1000-w.x,dir:-w.dir}))}:{}),...(p.jadeKit?{crossFrom:p.crossFrom>=0?1000-p.crossFrom:-1,birdDir:-p.birdDir,birdX:p.birdX<0?-1:1000-p.birdX,
+        twinX:p.twinX<0?-1:1000-p.twinX}:{}),...(p.storm?{zone:1000-p.zone}:{}),x:1000-p.x,dir:-p.dir,orb:p.orb<0?p.orb:1000-p.orb,orbDir:-p.orbDir
     }))};
   }
   const Playout=typeof module!=='undefined'?require('../shared/playout.js'):GamePlayout;
@@ -256,7 +357,7 @@ const ArenaNet=(Arena=>{
         const reversal=seed.replay.blaze;
         sim.combos=Array.isArray(reversal);
         sim.fighters.forEach((p,i)=>Object.assign(p,seed.fighters[i],{
-          iceKit:!!seed.fighters[i].iceKit,cragKit:!!seed.fighters[i].cragKit,
+          monkKit:!!seed.fighters[i].monkKit,voltKit:!!seed.fighters[i].voltKit,jadeKit:!!seed.fighters[i].jadeKit,iceKit:!!seed.fighters[i].iceKit,cragKit:!!seed.fighters[i].cragKit,
           reversal:reversal?.[i]??0,
           orbDamage:extra[i*3],pressureUntil:extra[i*3+1],pressed:extra[i*3+2]
         }));
@@ -303,7 +404,7 @@ const ArenaNet=(Arena=>{
       sim.tick=s.tick;
       for(let i=0;i<2;i++){
         const p=s.fighters[i],a=sim.fighters[i];
-        Object.assign(a,p,{iceKit:!!p.iceKit,cragKit:!!p.cragKit});
+        Object.assign(a,p,{monkKit:!!p.monkKit,voltKit:!!p.voltKit,jadeKit:!!p.jadeKit,iceKit:!!p.iceKit,cragKit:!!p.cragKit});
         // The old server has position and pose but no velocity or held keys.
         if(p.vy==null){
           const prev=this.previous?.fighters[i];
@@ -330,7 +431,7 @@ const ArenaNet=(Arena=>{
       const fighters=s.fighters.map((p,i)=>{
         const a=sim.fighters[i],last=this.last?.fighters[i];
         // Never predict the end of a hit reaction, stun, launch or fatigue.
-        if(p.pose===Arena.crag.PULLED||p.pose===7||p.pose===14||p.pose===15||p.pose===Arena.blaze.REELING||p.pose===Arena.blaze.KNOCKED||p.fatigue)return p;
+        if(p.pose===Arena.qian.Ensnared||p.pose===Arena.qian.SilkNet||p.pose===Arena.crag.PULLED||p.pose===7||p.pose===14||p.pose===15||p.pose===Arena.blaze.REELING||p.pose===Arena.blaze.KNOCKED||p.fatigue)return p;
         // Only smooth small network corrections. Hit reactions, knockback,
         // round changes and large corrections apply immediately.
         if(last&&s.tick!==this.renderedTick&&p.hit===last.hit&&
@@ -342,6 +443,9 @@ const ArenaNet=(Arena=>{
         // Damage, scores, meters, cooldowns and ultimate eligibility stay
         // authoritative even if the predicted move would make contact.
         return {...p,x:a.x,y:a.y,dir:a.dir,age:a.age,pose:a.pose,chain:a.chain,route:a.route,charged:a.charged,
+          ...(p.id===10?{dollX:a.dollX,thread:a.thread}:{}),
+          ...(p.jadeKit?{birdX:a.birdX,birdY:a.birdY,twinX:a.twinX,twinY:a.twinY,birdDir:a.birdDir,
+            birdAge:a.birdAge,twinAge:a.twinAge}:{}),
           orb:a.orb,orbDir:a.orbDir,orbSlot:a.orbSlot};
       });
       this.renderedTick=s.tick;
@@ -385,6 +489,7 @@ const ArenaNet=(Arena=>{
         // Solo matches update the same objects in place between calls.
         const last=continuous&&prev.fighters[i];
         const out={...p,stride:0};
+        if(p.gust)return out;
         const remote=play&&state.replay&&i!==state.seat;
         // Follow the simulated arc, damping only the residual from a late
         // checkpoint. Never extend a landing, hit reaction or airborne attack.
@@ -431,7 +536,7 @@ const ArenaNet=(Arena=>{
       // the same rounded midpoint delta. Move the pair as one rigid unit.
       if(contact&&continuous&&prev.contact&&state.fighters.every((p,i)=>{
         const last=prev.fighters[i];
-        return !p.y&&!last.y&&p.pose<=2&&p.pose===last.pose&&p.hit===last.hit&&
+        return !p.gust&&!p.y&&!last.y&&p.pose<=2&&p.pose===last.pose&&p.hit===last.hit&&
           p.dir===last.dir&&p.id===last.id&&p.x>48&&p.x<952&&
           Arena.groundVelocity(p)===Arena.groundVelocity(last);
       })){
@@ -447,6 +552,14 @@ const ArenaNet=(Arena=>{
         }
       }else if(!contact&&a.y<85&&b.y<85&&Math.abs(fighters[0].x-fighters[1].x)<64){
         fighters[0].x=a.x;fighters[1].x=b.x;
+      }
+      // Shen plants each foot in world space. Count actual travel after
+      // slowing and body separation, without advancing on a stalled frame.
+      if(continuous)for(let i=0;i<2;i++){
+        const p=fighters[i],last=prev.fighters[i];
+        if(p.id!==8||p.pose!==1||last.id!==8||last.pose!==1||p.dir!==last.dir||p.hit!==last.hit)continue;
+        const dx=(p.x-last.x)*p.dir;
+        if(Math.abs(dx)<48)p.stride=last.stride+Math.max(0,dx)/Arena.heroes[8].speed;
       }
       this.last={time:now,advanced,contact,round:state.round,seat:state.seat,tick:state.tick,fighters};
       return {...state,fighters};

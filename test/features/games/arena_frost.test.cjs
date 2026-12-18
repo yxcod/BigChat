@@ -51,12 +51,12 @@ test('pierce once, return without damage, slow exactly 90 ticks then restore spe
     const m=duel(1,470,id),[a,b]=m.fighters;
     run(m,1,SKILL);run(m,45);
     assert.ok(a.orb>b.x&&!a.returning);
-    assert.equal(b.maxHp-b.hp,18);
+    assert.equal(b.maxHp-b.hp,20);
     const hit=b.hit,x=b.x;
     for(let i=0;i<60&&!b.mark;i++)run(m);
     assert.equal(b.mark,90);
     assert.equal(b.hit,hit);
-    assert.equal(b.maxHp-b.hp,18);
+    assert.equal(b.maxHp-b.hp,20);
     run(m,90,0,LEFT);
     assert.equal(a.orb,-1);
     assert.equal(b.mark,0);
@@ -80,7 +80,7 @@ test('decreasing bounce heights, damage once per rebound, cosmetic recall and sh
   }
   assert.deepEqual(peaks,[92,59,42,29,20]);
   assert.deepEqual(hits,[3,4]);
-  assert.equal(b.maxHp-b.hp,16);
+  assert.equal(b.maxHp-b.hp,18);
   assert.equal(a.cool,50);
   assert.equal(a.orb,-1);
   assert.equal(a.orbSlot,2);
@@ -95,7 +95,7 @@ test('ring repels on both sides and respects guard',()=>{
     const m=duel(1,110),[a,b]=m.fighters;
     if(reverse)[a.x,b.x]=[b.x,a.x];
     run(m,25,ALT,block?(reverse?LEFT:RIGHT):0);
-    assert.equal(b.maxHp-b.hp,block?2:16);
+    assert.equal(b.maxHp-b.hp,block?3:19);
     assert.equal(b.pose,block?2:REELING);
     assert.ok(block||Math.abs(a.x-b.x)>=180);
   }
@@ -122,7 +122,7 @@ test('storm is 8 damage pulses, slows without stunning and freezes only on retur
     assert.equal(frozen,timing==='before'||timing==='during'?72:0);
     assert.equal(a.storm,0);
     assert.equal(b.chill,0);
-    assert.equal(b.maxHp-b.hp,40+(timing==='bounce'?16:timing==='none'?0:18));
+    assert.equal(b.maxHp-b.hp,40+(timing==='bounce'?18:timing==='none'?0:20));
   }
   const m=duel(),[a,b]=m.fighters;
   a.rage=100;run(m,1,ULT);run(m,9);

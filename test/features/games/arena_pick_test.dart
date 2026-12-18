@@ -53,21 +53,114 @@ void main() {
   Finder tile(int id, {bool peer = false}) =>
       find.byKey(ValueKey('pick-${peer ? "peer" : "me"}-$id'));
 
+  testWidgets('Shen is selectable only when the room supports both peers', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(568, 320));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(build(room()));
+    expect(tile(8), findsNothing);
+    await tester.pumpWidget(
+      build(GameRoom({...room(peer: 8).data, 'arenaMusic': 2, 'arenaShen': 2})),
+    );
+    expect(tile(8, peer: true), findsOneWidget);
+    await tester.tap(tile(8));
+    await tester.pump();
+    expect(sent, [('fighter', 8)]);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Feiling needs both peers and fits the roster', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(568, 320));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(build(room()));
+    expect(tile(9), findsNothing);
+    await tester.pumpWidget(
+      build(
+        GameRoom({
+          ...room(peer: 9).data,
+          'arenaMusic': 2,
+          'arenaShen': 2,
+          'arenaLing': 1,
+        }),
+      ),
+    );
+    expect(tile(9, peer: true), findsOneWidget);
+    await tester.tap(tile(9));
+    await tester.pump();
+    expect(sent, [('fighter', 9)]);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Qianji needs both peers and fits the ten-fighter deck', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(568, 320));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(build(room()));
+    expect(tile(10), findsNothing);
+    await tester.pumpWidget(
+      build(
+        GameRoom({
+          ...room(peer: 10).data,
+          'arenaMusic': 2,
+          'arenaShen': 2,
+          'arenaLing': 1,
+          'arenaQian': 1,
+        }),
+      ),
+    );
+    expect(tile(10, peer: true), findsOneWidget);
+    for (final side in [true, false]) {
+      expect(tile(6, peer: side), findsNothing);
+      for (final hero in ArenaFighter.playable) {
+        expect(tile(hero.index, peer: side).hitTestable(), findsOneWidget);
+      }
+    }
+    await tester.tap(tile(10));
+    await tester.pump();
+    expect(sent, [('fighter', 10)]);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Mengli is selectable only when the room supports both peers', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(568, 320));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(build(room()));
+    expect(tile(7), findsNothing);
+    await tester.pumpWidget(
+      build(GameRoom({...room(peer: 7).data, 'arenaMusic': 2})),
+    );
+    expect(tile(7, peer: true), findsOneWidget);
+    await tester.tap(tile(7));
+    await tester.pump();
+    expect(sent, [('fighter', 7)]);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('mirrored peer selection is read-only and changes on room push', (
     tester,
   ) async {
     await tester.pumpWidget(build(room()));
     expect(find.text('60'), findsOneWidget);
-    for (var i = 0; i < 7; i++) {
+    expect(tile(6), findsNothing);
+    expect(tile(6, peer: true), findsNothing);
+    for (var i = 0; i < 6; i++) {
       expect(tester.getCenter(tile(i)).dx, lessThan(400));
       expect(tester.getCenter(tile(i, peer: true)).dx, greaterThan(400));
     }
-    await tester.tap(tile(6, peer: true));
+    await tester.tap(tile(5, peer: true));
     expect(sent, isEmpty);
-    await tester.pumpWidget(build(room(peer: 6, ms: 9000, peerLock: true)));
+    await tester.pumpWidget(build(room(peer: 5, ms: 9000, peerLock: true)));
     expect(find.text('9'), findsOneWidget);
     expect(find.text('已锁定'), findsOneWidget);
-    expect(tester.getCenter(find.text('范围控制')).dx, greaterThan(400));
+    expect(tester.getCenter(find.text('化劲反击')).dx, greaterThan(400));
     await tester.pumpWidget(build(room(peer: 0, ms: 8000)));
     expect(find.text('近身突进'), findsNWidgets(2));
     await tester.pumpWidget(build(room(peer: null)));
@@ -94,16 +187,16 @@ void main() {
         await tester.tap(tile(id));
         await tester.pump();
       }
-      expect(find.text('自我恢复'), findsOneWidget);
+      expect(find.text('化劲反击'), findsOneWidget);
       expect(sent, [('fighter', 2)]);
       await tester.tap(find.text('锁定英雄'));
       await tester.pump();
-      await tester.tap(tile(6));
+      await tester.tap(tile(4));
       first.complete(true);
       await tester.pump();
       expect(sent, [('fighter', 2), if (legacy) ('fighter', 5), ('ready', 5)]);
       await tester.pumpWidget(build(room(mine: 5, locked: true)));
-      expect(find.text('已锁定逐浪，等待对方确认'), findsOneWidget);
+      expect(find.text('已锁定无忧，等待对方确认'), findsOneWidget);
       await tester.tap(tile(4));
       expect(sent.last, ('ready', 5));
       expect(find.text('锁定英雄'), findsNothing);

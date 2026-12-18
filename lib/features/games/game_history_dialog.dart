@@ -515,25 +515,14 @@ class _MatchTile extends StatelessWidget {
         .where((f) => f.title == hero)
         .firstOrNull;
     if (fighter == null) return const Icon(Icons.person, color: _muted);
-    // Same first-frame crop as the arena HUD, without loading full-size sprites.
     return ClipRRect(
       borderRadius: BorderRadius.circular(9),
-      child: SizedBox.square(
-        dimension: 40,
-        child: ColoredBox(
-          color: Colors.black26,
-          child: OverflowBox(
-            alignment: const Alignment(-.864, -1),
-            minWidth: 340,
-            maxWidth: 340,
-            minHeight: 0,
-            maxHeight: double.infinity,
-            child: Image.asset(
-              'assets/games/arena/${fighter.name}.webp',
-              cacheWidth: 640,
-            ),
-          ),
-        ),
+      child: Image.asset(
+        'assets/games/arena/face_${fighter.name}.webp',
+        width: 40,
+        height: 40,
+        cacheWidth: 120,
+        fit: BoxFit.cover,
       ),
     );
   }

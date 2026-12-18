@@ -4,7 +4,7 @@
 function arenaEffects(g,glow){
   const tau=2*Math.PI;
   const impactOrigins=[null,null];
-  const prism=['#ffdb67','#c3faff','#ffeb9b','#c4ffdf','#fbff81','#bffaff','#ffd3e7'];
+  const prism=['#ffdb67','#c3faff','#ffeb9b','#c4ffdf','#fbff81','#bffaff','#ffd3e7','#fff1a8','#bafff9'];
   // The new sheets are optional. Decode asynchronously and never wait on them
   // when joining a room, sampling input or entering the fight.
   function loadSheet(src){
@@ -175,7 +175,7 @@ function arenaEffects(g,glow){
   // No timers or particle objects. A single world-space anchor per seat
   // survives the recovery animation. Rewinds and cancelled casts drop it.
   function finisher(p,i,tick,size,floor){
-    if(p.iceKit||p.cragKit)return;
+    if(p.iceKit||p.cragKit||p.jadeKit)return;
     const active=p.pose===13;
     let mark=ultimates[i];
     if(active){
@@ -521,14 +521,14 @@ function arenaEffects(g,glow){
     if(duel.ready&&attacker.id<2)return true;
     const id=attacker.id;
     if(id!==0&&id!==1&&id!==4)return false;
-    const damage=Arena.heroes[id].moves[id===4?2:3].damage;
+    const damage=Arena.movesFor(attacker)[id===4?2:3].damage;
     return p.damage===damage||(id===4&&p.damage===Math.floor(damage*1.5))||
       (p.buff===4&&paintedCast(attacker)&&p.damage===Math.ceil(damage/2));
   }
   // Small contact stars on hits one to three. Only a confirmed fourth
   // contact lights up the full horizontal burst or the floor fracture.
   function strikeImpact(p,i,x,y,size,age,attacker){
-    const n=Math.abs(p.blow),slam=p.blow===-4||(attacker.cragKit&&attacker.route===3&&n===4);
+    const n=Math.abs(p.blow),slam=p.blow===-4||(attacker.jadeKit&&attacker.route===3&&n===4)||(attacker.cragKit&&attacker.route===3&&n===4);
     if(age>=(n===4?25:6))return;
     const dir=attacker.x<x?1:-1;
     if(impactOrigins[i]?.tick!==p.hit||impactOrigins[i].blow!==p.blow){
@@ -539,7 +539,15 @@ function arenaEffects(g,glow){
     g.save();g.translate(origin.x,origin.y);g.scale(origin.dir*size/150,size/150);
     if(n===4){
       const u=clamp(age/13),fade=1-u*u;
-      if(slam){
+      if(attacker.jadeKit){
+        if(crowns.ready)tile(wind,0,0,168+72*u,slam?67:104,fade,.18);
+        glow(0,0,62+31*u,'#22ffae88');
+        if(!lean)for(let j=0;j<15;j++){
+          const a=j*tau/15,r=16+u*(47+j%6*10);
+          g.globalAlpha=fade;
+          shard(r*Math.cos(a),r*Math.sin(a)*(slam?.5:1),16-9*u,2.6,a,j%3?'#baffdf':'#ffe482');
+        }
+      }else if(slam){
         solarTile(8,0,12,197+106*u,61+25*u,clamp((25-age)/15));
         solarTile(7,0,-21,131+115*u,96+24*u,fade);
         if(!lean){
@@ -1050,5 +1058,9 @@ function arenaEffects(g,glow){
   function mineral(...args){
     g.save();solarTile(...args);g.restore();
   }
-  return {mineral,reduced:()=>lean>0,rimeGround,iceActor,iceField,iceFlight,budget,blazeActor,prison,finisher,buff,melee,paintedCast,paintedHit,cast,frozen,shield,impact,tired,footwork,projectile,dash,crest,reset};
+  function windLayer(x,y,w,h,alpha,angle,spiral=false){
+    if(!crowns.ready)return;
+    g.save();tile(spiral?gale:wind,x,y,w,h,alpha,angle);g.restore();
+  }
+  return {wind:windLayer,mineral,reduced:()=>lean>0,rimeGround,iceActor,iceField,iceFlight,budget,blazeActor,prison,finisher,buff,melee,paintedCast,paintedHit,cast,frozen,shield,impact,tired,footwork,projectile,dash,crest,reset};
 }

@@ -214,14 +214,22 @@ class GameRecord {
     }
   }
 
+  // Older local and synced records store fighter names instead of IDs.
+  static String _roleName(String role) => switch (role) {
+    '赤霄' => ArenaFighter.blaze.title,
+    '飞岚' => ArenaFighter.jade.title,
+    '绯铃' => ArenaFighter.ling.title,
+    _ => role,
+  };
+
   factory GameRecord.fromJson(GameData data) => GameRecord._(
     id: data['id'],
     endedAt: DateTime.fromMillisecondsSinceEpoch(data['at']),
     mode: MatchMode.values.byName(data['mode']),
     outcome: MatchOutcome.values.byName(data['outcome']),
     opponent: data['opponent'],
-    mine: data['mine'],
-    rival: data['rival'],
+    mine: _roleName(data['mine']),
+    rival: _roleName(data['rival']),
     score: data['score'],
     detail: data['detail'],
   );
