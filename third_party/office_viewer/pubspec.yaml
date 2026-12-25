@@ -1,0 +1,16 @@
+name: office_viewer
+version: 0.1.0+bigchat.1
+publish_to: none
+description: Local read-only Office rendering for BigChat.
+environment:
+  sdk: ^3.10.0
+dependencies:
+  flutter:
+    sdk: flutter
+  crypto: ^3.0.7
+  meta: ^1.17.0
+  pointycastle: ^4.0.0
+  xml: ^6.6.1
+flutter:
+  assets:
+    - assets/fonts/

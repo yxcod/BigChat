@@ -1,0 +1,69 @@
+http://quanxinapp.com {
+	redir https://quanxinapp.com{uri} 308
+}
+
+quanxinapp.com {
+	root * D:/BigChatRelease
+	header X-Content-Type-Options nosniff
+
+	@latest {
+		method GET HEAD
+		path /download /download/
+	}
+	handle @latest {
+		header Cache-Control "no-store"
+		header Content-Type application/vnd.android.package-archive
+		header Content-Disposition "attachment; filename=BigChat.apk"
+		rewrite * /android/BigChat.apk
+		file_server
+	}
+
+	@versions {
+		method GET HEAD
+		path /version
+	}
+	handle @versions {
+		header Cache-Control "no-cache"
+		rewrite * /android/latest.json
+		file_server
+	}
+
+	@patch {
+		method GET HEAD
+		path_regexp delta ^/android/patches/[1-9][0-9]{0,9}-[1-9][0-9]{0,9}\.patch$
+	}
+	handle @patch {
+		header Cache-Control "public, max-age=86400, immutable"
+		header Content-Type application/octet-stream
+		file_server
+	}
+
+	@archive {
+		method GET HEAD
+		path_regexp apk ^/android/[1-9][0-9]{0,9}\.apk$
+	}
+	handle @archive {
+		header Content-Type application/vnd.android.package-archive
+		header Content-Disposition attachment
+		file_server
+	}
+
+	@homepage {
+		method GET HEAD
+		path / /index.html /icon.png /plane.webp /qr.png /main.css /main.js
+	}
+	handle @homepage {
+		root * D:/BigChatRelease/site
+		encode gzip
+		header {
+			Cache-Control "no-cache"
+			Content-Security-Policy "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'none'"
+			Referrer-Policy no-referrer
+		}
+		file_server
+	}
+
+	handle {
+		respond 404
+	}
+}
