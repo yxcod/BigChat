@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../shared/widgets/app_modal.dart';
 import '../api/getInfoAPI.dart';
 import '../app/theme/app_colors.dart';
 import '../app/theme/app_theme_context.dart';
@@ -116,35 +117,20 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
   }
 
   Future<void> _editGender() async {
-    final selected = await showModalBottomSheet<int>(
+    final selected = await showAppMenu<int>(
       context: context,
-      backgroundColor: context.appSurface,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Padding(
-                padding: EdgeInsets.only(bottom: 8),
-                child: Text(
-                  '选择性别',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-                ),
-              ),
-              for (final option in const [(0, '保密'), (1, '男'), (2, '女')])
-                ListTile(
-                  key: Key('gender_option_${option.$1}'),
-                  title: Text(option.$2),
-                  trailing: _gender == option.$1
-                      ? const Icon(Icons.check, color: AppColors.primary)
-                      : null,
-                  onTap: () => Navigator.pop(context, option.$1),
-                ),
-            ],
+      title: '选择性别',
+      items: (context) => [
+        for (final option in const [(0, '保密'), (1, '男'), (2, '女')])
+          ListTile(
+            key: Key('gender_option_${option.$1}'),
+            title: Text(option.$2),
+            trailing: _gender == option.$1
+                ? const Icon(Icons.check, color: AppColors.primary)
+                : null,
+            onTap: () => Navigator.pop(context, option.$1),
           ),
-        ),
-      ),
+      ],
     );
     if (selected != null && mounted) setState(() => _gender = selected);
   }

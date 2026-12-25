@@ -42,9 +42,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
   ) async {
     setState(() => _settings = settings);
     await persist();
-    await PushNotificationService.instance.syncAuthenticatedSession(
-      appForeground: true,
-    );
+    await PushNotificationService.instance.syncAuthenticatedSession();
   }
 
   @override

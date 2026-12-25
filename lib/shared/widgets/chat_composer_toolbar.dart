@@ -18,6 +18,7 @@ class ChatComposerToolbar extends StatelessWidget {
     required this.onMore,
     required this.onSend,
     this.mediaProgress,
+    this.imageUploadActive = false,
   });
 
   final Widget editor;
@@ -25,6 +26,7 @@ class ChatComposerToolbar extends StatelessWidget {
   final bool isUploadingAudio;
   final bool isUploadingMedia;
   final double? mediaProgress;
+  final bool imageUploadActive;
   final VoidCallback onMedia;
   final VoidCallback onMore;
   final VoidCallback onSend;
@@ -47,7 +49,7 @@ class ChatComposerToolbar extends StatelessWidget {
           key: const ValueKey('chat_media_button'),
           tooltip: '发送图片或视频',
           icon: Icons.camera_alt_outlined,
-          onPressed: isUploadingMedia ? null : onMedia,
+          onPressed: isUploadingMedia || imageUploadActive ? null : onMedia,
           progress: isUploadingMedia ? mediaProgress : null,
           indeterminateProgress: isUploadingMedia && mediaProgress == null,
         ),

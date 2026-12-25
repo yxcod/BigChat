@@ -101,7 +101,6 @@ Future<int> updateGroupInfo(
     );
 
     if (response.statusCode == 200) {
-      debugPrint('updateGroupInfo 响应: ${response.data}');
       return response.data['code'] ?? 0;
     } else {
       throw Exception('更新群信息失败: ${response.statusCode}');

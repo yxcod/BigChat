@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../shared/widgets/app_modal.dart';
 import '../../../core/notifications/push_notification_service.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -78,19 +79,31 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _setPrivacyMode(bool value) async {
-    if (widget.repository == null &&
-        value &&
-        !PrivacySettingsService.instance.settings.hasGesturePassword) {
-      final configured = await Navigator.push<bool>(
-        context,
-        MaterialPageRoute(builder: (_) => const SetGesturePasswordPage()),
+    if (value && widget.repository == null) {
+      final ok = await showAppDialog<bool>(
+        context: context,
+        builder: (context) => AppDialog(
+          title: const Text('开启隐私模式？'),
+          content: const _PrivacyExplanation(),
+          actions: [
+            AppModalAction(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('取消'),
+            ),
+            AppModalAction(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('开启'),
+            ),
+          ],
+        ),
       );
-      if (configured != true) return;
+      if (!mounted || ok != true) return;
     }
     setState(() => _settings = _settings.copyWith(privacyMode: value));
-    await _repository.setPrivacyMode(value);
     if (widget.repository == null) {
       await PrivacySettingsService.instance.setEnabled(value);
+    } else {
+      await _repository.setPrivacyMode(value);
     }
   }
 
@@ -148,23 +161,21 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _confirmLogout() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => AppDialog(
         title: const Text('退出登录'),
         content: const Text('退出后将返回登录页面，本地账号登录状态会被清除。'),
         actions: [
-          TextButton(
+          AppModalAction(
             onPressed: () => Navigator.pop(context, false),
             child: const Text('取消'),
           ),
-          TextButton(
+          AppModalAction(
+            destructive: true,
             key: const Key('confirm_logout_button'),
             onPressed: () => Navigator.pop(context, true),
-            child: const Text(
-              '退出登录',
-              style: TextStyle(color: AppColors.danger),
-            ),
+            child: const Text('退出登录'),
           ),
         ],
       ),
@@ -209,7 +220,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       ListTile(
                         key: const Key('privacy_settings_entry'),
                         title: const Text('隐私参数设置'),
-                        subtitle: const Text('消息销毁时间与手势密码'),
+                        subtitle: const Text('消息销毁时间与计算器解锁'),
                         trailing: Icon(
                           Icons.chevron_right,
                           color: context.appTextSecondary,
@@ -370,6 +381,118 @@ class _SettingsSwitchTile extends StatelessWidget {
       activeThumbColor: Colors.white,
       activeTrackColor: AppColors.primary,
       onChanged: onChanged,
+    );
+  }
+}
+
+class _PrivacyExplanation extends StatelessWidget {
+  const _PrivacyExplanation();
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = context.isDarkMode;
+    final caption = TextStyle(
+      color: dark ? const Color(0xffb8c2c6) : const Color(0xff626b70),
+      fontSize: 13,
+      height: 1.6,
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text('再次打开全信时会先显示计算器。\n输入当前时间（24 小时制）解锁。'),
+        const SizedBox(height: 16),
+        Semantics(
+          label: '例如，手机时间为上午九点零五分，输入零九零五。',
+          excludeSemantics: true,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: dark ? const Color(0xff203c32) : const Color(0xffeff9f3),
+              borderRadius: BorderRadius.circular(13),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
+              child: MediaQuery.withClampedTextScaling(
+                maxScaleFactor: 1.2,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Column(
+                        children: [
+                          Text('手机时间', style: caption),
+                          const SizedBox(height: 6),
+                          SizedBox(
+                            height: 32,
+                            child: Center(
+                              child: Text(
+                                '09:05',
+                                style: TextStyle(
+                                  fontSize: 22,
+                                  height: 1.1,
+                                  fontWeight: FontWeight.w600,
+                                  color: context.appTextPrimary,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+                        child: Icon(
+                          Icons.east_rounded,
+                          size: 22,
+                          color: dark
+                              ? const Color(0xff59dfa0)
+                              : const Color(0xff07844d),
+                        ),
+                      ),
+                      Column(
+                        children: [
+                          Text('输入示例', style: caption),
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              for (final digit in '0905'.split(''))
+                                Container(
+                                  width: 24,
+                                  height: 32,
+                                  margin: const EdgeInsets.symmetric(
+                                    horizontal: 2,
+                                  ),
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: context.appSurface,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    digit,
+                                    style: TextStyle(
+                                      fontSize: 19,
+                                      height: 1.1,
+                                      fontWeight: FontWeight.w600,
+                                      color: dark
+                                          ? const Color(0xff59dfa0)
+                                          : const Color(0xff07844d),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 13),
+        Text('输错时按 C 清空。\n时间容易猜到，请配合手机锁屏使用。', style: caption),
+      ],
     );
   }
 }

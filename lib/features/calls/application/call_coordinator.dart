@@ -76,6 +76,13 @@ class CallCoordinator {
     });
   }
 
+  void resetForSafety() {
+    _ringTimeout?.cancel();
+    _delivery.dispose();
+    _recordedCallIds.clear();
+    activeSession.value = null;
+  }
+
   void dispose() {
     _subscription?.cancel();
     _subscription = null;

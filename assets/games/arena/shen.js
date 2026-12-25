@@ -6,7 +6,7 @@ function arenaShen(g,fx,glow){
   strideArt.src='shen-walk.webp';
   forms.src='shen-forms.webp';arts.src='shen-arts.webp';art.src='shen-fx.webp';
   const edge=new Image();edge.src='shen-edge.webp';
-  const loaded=Promise.all([forms,arts,art,strideArt,edge].map(a=>a.decode()));
+  const sheets=[forms,arts,art,strideArt,edge];
   const {Drink,Lean,DrawBack,Ghost,CrossCut,Moon,Split}=Arena.shen;
   // Trimmed atlas rectangles, ankle baseline, hip anchor and nominal standing height.
   const cells=[
@@ -567,5 +567,5 @@ function arenaShen(g,fx,glow){
     return ({6:'沧浪四剑',[Drink]:'举杯邀月',[Lean]:'醉卧流云',[DrawBack]:'流云反撩',[Ghost]:'醉影留痕',
       [CrossCut]:'回身斩',[Moon]:'醉斩明月',[Split]:'醉斩明月'})[p.pose];
   }
-  return {actor,impact,scene,loaded,label,forms,arts,strideArt,reset};
+  return {actor,impact,scene,sheets,label,forms,arts,strideArt,reset};
 }

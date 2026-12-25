@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../shared/widgets/app_modal.dart';
 import '../../model/groupMemberModel.dart';
 import '../../api/getGroupMemberAPI.dart';
 import '../../utils/gloabl.dart';
@@ -78,14 +79,14 @@ class _SelectGroupMembersToRemovePageState
         // 用户不在群成员列表中，说明已被移除出群聊
         if (mounted) {
           // 显示弹窗提示
-          showDialog(
+          showAppDialog(
             context: context,
             barrierDismissible: false,
-            builder: (context) => AlertDialog(
+            builder: (context) => AppDialog(
               title: Text('提示'),
               content: Text('您已被移除出群聊'),
               actions: [
-                TextButton(
+                AppModalAction(
                   onPressed: () {
                     // 退出所有群聊相关界面，返回最上级
                     Navigator.of(context).popUntil((route) => route.isFirst);
@@ -439,11 +440,12 @@ class _SelectGroupMembersToRemovePageState
                                             decoration: BoxDecoration(
                                               shape: BoxShape.circle,
                                               image: DecorationImage(
-                                                image: AppImageCache.provider(
+                                                image: AppImageCache.thumbnailProvider(
                                                   GlobalUtil().getImageURL(
                                                     member.userId,
                                                     'head.jpg',
                                                   ),
+                                                  side: 128,
                                                 ),
                                                 fit: BoxFit.cover,
                                               ),

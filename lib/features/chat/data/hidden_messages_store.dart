@@ -23,6 +23,11 @@ class HiddenMessagesStore {
   final Map<String, Future<void>> _pendingWrites = {};
   final Map<String, Set<int>> _sessionHidden = {};
 
+  Future<void> discard() async {
+    await Future.wait(_pendingWrites.values.toList().map((f) => f.catchError((_) {})));
+    _sessionHidden.clear();
+  }
+
   String storageKey(String ownerId, String conversationId) {
     return 'hidden_chat_messages_v1_${Uri.encodeComponent(ownerId)}_'
         '${Uri.encodeComponent(conversationId)}';

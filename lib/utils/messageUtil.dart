@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../shared/widgets/app_modal.dart';
 import '../shared/pages/app_text_editor_page.dart';
 
 class MessageUtil {
@@ -43,23 +44,20 @@ class MessageUtil {
     String cancelText = '取消',
     Color? confirmColor,
   }) {
-    return showDialog<bool>(
+    return showAppDialog<bool>(
       context: context,
       builder: (BuildContext context) {
-        return AlertDialog(
+        return AppDialog(
           title: Text(title),
           content: Text(content),
           actions: [
-            TextButton(
+            AppModalAction(
               onPressed: () => Navigator.of(context).pop(false),
               child: Text(cancelText),
             ),
-            ElevatedButton(
+            AppModalAction(
               onPressed: () => Navigator.of(context).pop(true),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: confirmColor ?? Theme.of(context).primaryColor,
-                foregroundColor: Colors.white,
-              ),
+              color: confirmColor,
               child: Text(confirmText),
             ),
           ],
@@ -119,31 +117,17 @@ class MessageUtil {
     String confirmText = '确定',
     String cancelText = '取消',
   }) {
-    return showDialog<int>(
+    return showAppMenu<int>(
       context: context,
-      builder: (BuildContext context) {
-        return AlertDialog(
-          title: Text(title),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: options.asMap().entries.map((entry) {
-              int index = entry.key;
-              String option = entry.value;
-
-              return ListTile(
-                title: Text(option),
-                onTap: () => Navigator.of(context).pop(index),
-              );
-            }).toList(),
+      title: title,
+      cancelText: cancelText,
+      items: (sheet) => [
+        for (final entry in options.asMap().entries)
+          ListTile(
+            title: Text(entry.value),
+            onTap: () => Navigator.pop(sheet, entry.key),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(null),
-              child: Text(cancelText),
-            ),
-          ],
-        );
-      },
+      ],
     );
   }
 

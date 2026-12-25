@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
+import '../../shared/widgets/app_modal.dart';
 import '../../utils/gloabl.dart';
 import '../privacy/application/privacy_settings_service.dart';
 import 'game_history.dart';
@@ -16,9 +17,12 @@ const _muted = Color(0xffb6c6c6);
 Future<void> showGameHistory(BuildContext context, BuiltInGame game) async {
   if (!game.supportsHistory) return;
   final owner = GlobalUtil().userName ?? '';
-  await showDialog<void>(
+  await showAppSheet<void>(
+    useRootNavigator: true,
     context: context,
-    barrierColor: const Color(0xb0060b15),
+    surface: game.id == 'arena'
+        ? const Color(0xff111d34)
+        : const Color(0xff122e27),
     builder: (_) => _HistoryDialog(game, owner),
   );
 }
@@ -53,23 +57,22 @@ class _HistoryDialogState extends State<_HistoryDialog> {
   void _sync() => unawaited(history.sync(widget.owner, widget.game));
 
   Future<void> _clear() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: background,
-        title: const Text('清空对战记录？', style: TextStyle(color: _paper)),
+      builder: (ctx) => AppDialog(
+        title: const Text('清空对战记录？'),
         content: Text(
           '将清空当前账号下《${widget.game.name}》的所有本机记录，同步时也会删除云端对应记录。此操作无法撤销，不影响对手的战绩。',
-          style: const TextStyle(color: _muted),
         ),
         actions: [
-          TextButton(
+          AppModalAction(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消', style: TextStyle(color: _paper)),
+            child: const Text('取消'),
           ),
-          TextButton(
+          AppModalAction(
+            destructive: true,
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('清空', style: TextStyle(color: Color(0xffffa293))),
+            child: const Text('清空'),
           ),
         ],
       ),
@@ -110,31 +113,21 @@ class _HistoryDialogState extends State<_HistoryDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => Dialog(
-    insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-    backgroundColor: background,
-    elevation: 0,
-    clipBehavior: Clip.antiAlias,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(22),
-      side: const BorderSide(color: Color(0x779fc1ae)),
-    ),
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 760, maxHeight: 680),
-      child: ListenableBuilder(
-        listenable: history,
-        builder: (_, _) {
-          final all = widget.owner == GlobalUtil().userName
-              ? history.read(widget.owner, widget.game)
-              : const <GameRecord>[];
-          final rows = all
-              .where((r) => filter == null || r.mode == filter)
-              .toList();
-          return Column(
-            children: [_header(all.isNotEmpty), _filters(), _results(rows)],
-          );
-        },
-      ),
+  Widget build(BuildContext context) => ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: 760, maxHeight: 680),
+    child: ListenableBuilder(
+      listenable: history,
+      builder: (_, _) {
+        final all = widget.owner == GlobalUtil().userName
+            ? history.read(widget.owner, widget.game)
+            : const <GameRecord>[];
+        final rows = all
+            .where((r) => filter == null || r.mode == filter)
+            .toList();
+        return Column(
+          children: [_header(all.isNotEmpty), _filters(), _results(rows)],
+        );
+      },
     ),
   );
 

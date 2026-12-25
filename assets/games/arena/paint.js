@@ -1,8 +1,32 @@
 'use strict';
+// Android WebView can reject decode() under pressure even for a loaded,
+// drawable WebP. Keep requests parallel, but warm only two atlases at once.
+async function prepareArenaImages(images){
+  let next=0;
+  async function warm(){
+    while(next<images.length){
+      const img=images[next++];
+      try{
+        await img.decode();
+      }catch(error){
+        // Wait for the actual load outcome if decoding was cancelled early.
+        if(!img.complete)await new Promise(resolve=>{
+          img.onload=img.onerror=()=>{img.onload=img.onerror=null;resolve();};
+        });
+        if(!img.naturalWidth||!img.naturalHeight){
+          throw new Error('Cannot load '+img.src.split('/').pop()+': '+error);
+        }
+      }
+    }
+  }
+  await Promise.all([warm(),warm()]);
+}
 const ArenaArt=(()=>{
   const {DRAGON,WHEEL,TRAPPED,ECLIPSE,SEALED,LIFTED,REELING,KNOCKED,eclipseDuration}=Arena.blaze;
   const canvas=document.getElementById('stage'),g=canvas.getContext('2d');
   const sprites=Arena.heroes.map(({file:name})=>{
+    // Ling and Qian draw exclusively from their own animation sheets.
+    if(name.startsWith('pick_'))return null;
     const img=new Image();
     img.src=name+'.webp';
     return img;
@@ -598,5 +622,6 @@ const ArenaArt=(()=>{
     }
     g.restore();
   }
-  return {draw,reset,loaded:Promise.all([qian.loaded,ling.loaded,shen.loaded,...sprites.map(s=>s.decode())])};
+  const loaded=prepareArenaImages([...sprites.filter(Boolean),...qian.sheets,...ling.sheets,...shen.sheets]);
+  return {draw,reset,loaded};
 })();

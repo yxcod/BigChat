@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../widgets/app_modal.dart';
 import '../../core/media/chat_file.dart';
 import '../../core/media/chat_file_saver.dart';
 
@@ -20,48 +21,31 @@ Future<void> saveChatFileWithFeedback(
     builder: (overlayContext) => Stack(
       children: [
         const Positioned.fill(
-          child: ModalBarrier(dismissible: false, color: Color(0x55000000)),
+          child: ModalBarrier(dismissible: false, color: appModalBarrier),
         ),
-        Center(
-          child: Material(
-            color: Theme.of(overlayContext).colorScheme.surface,
-            elevation: 8,
-            borderRadius: BorderRadius.circular(16),
-            child: SizedBox(
-              width: 230,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
-                child: ValueListenableBuilder<double?>(
-                  valueListenable: progress,
-                  builder: (context, value, child) {
-                    final percent = value == null
-                        ? null
-                        : (value * 100).round();
-                    return Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        CircularProgressIndicator(value: value),
-                        const SizedBox(height: 14),
-                        Text(
-                          percent == null ? '正在接收文件…' : '正在接收文件 $percent%',
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 5),
-                        Text(
-                          payload.originalName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              ),
+        ValueListenableBuilder<double?>(
+          valueListenable: progress,
+          builder: (context, value, _) => AppDialog(
+            title: Text(
+              value == null ? '正在接收文件…' : '正在接收文件 ${(value * 100).round()}%',
             ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  payload.originalName,
+                  textAlign: TextAlign.center,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 16),
+                LinearProgressIndicator(
+                  value: value,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ],
+            ),
+            actions: const [],
           ),
         ),
       ],

@@ -1,3 +1,4 @@
+import 'package:flutter_base/features/points/point_message.dart';
 import 'dart:math' as math;
 import 'dart:io';
 import 'dart:typed_data';
@@ -10,6 +11,7 @@ import '../../../features/chat/domain/chat_realtime_event.dart';
 import '../../../utils/gloabl.dart';
 import '../data/app_settings_repository.dart';
 import '../domain/app_settings.dart';
+import '../../games/game_room.dart';
 import '../../groups/application/group_notification_settings_service.dart';
 import '../../privacy/domain/privacy_message_policy.dart';
 
@@ -142,7 +144,7 @@ class AppNotificationFeedbackService {
       3 => '[语音]',
       4 => '[视频]',
       5 => '[文件]',
-      _ => event.content.trim(),
+      _ => GameInvite.preview(pointPreview(event.content.trim())),
     };
     final currentUser = GlobalUtil().userName?.trim() ?? '';
     final mentionPrefix =

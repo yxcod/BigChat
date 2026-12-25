@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../shared/widgets/app_modal.dart';
 import '../../shared/widgets/user_avatar.dart';
 import '../../core/config/refresh_intervals.dart';
 
@@ -133,40 +134,29 @@ class _GroupMembersPageState extends State<GroupMembersPage> {
       return;
     }
     final promote = member.role == GroupRolePolicy.member;
-    final action = await showModalBottomSheet<_MemberAction>(
+    final action = await showAppMenu<_MemberAction>(
       context: context,
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (canChangeRole)
-              ListTile(
-                title: Text(
-                  promote ? '设为管理员' : '取消管理员',
-                  textAlign: TextAlign.center,
-                ),
-                onTap: () =>
-                    Navigator.pop(sheetContext, _MemberAction.changeRole),
+      title: '成员管理',
+      items: (sheetContext) => [
+        if (canChangeRole)
+          ListTile(
+            leading: const Icon(Icons.admin_panel_settings_outlined),
+            title: Text(promote ? '设为管理员' : '取消管理员'),
+            onTap: () => Navigator.pop(sheetContext, _MemberAction.changeRole),
+          ),
+        if (canMute)
+          ListTile(
+            leading: const Icon(Icons.volume_off_outlined),
+            title: Text(
+              member.isMuted ? '取消禁言' : '禁言',
+
+              style: TextStyle(
+                color: member.isMuted ? Colors.green : Colors.red,
               ),
-            if (canMute)
-              ListTile(
-                title: Text(
-                  member.isMuted ? '取消禁言' : '禁言',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: member.isMuted ? Colors.green : Colors.red,
-                  ),
-                ),
-                onTap: () =>
-                    Navigator.pop(sheetContext, _MemberAction.toggleMute),
-              ),
-            ListTile(
-              title: const Text('取消', textAlign: TextAlign.center),
-              onTap: () => Navigator.pop(sheetContext),
             ),
-          ],
-        ),
-      ),
+            onTap: () => Navigator.pop(sheetContext, _MemberAction.toggleMute),
+          ),
+      ],
     );
     if (action == null) return;
 

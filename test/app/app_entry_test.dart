@@ -3,23 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_base/main.dart';
 import 'package:flutter_base/core/network/app_connection_monitor.dart';
 import 'package:flutter_base/features/privacy/presentation/calculator_decoy_page.dart';
-import 'package:flutter_base/features/privacy/presentation/gesture_pattern_pad.dart';
-import 'package:flutter_base/features/privacy/presentation/privacy_unlock_page.dart';
-
-Future<void> drawPrivacyGesture(WidgetTester tester) async {
-  final pad = find.byType(GesturePatternPad);
-  final rect = tester.getRect(pad);
-  Offset point(int index) => Offset(
-    rect.left + rect.width * ((index % 3) + .5) / 3,
-    rect.top + rect.height * ((index ~/ 3) + .5) / 3,
-  );
-  final gesture = await tester.startGesture(point(0));
-  for (final index in const [3, 6, 7]) {
-    await gesture.moveTo(point(index));
-  }
-  await gesture.up();
-  await tester.pump();
-}
 
 void main() {
   testWidgets('应用只创建一个 MaterialApp 并显示登录页', (tester) async {
@@ -50,118 +33,69 @@ void main() {
     expect(appInitialRoute(false), '/login');
   });
 
-  test('冷启动仅在已登录、隐私模式开启且已设置手势时强制锁定', () {
-    expect(
-      appRequiresPrivacyUnlock(
-        hasAuthenticatedSession: true,
-        privacyEnabled: true,
-        hasGesturePassword: true,
-      ),
-      isTrue,
-    );
-    expect(
-      appRequiresPrivacyUnlock(
-        hasAuthenticatedSession: false,
-        privacyEnabled: true,
-        hasGesturePassword: true,
-      ),
-      isFalse,
-    );
-    expect(
-      appRequiresPrivacyUnlock(
-        hasAuthenticatedSession: true,
-        privacyEnabled: false,
-        hasGesturePassword: true,
-      ),
-      isFalse,
-    );
+  test('仅开启隐私模式的已登录账号冷启动上锁', () {
+    for (final auth in [true, false]) {
+      for (final enabled in [true, false]) {
+        expect(
+          appRequiresPrivacyUnlock(
+            hasAuthenticatedSession: auth,
+            privacyEnabled: enabled,
+          ),
+          auth && enabled,
+        );
+      }
+    }
   });
 
-  testWidgets('冷启动隐私锁在首帧覆盖应用内容', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(390, 844));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(
-      const MyApp(initialRoute: '/login', initiallyPrivacyLocked: true),
-    );
-    await tester.pump();
-
-    expect(find.byType(PrivacyUnlockPage), findsOneWidget);
-    expect(find.text('隐私模式已锁定'), findsOneWidget);
-    expect(find.text('登录'), findsNothing);
-  });
-
-  testWidgets('手势错误直接进入计算器且下次恢复重新要求手势', (tester) async {
-    final monitor = AppConnectionMonitor(
-      backendProbe: () async => true,
-      probeInterval: const Duration(hours: 1),
-    );
-    await tester.binding.setSurfaceSize(const Size(390, 844));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+  testWidgets('计算器前导零、算式、错误重试、跨分钟、后台重新锁定', (tester) async {
+    var now = DateTime(2026, 1, 1, 0, 0);
+    final monitor = AppConnectionMonitor(backendProbe: () async => true);
     await tester.pumpWidget(
       MyApp(
-        initialRoute: '/login',
         initiallyPrivacyLocked: true,
         connectionMonitor: monitor,
         privacyLockRequired: () => true,
-        privacyGestureVerifier: (_) => false,
+        privacyClock: () => now,
       ),
     );
     await tester.pump();
+    Future<void> enter(String input) async {
+      for (final k in input.split('')) {
+        await tester.tap(find.byKey(ValueKey('calc_$k')));
+        await tester.pump();
+      }
+    }
 
-    await drawPrivacyGesture(tester);
-    expect(find.byType(CalculatorDecoyPage), findsOneWidget);
-    expect(find.textContaining('手势错误'), findsNothing);
     expect(find.text('登录'), findsNothing);
-
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    await tester.pump();
-    expect(find.byType(PrivacyUnlockPage), findsOneWidget);
+    await enter('3×4=');
+    expect(find.text('12'), findsOneWidget);
+    await enter('C1111C2222C3333C000');
+    expect(find.text('000'), findsOneWidget);
+    now = DateTime(2026, 1, 1, 0, 1);
+    await enter('0');
+    expect(find.text('0000'), findsOneWidget);
+    await enter('⌫1');
     expect(find.byType(CalculatorDecoyPage), findsNothing);
-    expect(find.text('登录'), findsNothing);
-
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pump();
-    await drawPrivacyGesture(tester);
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+      await tester.pump();
+    }
     expect(find.byType(CalculatorDecoyPage), findsOneWidget);
-
-    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(find.byType(CalculatorDecoyPage), findsOneWidget);
+    now = DateTime(2026, 1, 1, 23, 59);
+    await enter('2359');
     monitor.dispose();
-  });
-
-  testWidgets('解锁后再次进入后台会在业务页暴露前切换到手势锁', (tester) async {
-    final monitor = AppConnectionMonitor(
-      backendProbe: () async => true,
-      probeInterval: const Duration(hours: 1),
-    );
-    await tester.binding.setSurfaceSize(const Size(390, 844));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(
-      MyApp(
-        initialRoute: '/login',
-        initiallyPrivacyLocked: true,
-        connectionMonitor: monitor,
-        privacyLockRequired: () => true,
-        privacyGestureVerifier: (_) => true,
-      ),
-    );
-    await tester.pump();
-
-    await drawPrivacyGesture(tester);
-    expect(find.byType(PrivacyUnlockPage), findsNothing);
-    expect(find.text('登录'), findsWidgets);
-
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    await tester.pump();
-    expect(find.byType(PrivacyUnlockPage), findsOneWidget);
-    expect(find.text('登录'), findsNothing);
-
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pump();
-    expect(find.byType(PrivacyUnlockPage), findsOneWidget);
-    expect(find.text('登录'), findsNothing);
-
+    expect(find.byType(CalculatorDecoyPage), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
-    monitor.dispose();
   });
 
   testWidgets('断线和恢复时分别显示一次全局提示弹窗', (tester) async {

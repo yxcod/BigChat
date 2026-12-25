@@ -9,6 +9,7 @@ class TopAlignedReversedList extends StatelessWidget {
     required this.controller,
     required this.itemCount,
     required this.itemBuilder,
+    this.onLoadOlder,
     this.padding = EdgeInsets.zero,
     this.sparseItemLimit = 12,
   });
@@ -18,6 +19,7 @@ class TopAlignedReversedList extends StatelessWidget {
   final IndexedWidgetBuilder itemBuilder;
   final EdgeInsetsGeometry padding;
   final int sparseItemLimit;
+  final VoidCallback? onLoadOlder;
 
   @override
   Widget build(BuildContext context) {
@@ -30,12 +32,29 @@ class TopAlignedReversedList extends StatelessWidget {
       itemBuilder: itemBuilder,
     );
 
-    if (itemCount > sparseItemLimit) {
-      return buildList(shrinkWrap: false);
-    }
-    return Align(
-      alignment: Alignment.topCenter,
-      child: buildList(shrinkWrap: true),
+    return NotificationListener<ScrollNotification>(
+      onNotification: (event) {
+        if (event.depth != 0 || event.metrics.axis != Axis.vertical) {
+          return false;
+        }
+        // Only a movement towards older rows should fetch history. A drag
+        // starting at the clamped edge must also work after an offline retry
+        // or a page containing only hidden/already cached messages.
+        final towardsOlder =
+            event is ScrollUpdateNotification && (event.scrollDelta ?? 0) > 0;
+        final atEdge =
+            event is ScrollStartNotification && event.dragDetails != null;
+        if ((towardsOlder || atEdge) &&
+            event.metrics.maxScrollExtent > 0 &&
+            event.metrics.extentAfter <= 5) {
+          onLoadOlder?.call();
+        }
+        return false;
+      },
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: buildList(shrinkWrap: itemCount <= sparseItemLimit),
+      ),
     );
   }
 }

@@ -150,6 +150,7 @@ function sizeBoard(){
 new ResizeObserver(sizeBoard).observe(document.querySelector('main'));sizeBoard();
 function close(){panelKey='';if(panel.open)panel.close();availability()}
 function dialog(key,title){
+  panel.toggleAttribute('data-sheet',['settings','records','rules'].includes(key));
   panelKey=key;$('title').textContent=title;$('content').replaceChildren();$('actions').replaceChildren();
   if(!panel.open)panel.showModal();availability();
 }

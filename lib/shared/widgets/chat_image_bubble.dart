@@ -9,12 +9,14 @@ class ChatImageBubble extends StatefulWidget {
     required this.borderRadius,
     this.maxWidth = 200,
     this.maxHeight = 200,
+    this.showLoadingIndicator = true,
   });
 
   final ImageProvider imageProvider;
   final BorderRadius borderRadius;
   final double maxWidth;
   final double maxHeight;
+  final bool showLoadingIndicator;
 
   @override
   State<ChatImageBubble> createState() => _ChatImageBubbleState();
@@ -99,6 +101,7 @@ class _ChatImageBubbleState extends State<ChatImageBubble> {
         fit: BoxFit.cover,
         frameBuilder: (context, child, frame, synchronouslyLoaded) {
           if (synchronouslyLoaded || frame != null) return child;
+          if (!widget.showLoadingIndicator) return const SizedBox.shrink();
           return const Center(
             child: SizedBox.square(
               dimension: 24,

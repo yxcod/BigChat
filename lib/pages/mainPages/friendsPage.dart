@@ -298,11 +298,6 @@ class _FriendsPage extends State<Friendspage>
     Navigator.pushNamed(context, '/searchFriendPage');
   }
 
-  //新建群聊
-  void _showFindGroup() {
-    Navigator.pushNamed(context, '/groupCreatePage');
-  }
-
   List<Friend> get _filteredFriends {
     final keyword = _searchQuery.trim();
     final result = keyword.isEmpty
@@ -653,23 +648,28 @@ class _FriendsPage extends State<Friendspage>
       key: const ValueKey('friends_alphabet_index'),
       top: 8,
       right: 2,
-      bottom: 8,
+      bottom: MediaQuery.paddingOf(context).bottom + 8,
       child: Column(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: _alphabetIndex.map((letter) {
-          return GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => _jumpToInitial(letter),
-            child: SizedBox(
-              width: 25,
-              child: Text(
-                letter,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Color(0xFF73777D),
-                  fontSize: 9,
-                  fontWeight: FontWeight.w500,
-                  height: 1,
+          return Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _jumpToInitial(letter),
+              child: SizedBox(
+                width: 25,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    letter,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Color(0xFF73777D),
+                      fontSize: 9,
+                      fontWeight: FontWeight.w500,
+                      height: 1,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -724,7 +724,10 @@ class _FriendsPage extends State<Friendspage>
             controller: _friendScrollController,
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: EdgeInsets.only(right: searching ? 0 : 18),
+            padding: EdgeInsets.only(
+              right: searching ? 0 : 18,
+              bottom: MediaQuery.paddingOf(context).bottom,
+            ),
             itemCount: _filteredFriends.length,
             separatorBuilder: (context, index) => Divider(
               height: 1,
@@ -765,37 +768,6 @@ class _FriendsPage extends State<Friendspage>
             letterSpacing: 0.2,
           ),
         ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: PopupMenuButton<String>(
-              tooltip: '更多操作',
-              offset: const Offset(0, 44),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              icon: Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: const Color(0xFF34373C)),
-                ),
-                child: Icon(
-                  Icons.add_rounded,
-                  color: context.appTextPrimary,
-                  size: 22,
-                ),
-              ),
-              itemBuilder: (context) => const [
-                PopupMenuItem<String>(value: 'findGroup', child: Text('创建群聊')),
-              ],
-              onSelected: (value) {
-                if (value == 'findGroup') _showFindGroup();
-              },
-            ),
-          ),
-        ],
       ),
       body: Column(
         children: [

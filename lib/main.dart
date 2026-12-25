@@ -1,8 +1,14 @@
+import 'features/updates/android_updates.dart';
+import 'features/games/game_session.dart';
+import 'features/account/application/safety_mode.dart';
+import 'features/documents/document_source.dart';
+import 'features/lan/lan_history.dart';
 import 'features/games/games_page.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'shared/widgets/app_modal.dart';
 import './routes/routeIndex.dart';
 import './utils/storageUtil.dart';
 import './utils/GlobalNavigatorKey.dart';
@@ -10,6 +16,7 @@ import './core/config/app_config.dart';
 import './app/theme/app_theme.dart';
 import './app/theme/app_theme_controller.dart';
 import './utils/gloabl.dart';
+import './utils/http.dart';
 import './utils/WebSocketManager.dart';
 import './core/network/app_connection_monitor.dart';
 import './features/chat/domain/chat_realtime_event.dart';
@@ -17,7 +24,7 @@ import './features/groups/presentation/group_route_registry.dart';
 import './features/location/data/app_location_service.dart';
 import './features/settings/application/app_notification_feedback_service.dart';
 import './features/privacy/application/privacy_settings_service.dart';
-import './features/privacy/presentation/privacy_unlock_page.dart';
+
 import './features/privacy/presentation/calculator_decoy_page.dart';
 import './features/groups/application/group_notification_settings_service.dart';
 import './model/friendRequestModel.dart';
@@ -35,23 +42,35 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   AppConfig.validate();
   await StorageUtil.init();
+  AppConfig.sessionToken = () => GlobalUtil().token;
+  AppConfig.sessionAccount = () => GlobalUtil().userName;
+  SafetyMode.enabled = true;
+  var safetyReady = true;
+  try {
+    await SafetyMode.apply(await SafetyMode.fetch());
+  } catch (_) {
+    safetyReady = false;
+  }
+  await LanHistory.cleanInterrupted();
   await AppThemeController.instance.load();
   final hasAuthenticatedSession =
-      await StorageUtil.restoreAuthenticatedSession();
+      safetyReady && await StorageUtil.restoreAuthenticatedSession();
   if (hasAuthenticatedSession) {
     GlobalUtil().hydrateUserInfoFromLocal();
+  } else {
+    unawaited(PushNotificationService.instance.discardUnauthenticatedClick());
   }
   await PrivacySettingsService.instance.load();
   await GroupNotificationSettingsService.instance.load();
   final privacySettings = PrivacySettingsService.instance.settings;
 
+  await purgePrivatePreviews();
   runApp(
     MyApp(
       initialRoute: appInitialRoute(hasAuthenticatedSession),
       initiallyPrivacyLocked: appRequiresPrivacyUnlock(
         hasAuthenticatedSession: hasAuthenticatedSession,
         privacyEnabled: privacySettings.enabled,
-        hasGesturePassword: privacySettings.hasGesturePassword,
       ),
     ),
   );
@@ -69,8 +88,7 @@ String appInitialRoute(bool hasAuthenticatedSession) =>
 bool appRequiresPrivacyUnlock({
   required bool hasAuthenticatedSession,
   required bool privacyEnabled,
-  required bool hasGesturePassword,
-}) => hasAuthenticatedSession && privacyEnabled && hasGesturePassword;
+}) => hasAuthenticatedSession && privacyEnabled;
 
 class MyApp extends StatefulWidget {
   const MyApp({
@@ -82,7 +100,7 @@ class MyApp extends StatefulWidget {
     this.notificationFeedbackService,
     this.initiallyPrivacyLocked = false,
     this.privacyLockRequired,
-    this.privacyGestureVerifier,
+    this.privacyClock,
   });
 
   final AppConnectionMonitor? connectionMonitor;
@@ -92,7 +110,7 @@ class MyApp extends StatefulWidget {
   final AppNotificationFeedbackService? notificationFeedbackService;
   final bool initiallyPrivacyLocked;
   final bool Function()? privacyLockRequired;
-  final bool Function(List<int> pattern)? privacyGestureVerifier;
+  final DateTime Function()? privacyClock;
 
   @override
   State<MyApp> createState() => _MyAppState();
@@ -116,14 +134,14 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   final FriendshipRealtimeService _friendshipRealtimeService =
       const FriendshipRealtimeService();
   late bool _privacyLockPending;
-  bool _privacyDecoyVisible = false;
-  int _privacyFailedAttempts = 0;
+  int _lockGeneration = 0;
   bool _handlingSessionTermination = false;
 
   @override
   void initState() {
     super.initState();
     _privacyLockPending = widget.initiallyPrivacyLocked;
+    GlobalUtil().setAppForeground(!_privacyLockPending);
     _connectionMonitor =
         widget.connectionMonitor ?? AppConnectionMonitor.instance;
     _themeController = widget.themeController ?? AppThemeController.instance;
@@ -137,6 +155,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       _handleGlobalGroupEvent,
     );
     CallCoordinator.instance.initialize();
+    _scheduleUpdateCheck();
+    HttpUtil.onSafetyLock = _checkSafety;
     _connectRestoredSession();
     unawaited(MomentNotificationCenter.instance.initialize());
     _locationSyncTimer = Timer.periodic(
@@ -166,6 +186,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     // 移除应用生命周期监听
+    HttpUtil.onSafetyLock = null;
     WidgetsBinding.instance.removeObserver(this);
     _connectionMonitor.removeListener(_handleConnectionStatusChanged);
     _groupEventSubscription.cancel();
@@ -177,11 +198,34 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  bool _checkingSafety = false;
+  Future<void> _checkSafety() async {
+    if (!SafetyMode.enabled || _checkingSafety || _handlingSessionTermination) return;
+    _checkingSafety = true;
+    final session = GlobalUtil().token;
+    try {
+      final status = await SafetyMode.fetch();
+      if (!mounted || session != GlobalUtil().token || _handlingSessionTermination) return;
+      if (await SafetyMode.apply(status) && session != null && mounted) {
+        await _terminateReplacedSession(const SessionTerminationEvent(
+          title: '安全模式', message: '聊天记录已清理，请重新登录。'), preserveFiles: true);
+      }
+    } catch (_) {
+      if (session != null && mounted) {
+        await _terminateReplacedSession(const SessionTerminationEvent(
+          title: '登录已暂停', message: '未能完成安全检查，请重新登录。'), preserveFiles: true);
+      }
+    } finally {
+      _checkingSafety = false;
+    }
+  }
+
   void _handleGlobalGroupEvent(dynamic rawMessage) {
     if (rawMessage is! Map<String, dynamic>) return;
     final terminationEvent = SessionTerminationEvent.parse(rawMessage);
     if (terminationEvent != null) {
-      unawaited(_terminateReplacedSession(terminationEvent));
+      unawaited(_terminateReplacedSession(terminationEvent,
+        status: rawMessage['safety'] is Map ? rawMessage['safety'] as Map : null));
       return;
     }
     if (rawMessage['type'] == 'privacyMessageDestroy') {
@@ -211,6 +255,11 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       return;
     }
     final event = ChatRealtimeEvent.parse(rawMessage);
+    if (event.type == ChatRealtimeEventType.readReceipt ||
+        event.type == ChatRealtimeEventType.groupReadReceipt) {
+      GlobalUtil().receiveReadEvent(event);
+      return;
+    }
     if (event.type == ChatRealtimeEventType.friendRequestUpdated) {
       unawaited(_friendshipRealtimeService.handle(rawMessage));
     }
@@ -229,14 +278,28 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     unawaited(_handleRemovedFromGroup(event));
   }
 
-  Future<void> _terminateReplacedSession(SessionTerminationEvent event) async {
+  Future<void> _terminateReplacedSession(SessionTerminationEvent event,
+      {Map? status, bool preserveFiles = false}) async {
     if (_handlingSessionTermination) return;
     _handlingSessionTermination = true;
     _dismissMessageBanner();
     WebSocketManager().disconnect();
+    PushNotificationService.instance.endSession();
     GlobalUtil().resetSessionState();
     MomentNotificationCenter.instance.reset();
-    await StorageUtil.logout();
+    try {
+      if (status != null) await SafetyMode.apply(status);
+    } catch (_) {
+      // A verified pending cleanup is retried on launch or before login.
+    }
+    if (preserveFiles || status != null) {
+      await StorageUtil.clearAuthenticatedSession();
+    } else {
+      await StorageUtil.logout();
+    }
+    _handlingSessionTermination = false;
+    if (mounted) setState(() => _privacyLockPending = false);
+    _scheduleUpdateCheck();
     if (!mounted) return;
     final navigator = GlobalNavigatorKey.navigatorState;
     if (navigator == null) return;
@@ -244,14 +307,14 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final currentNavigator = GlobalNavigatorKey.navigatorState;
       if (currentNavigator == null || !currentNavigator.mounted) return;
-      showDialog<void>(
+      showAppDialog<void>(
         context: currentNavigator.context,
         barrierDismissible: false,
-        builder: (dialogContext) => AlertDialog(
+        builder: (dialogContext) => AppDialog(
           title: Text(event.title),
           content: Text(event.message),
           actions: [
-            TextButton(
+            AppModalAction(
               onPressed: () => Navigator.pop(dialogContext),
               child: const Text('知道了'),
             ),
@@ -273,7 +336,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         global.isConversationVisible(conversationKey);
     final notice = await _notificationFeedbackService.handle(
       event,
-      appIsForeground: _isAppForeground,
+      appIsForeground: _isAppForeground && !_privacyLockPending,
       conversationIsActive: conversationIsActive,
     );
     if (!mounted || notice == null) return;
@@ -284,7 +347,12 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     final notification = await MomentNotificationCenter.instance.handleRealtime(
       event,
     );
-    if (!mounted || !_isAppForeground || notification == null) return;
+    if (!mounted ||
+        !_isAppForeground ||
+        _privacyLockPending ||
+        notification == null) {
+      return;
+    }
     final ownerId = GlobalUtil().userName?.trim() ?? '';
     final settings = await AppSettingsRepository(ownerId: ownerId).load();
     if (!mounted || !settings.bannerEnabled) return;
@@ -426,24 +494,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         _handlingRemovedGroups.remove(groupId);
         return;
       }
-      final message = event.data['message']?.toString() ?? '您已被移出该群聊';
+      // The server persists the explanation in the system inbox.
       if (GroupRouteRegistry.isActive(groupId)) {
-        navigator.pushNamedAndRemoveUntil(
-          '/mainWidget',
-          (route) => false,
-          arguments: {
-            'isRemovedFromGroup': true,
-            'removedGroupId': groupId,
-            'message': message,
-          },
-        );
-      } else {
-        ScaffoldMessenger.maybeOf(navigator.context)?.showSnackBar(
-          SnackBar(
-            content: Text(message),
-            duration: const Duration(seconds: 2),
-          ),
-        );
+        navigator.pushNamedAndRemoveUntil('/mainWidget', (route) => false);
       }
       _handlingRemovedGroups.remove(groupId);
     });
@@ -467,14 +520,14 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       final message =
           event.data['message']?.toString() ?? '群主或管理员已删除当前群聊的全部聊天记录';
       if (GroupRouteRegistry.isActive(groupId)) {
-        await showDialog<void>(
+        await showAppDialog<void>(
           context: navigator.context,
           barrierDismissible: false,
-          builder: (dialogContext) => AlertDialog(
+          builder: (dialogContext) => AppDialog(
             title: const Text('群聊通知'),
             content: Text(message),
             actions: [
-              TextButton(
+              AppModalAction(
                 onPressed: () => Navigator.pop(dialogContext),
                 child: const Text('知道了'),
               ),
@@ -522,8 +575,10 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         _enterBackground();
         break;
       case AppLifecycleState.resumed:
+        unawaited(_checkSafety());
         _isAppForeground = true;
-        GlobalUtil().setAppForeground(true);
+        _scheduleUpdateCheck();
+        GlobalUtil().setAppForeground(!_privacyLockPending);
         _connectionMonitor.setAppActive(true);
         WebSocketManager().reconnectNow();
         _reconcileLocationPreference();
@@ -548,9 +603,10 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     _disconnectionNoticePresented = false;
     var privacyGateChanged = false;
     if (_requiresPrivacyGate()) {
-      privacyGateChanged = !_privacyLockPending || _privacyDecoyVisible;
+      privacyGateChanged = true;
       _privacyLockPending = true;
-      _privacyDecoyVisible = false;
+      _lockGeneration++;
+      FocusManager.instance.primaryFocus?.unfocus();
     }
     if (_connectionNoticeStatus != null && mounted) {
       setState(() => _connectionNoticeStatus = null);
@@ -564,51 +620,37 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     final override = widget.privacyLockRequired;
     if (override != null) return override();
     final privacy = PrivacySettingsService.instance.settings;
-    return privacy.enabled &&
-        privacy.hasGesturePassword &&
-        (GlobalUtil().userName ?? '').isNotEmpty;
+    return privacy.enabled && (GlobalUtil().userName ?? '').isNotEmpty;
   }
 
-  Future<void> _completePrivacyUnlock() async {
-    if (!mounted) return;
-    setState(() {
-      _privacyLockPending = false;
-      _privacyDecoyVisible = false;
-      _privacyFailedAttempts = 0;
+  @override
+  Future<bool> didPopRoute() async => _privacyLockPending;
+
+  void _scheduleUpdateCheck() {
+    if (!AndroidUpdates.enabled) return;
+    Future<void>.delayed(const Duration(seconds: 4), () {
+      bool safe() => mounted && _isAppForeground && !_privacyLockPending &&
+          !GameSession.current.active && CallCoordinator.instance.activeSession.value == null &&
+          GlobalNavigatorKey.navigatorState?.canPop() == false;
+      if (!safe()) return;
+      final context = GlobalNavigatorKey.navigatorState?.overlay?.context;
+      if (context != null && context.mounted) {
+        AndroidUpdates.check(context, automatic: safe);
+      }
     });
   }
 
-  Future<void> _rejectPrivacyUnlock() async {
-    _privacyFailedAttempts++;
-    if (_privacyFailedAttempts >= 3) {
-      await _forcePrivacyLogout();
-      return;
-    }
-    if (!mounted) return;
-    setState(() => _privacyDecoyVisible = true);
-  }
-
-  Future<void> _forcePrivacyLogout() async {
-    if (mounted) {
-      setState(() {
-        _privacyLockPending = false;
-        _privacyDecoyVisible = false;
-        _privacyFailedAttempts = 0;
-      });
-    } else {
-      _privacyLockPending = false;
-      _privacyDecoyVisible = false;
-      _privacyFailedAttempts = 0;
-    }
-    await PushNotificationService.instance.unregisterCurrentUser();
-    WebSocketManager().disconnect();
-    GlobalUtil().resetSessionState();
-    MomentNotificationCenter.instance.reset();
-    await StorageUtil.logout();
-    final navigator = GlobalNavigatorKey.navigatorState;
-    if (navigator != null) {
-      navigator.pushNamedAndRemoveUntil('/login', (_) => false);
-    }
+  void _completePrivacyUnlock() {
+    if (!mounted || !_isAppForeground || !_privacyLockPending) return;
+    GlobalUtil().setAppForeground(true);
+    setState(() => _privacyLockPending = false);
+    PushNotificationService.instance.flushPendingNavigation();
+    _scheduleUpdateCheck();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_privacyLockPending && _isAppForeground) {
+        GlobalUtil().privacyUnlocked.value++;
+      }
+    });
   }
 
   void _reconcileLocationPreference() {
@@ -642,6 +684,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       });
     } else if (currentStatus == AppConnectionStatus.connected &&
         previousStatus == AppConnectionStatus.disconnected) {
+      unawaited(_checkSafety());
       _connectionNoticeTimer?.cancel();
       _connectionNoticeTimer = null;
       if (mounted && _isAppForeground && _disconnectionNoticePresented) {
@@ -672,16 +715,16 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           ModalBarrier(
             dismissible: true,
             onDismiss: _dismissConnectionNotice,
-            color: Colors.black54,
+            color: appModalBarrier,
           ),
           Center(
-            child: AlertDialog(
+            child: AppDialog(
               title: Text(disconnected ? '连接已断开' : '连接已恢复'),
               content: Text(
                 disconnected ? '当前无法连接网络或后端服务器，应用正在自动重连。' : '网络和服务器连接已恢复。',
               ),
               actions: [
-                TextButton(
+                AppModalAction(
                   onPressed: _dismissConnectionNotice,
                   child: const Text('知道了'),
                 ),
@@ -715,36 +758,38 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             ),
         routes: getRoutes(),
         onGenerateRoute: generateRoute,
-        builder: (context, child) => Overlay(
-          initialEntries: [
-            OverlayEntry(
-              builder: (context) => Stack(
-                children: [
-                  if (child != null)
-                    Positioned.fill(
-                      child: TickerMode(
-                        enabled: !_privacyLockPending,
-                        child: Offstage(
-                          offstage: _privacyLockPending,
-                          child: child,
+        builder: (context, child) => Stack(
+          fit: StackFit.expand,
+          children: [
+            Offstage(
+              offstage: _privacyLockPending,
+              child: ExcludeFocus(
+                excluding: _privacyLockPending,
+                child: TickerMode(
+                  enabled: !_privacyLockPending,
+                  child: Overlay(
+                    initialEntries: [
+                      OverlayEntry(
+                        builder: (context) => Stack(
+                          children: [
+                            if (child != null) Positioned.fill(child: child),
+                            const Positioned.fill(child: GameFloat()),
+                            if (_connectionNoticeStatus != null)
+                              _buildConnectionNotice(),
+                          ],
                         ),
                       ),
-                    ),
-                  if (!_privacyLockPending) const Positioned.fill(child: GameFloat()),
-                  if (_connectionNoticeStatus != null) _buildConnectionNotice(),
-                  if (_privacyLockPending)
-                    Positioned.fill(
-                      child: _privacyDecoyVisible
-                          ? const CalculatorDecoyPage()
-                          : PrivacyUnlockPage(
-                              onUnlocked: _completePrivacyUnlock,
-                              onRejected: _rejectPrivacyUnlock,
-                              verifyGesture: widget.privacyGestureVerifier,
-                            ),
-                    ),
-                ],
+                    ],
+                  ),
+                ),
               ),
             ),
+            if (_privacyLockPending)
+              CalculatorDecoyPage(
+                key: ValueKey(_lockGeneration),
+                clock: widget.privacyClock,
+                onUnlocked: _completePrivacyUnlock,
+              ),
           ],
         ),
       ),

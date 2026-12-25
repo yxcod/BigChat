@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../../../utils/gloabl.dart';
 import '../data/moment_notification_local_storage.dart';
 import '../data/moment_notification_repository.dart';
+import '../data/server_moments_repository.dart';
 import '../domain/moment_interaction_notification.dart';
 
 class MomentNotificationCenter extends ChangeNotifier {
@@ -16,6 +17,7 @@ class MomentNotificationCenter extends ChangeNotifier {
   int _unreadCount = 0;
   String _ownerId = '';
   bool _initializing = false;
+  final _removedIds = <String>{};
 
   List<MomentInteractionNotification> get items => _items;
   int get unreadCount => _unreadCount;
@@ -44,8 +46,17 @@ class MomentNotificationCenter extends ChangeNotifier {
     if (ownerId.isEmpty) return;
     try {
       final page = await _repository.fetch(ownerId);
-      _items = List.unmodifiable(page.items);
-      _unreadCount = page.unreadCount;
+      if (ownerId != _currentOwnerId()) return;
+      final stale = page.items.where((item) => _removedIds.contains(item.id));
+      _items = List.unmodifiable(
+        page.items.where((item) => !_removedIds.contains(item.id)),
+      );
+      _unreadCount =
+          (page.unreadCount - stale.where((item) => !item.isRead).length).clamp(
+            0,
+            page.unreadCount,
+          );
+      if (stale.isNotEmpty) await _persist();
       notifyListeners();
     } catch (error) {
       debugPrint('刷新动态互动通知失败：$error');
@@ -69,8 +80,37 @@ class MomentNotificationCenter extends ChangeNotifier {
   ) async {
     final ownerId = _currentOwnerId();
     if (ownerId.isEmpty) return null;
+    if (event['action'] == 'commentDeleted') {
+      final id = event['notificationId']?.toString() ?? '';
+      final momentId = event['momentId']?.toString() ?? '';
+      final commentId = event['commentId']?.toString() ?? '';
+      if (momentId.isEmpty || commentId.isEmpty) return null;
+      final cache = ServerMomentsRepository.instance.recordCommentDeletion(
+        momentId,
+        commentId,
+      );
+      if (id.isNotEmpty && id != '0') {
+        _removedIds.add(id);
+        if (_removedIds.length > 512) _removedIds.remove(_removedIds.first);
+      }
+      final index = _items.indexWhere(
+        (item) => item.id == id && item.momentId == momentId,
+      );
+      if (index >= 0) {
+        if (!_items[index].isRead && _unreadCount > 0) _unreadCount--;
+        _items = List.unmodifiable(_items.where((item) => item.id != id));
+        notifyListeners();
+        await _persist();
+      } else if (id.isNotEmpty && id != '0' && _unreadCount > 0) {
+        await refreshUnreadCount();
+      }
+      await cache;
+      return null;
+    }
     final notification = MomentInteractionNotification.fromJson(event);
-    if (notification.id.isEmpty || notification.actorUserId.isEmpty) {
+    if (notification.id.isEmpty ||
+        _removedIds.contains(notification.id) ||
+        notification.actorUserId.isEmpty) {
       return null;
     }
     _items = List.unmodifiable(
@@ -103,6 +143,7 @@ class MomentNotificationCenter extends ChangeNotifier {
   }
 
   void reset() {
+    _removedIds.clear();
     _ownerId = '';
     _items = const [];
     _unreadCount = 0;

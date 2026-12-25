@@ -4,7 +4,7 @@
 function arenaLing(g,fx,glow){
   const forms=new Image(),steps=new Image(),art=new Image();
   forms.src='ling-forms.webp';steps.src='ling-steps.webp';art.src='ling-fx.webp';
-  const loaded=Promise.all([forms,steps,art].map(image=>image.decode()));
+  const sheets=[forms,steps,art];
   const {Plunge,Petals,Suspended}=Arena.ling;
   const pi=Math.PI,cl=x=>Math.max(0,Math.min(1,x)),sin=Math.sin,cos=Math.cos;
   const names=['','红莲回旋','飞燕凌空','落梅扫影'];
@@ -469,5 +469,5 @@ function arenaLing(g,fx,glow){
     if(p.pose===4&&p.chain===4)return names[p.route];
     return ({6:'双铃牵月',12:'绊月',11:'惊鸿连环腿',[Plunge]:'惊鸿俯踢',13:'万铃葬花',[Petals]:'万铃葬花'})[p.pose];
   }
-  return {loaded,actor,scene,impact,label,forms,steps};
+  return {sheets,actor,scene,impact,label,forms,steps};
 }

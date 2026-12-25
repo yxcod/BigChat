@@ -119,6 +119,29 @@ void main() {
     expect(incomingMessage.senderId, 'alice');
   });
 
+  test('unchanged groups skip writes and stale rows are repaired once', () {
+    Message row(int id, String sender, bool mine) => Message(
+      msgId: id,
+      content: 'x',
+      isMe: mine,
+      time: '10:00',
+      isRead: false,
+      conversationId: '5',
+      senderId: sender,
+      timestamp: 1000,
+    );
+    final old = [row(3, 'me', false), row(1, 'alice', false)];
+    final fixed = ChatMessageMapper.repairGroupCache(old, 'me')!;
+    expect(fixed.first, same(old.last));
+    expect(fixed.last.isMe, isTrue);
+    expect(old.first.isMe, isFalse);
+    expect(ChatMessageMapper.repairGroupCache(fixed, 'me'), isNull);
+    expect(
+      ChatMessageMapper.repairGroupCache(fixed.reversed.toList(), 'me'),
+      fixed,
+    );
+  });
+
   test('rebinds cached group ownership to the currently logged-in user', () {
     final cachedForAlice = Message(
       msgId: 30,

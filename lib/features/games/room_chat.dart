@@ -287,147 +287,144 @@ class _RoomChatState extends State<RoomChat> {
         s.room?.invite.game.landscape == true &&
         MediaQuery.orientationOf(context) == Orientation.landscape;
     final composing = wide && keyboard > 0;
-    return Padding(
-      padding: EdgeInsets.only(bottom: keyboard),
-      child: SafeArea(
-        top: false,
-        child: SizedBox(
-          height: MediaQuery.sizeOf(context).height * (wide ? .92 : .64),
-          child: ListenableBuilder(
-            listenable: s,
-            builder: (_, _) {
-              final room = s.room;
-              if (room == null || room.id != widget.roomId) {
-                return const SizedBox.shrink();
-              }
-              return Column(
-                children: [
-                  if (!composing)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 18, right: 6),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.forum_outlined,
+    return SafeArea(
+      top: false,
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * (wide ? .92 : .64),
+        child: ListenableBuilder(
+          listenable: s,
+          builder: (_, _) {
+            final room = s.room;
+            if (room == null || room.id != widget.roomId) {
+              return const SizedBox.shrink();
+            }
+            return Column(
+              children: [
+                if (!composing)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 18, right: 6),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.forum_outlined,
+                          color: _cream,
+                          size: 19,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '${room.invite.game.venue}聊天',
+                          style: const TextStyle(
                             color: _cream,
-                            size: 19,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 17,
                           ),
-                          const SizedBox(width: 8),
-                          Text(
-                            '${room.invite.game.venue}聊天',
-                            style: const TextStyle(
-                              color: _cream,
-                              fontWeight: FontWeight.w600,
-                              fontSize: 17,
-                            ),
-                          ),
-                          const Spacer(),
-                          IconButton(
-                            tooltip: '返回${room.invite.game.venue}',
-                            onPressed: () => Navigator.pop(context),
-                            icon: const Icon(Icons.close, color: _muted),
-                          ),
-                        ],
-                      ),
+                        ),
+                        const Spacer(),
+                        IconButton(
+                          tooltip: '返回${room.invite.game.venue}',
+                          onPressed: () => Navigator.pop(context),
+                          icon: const Icon(Icons.close, color: _muted),
+                        ),
+                      ],
                     ),
-                  const Divider(height: 1, color: Color(0xff436151)),
-                  Expanded(
-                    child: room.chat.isEmpty
-                        ? const Center(
-                            child: Text(
-                              '还没有聊天消息',
-                              style: TextStyle(color: _muted),
-                            ),
-                          )
-                        : ListView.builder(
-                            controller: scroll,
-                            reverse: true,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 8,
-                            ),
-                            itemCount: room.chat.length,
-                            itemBuilder: (_, i) =>
-                                line(room.chat[room.chat.length - i - 1]),
-                          ),
                   ),
-                  if (s.notice.isNotEmpty)
-                    Text(
-                      s.notice,
-                      maxLines: composing ? 1 : null,
-                      overflow: composing ? TextOverflow.ellipsis : null,
-                      style: const TextStyle(color: _cream),
+                const Divider(height: 1, color: Color(0xff436151)),
+                Expanded(
+                  child: room.chat.isEmpty
+                      ? const Center(
+                          child: Text(
+                            '还没有聊天消息',
+                            style: TextStyle(color: _muted),
+                          ),
+                        )
+                      : ListView.builder(
+                          controller: scroll,
+                          reverse: true,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 8,
+                          ),
+                          itemCount: room.chat.length,
+                          itemBuilder: (_, i) =>
+                              line(room.chat[room.chat.length - i - 1]),
+                        ),
+                ),
+                if (s.notice.isNotEmpty)
+                  Text(
+                    s.notice,
+                    maxLines: composing ? 1 : null,
+                    overflow: composing ? TextOverflow.ellipsis : null,
+                    style: const TextStyle(color: _cream),
+                  ),
+                if (room.readOnly)
+                  Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Text(
+                      room.closed
+                          ? (room.invite.game.id == 'mahjong'
+                                ? '有玩家已离开牌桌'
+                                : '对方已离开${room.invite.game.venue}')
+                          : '本局已结束',
+                      style: const TextStyle(color: _muted),
                     ),
-                  if (room.readOnly)
-                    Padding(
-                      padding: const EdgeInsets.all(14),
-                      child: Text(
-                        room.closed
-                            ? (room.invite.game.id == 'mahjong'
-                                  ? '有玩家已离开牌桌'
-                                  : '对方已离开${room.invite.game.venue}')
-                            : '本局已结束',
-                        style: const TextStyle(color: _muted),
-                      ),
-                    )
-                  else
-                    Padding(
-                      padding: composing
-                          ? const EdgeInsets.symmetric(horizontal: 12)
-                          : const EdgeInsets.fromLTRB(14, 8, 10, 12),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: input,
-                              maxLength: 240,
-                              maxLines: composing ? 1 : 2,
-                              minLines: 1,
-                              style: const TextStyle(color: _cream),
-                              cursorColor: _cream,
-                              textInputAction: TextInputAction.send,
-                              onSubmitted: (_) => send(),
-                              decoration: InputDecoration(
-                                filled: true,
-                                fillColor: _jade,
-                                hintText: '说点什么…',
-                                hintStyle: const TextStyle(color: _muted),
-                                counterText: '',
-                                border: OutlineInputBorder(
-                                  borderSide: BorderSide.none,
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 10,
-                                ),
+                  )
+                else
+                  Padding(
+                    padding: composing
+                        ? const EdgeInsets.symmetric(horizontal: 12)
+                        : const EdgeInsets.fromLTRB(14, 8, 10, 12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: input,
+                            maxLength: 240,
+                            maxLines: composing ? 1 : 2,
+                            minLines: 1,
+                            style: const TextStyle(color: _cream),
+                            cursorColor: _cream,
+                            textInputAction: TextInputAction.send,
+                            onSubmitted: (_) => send(),
+                            decoration: InputDecoration(
+                              filled: true,
+                              fillColor: _jade,
+                              hintText: '说点什么…',
+                              hintStyle: const TextStyle(color: _muted),
+                              counterText: '',
+                              border: OutlineInputBorder(
+                                borderSide: BorderSide.none,
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 10,
                               ),
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          ValueListenableBuilder(
-                            valueListenable: input,
-                            builder: (_, value, _) => IconButton.filled(
-                              tooltip: '发送',
-                              style: IconButton.styleFrom(
-                                backgroundColor: _cream,
-                                foregroundColor: _jade,
-                                disabledBackgroundColor: _jade,
-                                disabledForegroundColor: _muted,
-                              ),
-                              onPressed: s.sending || value.text.trim().isEmpty
-                                  ? null
-                                  : send,
-                              icon: const Icon(Icons.send_rounded, size: 21),
+                        ),
+                        const SizedBox(width: 8),
+                        ValueListenableBuilder(
+                          valueListenable: input,
+                          builder: (_, value, _) => IconButton.filled(
+                            tooltip: '发送',
+                            style: IconButton.styleFrom(
+                              backgroundColor: _cream,
+                              foregroundColor: _jade,
+                              disabledBackgroundColor: _jade,
+                              disabledForegroundColor: _muted,
                             ),
+                            onPressed: s.sending || value.text.trim().isEmpty
+                                ? null
+                                : send,
+                            icon: const Icon(Icons.send_rounded, size: 21),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                ],
-              );
-            },
-          ),
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );

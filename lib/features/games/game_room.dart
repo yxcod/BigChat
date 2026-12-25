@@ -76,6 +76,15 @@ class GameInvite {
   const GameInvite(this.game, this.roomId, this.count, this.capacity);
   String get content =>
       '[游戏邀请] ${game.name}\nbigchat://game/${game.id}/$roomId?players=$count&capacity=$capacity';
+  static String preview(String text) {
+    if (!text.startsWith('[游戏邀请] ')) return text;
+    final invite = parse(text);
+    if (invite != null) return '[游戏邀请] ${invite.game.name}';
+    // Older clients may have sent a different room URL format.
+    final link = text.indexOf('bigchat://game/');
+    return link < 0 ? text : text.substring(0, link).trimRight();
+  }
+
   static final _link = RegExp(
     r'^bigchat://game/([a-z0-9_]+)/([a-fA-F0-9-]{32,36})\?players=([0-9]+)&capacity=([0-9]+)$',
   );

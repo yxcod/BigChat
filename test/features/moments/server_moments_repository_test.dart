@@ -1,9 +1,70 @@
+import 'dart:async';
 import 'package:flutter_base/features/moments/data/moments_local_storage.dart';
 import 'package:flutter_base/features/moments/data/server_moments_repository.dart';
 import 'package:flutter_base/features/moments/domain/moment.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test(
+    'deleted comments stay out of a late response, cache and older posts',
+    () async {
+      final cache = InMemoryMomentsStorage();
+      final stale = Completer<Map<String, dynamic>>();
+      final envelope = <String, dynamic>{
+        'code': 100,
+        'data': {
+          'items': [
+            {
+              'id': 7,
+              'authorId': 'owner',
+              'content': '动态',
+              'createdAt': 100,
+              'comments': [
+                {'id': 11, 'content': '重复', 'userId': 'guest'},
+                {'id': 12, 'content': '重复', 'userId': 'guest'},
+              ],
+            },
+          ],
+        },
+      };
+      bool hold = false, denied = true;
+      final repo = ServerMomentsRepository(
+        cache: cache,
+        apiClient: _FakeMomentsApi((path, data) async {
+          if (path == '/api/moment/ownList') {
+            expect(data['beforeMomentId'], '8');
+            return envelope;
+          }
+          if (path == '/api/moment/userList') {
+            return hold ? stale.future : envelope;
+          }
+          expect(path, '/api/moment/comment/delete');
+          expect(data, {'momentId': '7', 'commentId': '11'});
+          if (denied) return {'code': 103};
+          return {
+            'code': 100,
+            'data': {'momentId': 7, 'commentId': 11},
+          };
+        }),
+      );
+      await repo.fetchUserMoments('owner');
+      Future<void> remove() =>
+          repo.deleteComment(momentId: '7', commentId: '11', userId: 'guest');
+      await expectLater(remove(), throwsA(isA<MomentsApiException>()));
+      expect((await cache.load()).single.comments.length, 2);
+      hold = true;
+      denied = false;
+      final delayed = repo.fetchUserMoments('owner');
+      await remove();
+      stale.complete(envelope);
+      expect((await delayed).single.comments.single.id, '12');
+      expect((await cache.load()).single.comments.single.id, '12');
+      expect(
+        (await repo.earlierOwnMoments('owner', '8')).single.comments.single.id,
+        '12',
+      );
+    },
+  );
   test('loads server moments and parses milliseconds and visibility', () async {
     final api = _FakeMomentsApi((path, data) async {
       expect(path, '/api/moment/ownList');

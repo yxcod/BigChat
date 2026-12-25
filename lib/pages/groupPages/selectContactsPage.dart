@@ -397,8 +397,9 @@ class _SelectContactsPageState extends State<SelectContactsPage> {
                                             decoration: BoxDecoration(
                                               shape: BoxShape.circle,
                                               image: DecorationImage(
-                                                image: AppImageCache.provider(
+                                                image: AppImageCache.thumbnailProvider(
                                                   friend.avatar ?? '',
+                                                  side: 128,
                                                 ),
                                                 fit: BoxFit.cover,
                                               ),

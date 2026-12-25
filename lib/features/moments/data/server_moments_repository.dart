@@ -1,3 +1,4 @@
+import 'dart:async';
 import '../../../utils/gloabl.dart';
 import '../../../utils/http.dart';
 import '../domain/moment.dart';
@@ -53,6 +54,68 @@ class ServerMomentsRepository
   final MomentsApiClient _apiClient;
   final MomentsLocalStorage _cache;
   final GlobalUtil _globalUtil;
+  // Serialize read-modify-write operations on the shared moment snapshot.
+  Future<void> _write = Future.value();
+  Future<T> _withCache<T>(Future<T> Function() change) {
+    final result = _write.then((_) => change());
+    _write = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
+
+  final _deleted = <(String, String)>{};
+  final _removals = StreamController<(String, String)>.broadcast();
+  Stream<(String, String)> get commentRemovals => _removals.stream;
+
+  Moment _visible(Moment moment) {
+    if (_deleted.isEmpty || moment.comments.isEmpty) return moment;
+    final remaining = moment.comments
+        .where((c) => !_deleted.contains((moment.id, c.id)))
+        .toList(growable: false);
+    return remaining.length == moment.comments.length
+        ? moment
+        : moment.copyWith(comments: remaining);
+  }
+
+  Future<void> recordCommentDeletion(String momentId, String commentId) async {
+    if (momentId.isEmpty ||
+        commentId.isEmpty ||
+        !_deleted.add((momentId, commentId))) {
+      return;
+    }
+    // Ignore stale responses arriving after either the HTTP or socket confirmation.
+    if (_deleted.length > 512) _deleted.remove(_deleted.first);
+    _removals.add((momentId, commentId));
+    try {
+      await _withCache(() async {
+        final moments = List<Moment>.of(await _cache.load());
+        final index = moments.indexWhere((m) => m.id == momentId);
+        if (index < 0) return;
+        moments[index] = moments[index].withoutComment(commentId);
+        await _cache.save(moments);
+      });
+    } catch (_) {
+      // The server already committed. Keep the in-memory removal until a fresh snapshot.
+    }
+  }
+
+  @override
+  Future<void> deleteComment({
+    required String momentId,
+    required String commentId,
+    required String userId,
+  }) async {
+    final data = _requireMapData(
+      await _apiClient.post('/api/moment/comment/delete', {
+        'momentId': momentId,
+        'commentId': commentId,
+      }),
+    );
+    if (data['momentId'].toString() != momentId ||
+        data['commentId'].toString() != commentId) {
+      throw const MomentsApiException('评论删除结果不匹配');
+    }
+    await recordCommentDeletion(momentId, commentId);
+  }
 
   @override
   Future<List<Moment>> fetchOwnMoments(String userId) async {
@@ -63,12 +126,20 @@ class ServerMomentsRepository
       final moments = _parseMomentList(envelope, authorId: userId);
       return _replaceAuthorCache(userId, moments);
     } catch (_) {
-      final cached = (await _cache.load())
-          .where((moment) => moment.authorId == userId)
-          .toList(growable: false);
+      final cached = await loadCachedMoments(userId);
       if (cached.isNotEmpty) return cached;
       rethrow;
     }
+  }
+
+  // Older posts are requested explicitly. Keep the first page in the
+  // offline snapshot instead of replacing it with a partial older page.
+  Future<List<Moment>> earlierOwnMoments(String owner, String before) async {
+    final envelope = await _apiClient.post('/api/moment/ownList', {
+      'beforeMomentId': before,
+      'limit': 50,
+    });
+    return _parseMomentList(envelope, authorId: owner).map(_visible).toList();
   }
 
   @override
@@ -109,7 +180,7 @@ class ServerMomentsRepository
             .toList()
           ..sort((left, right) => right.createdAt.compareTo(left.createdAt));
     final result = maxItems == null ? cached : cached.take(maxItems).toList();
-    return List<Moment>.unmodifiable(result);
+    return List<Moment>.unmodifiable(result.map(_visible));
   }
 
   @override
@@ -183,11 +254,13 @@ class ServerMomentsRepository
         code: code,
       );
     }
-    final moments = List<Moment>.of(await _cache.load());
-    moments.removeWhere(
-      (moment) => moment.id == momentId && moment.authorId == userId,
-    );
-    await _cache.save(moments);
+    await _withCache(() async {
+      final moments = List<Moment>.of(await _cache.load());
+      moments.removeWhere(
+        (moment) => moment.id == momentId && moment.authorId == userId,
+      );
+      await _cache.save(moments);
+    });
   }
 
   Map<String, dynamic> _requireMapData(Map<String, dynamic> envelope) {
@@ -244,7 +317,8 @@ class ServerMomentsRepository
     return Moment.fromJson(json);
   }
 
-  Future<Moment> _upsertCache(Moment updated) async {
+  Future<Moment> _upsertCache(Moment updated) => _withCache(() async {
+    updated = _visible(updated);
     final moments = List<Moment>.of(await _cache.load());
     final index = moments.indexWhere((moment) => moment.id == updated.id);
     if (index == -1) {
@@ -254,16 +328,17 @@ class ServerMomentsRepository
       moments[index] = updated;
     }
     await _cache.save(moments);
-    return updated;
-  }
+    return _visible(updated);
+  });
 
   Future<List<Moment>> _replaceAuthorCache(
     String authorId,
     Iterable<Moment> latest,
-  ) async {
+  ) => _withCache(() async {
     final moments = List<Moment>.of(await _cache.load());
     final cachedById = {for (final item in moments) item.id: item};
     final merged = latest
+        .map(_visible)
         .map(
           (item) => cachedById[item.id] == null
               ? item
@@ -273,8 +348,8 @@ class ServerMomentsRepository
     moments.removeWhere((moment) => moment.authorId == authorId);
     moments.addAll(merged);
     await _cache.save(moments);
-    return List<Moment>.unmodifiable(merged);
-  }
+    return List<Moment>.unmodifiable(merged.map(_visible));
+  });
 
   Moment _mergeLocalMedia(Moment server, Moment cached) {
     final activeUrls = server.mediaPaths.toSet();

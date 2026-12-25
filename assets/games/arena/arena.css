@@ -8,9 +8,7 @@ main{background:#1b1425 url(stage.webp) center/100% 100% no-repeat}
 #two{flex-direction:row-reverse;text-align:right;--color:#5ffaff;--end:#2869f5}
 .side i{flex:none;width:min(6.8vw,13vh);aspect-ratio:1;border:2px solid var(--color);transform:skew(-6deg);background:50% 35%/cover no-repeat;border-radius:10%;box-shadow:0 4px 10px #04091d}
 .vitals{flex:1;min-width:0;text-shadow:0 2px 3px #060819;font-size:clamp(12px,2vw,22px);font-weight:bold}
-.vitals b{display:inline-block;max-width:calc(100% - 2.35em);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
-.vitals span{float:right;font:italic 800 1.05em Arial}
-#two span{float:left}
+.vitals b{display:inline-block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
 .bar{height:clamp(10px,3.5vh,20px);margin-top:4px;background:#411c31;border:2px solid #efe3bc;transform:skew(-12deg);box-shadow:0 3px #090c26}
 .bar em{display:block;height:100%;background:linear-gradient(90deg,var(--end),var(--color));box-shadow:inset 0 3px #ffffff50;transition:width .13s}
 #two .bar{transform:scaleX(-1) skew(-12deg)}

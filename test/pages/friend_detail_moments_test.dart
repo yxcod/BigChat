@@ -114,7 +114,7 @@ void main() {
         cover,
       );
       expect(
-        find.image(AppImageCache.thumbnailProvider(cover)),
+        find.image(AppImageCache.thumbnailProvider(cover, side: 960)),
         findsOneWidget,
       );
       expect(

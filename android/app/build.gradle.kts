@@ -1,8 +1,15 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+val sdkKeys = Properties().apply {
+    val source = file(System.getProperty("user.home") + "/BigChatKeys/android-sdk.properties")
+    if (source.isFile) source.inputStream().use { load(it) }
 }
 
 android {
@@ -20,10 +27,7 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.flutter_base"
-        manifestPlaceholders["JPUSH_PKGNAME"] = "com.example.flutter_base"
-        manifestPlaceholders["JPUSH_APPKEY"] = "cd7d150d0ea4eea421b58559"
+        applicationId = "com.yxcod.bigchat"
         manifestPlaceholders["JPUSH_CHANNEL"] = "developer-default"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
@@ -33,11 +37,36 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("officialKey") {
+            storeFile = file(System.getProperty("user.home") + "/BigChatKeys/bigchat-official.jks")
+            storePassword = System.getenv("BIGCHAT_STORE_PASSWORD")
+            keyAlias = "bigchat"
+            keyPassword = System.getenv("BIGCHAT_KEY_PASSWORD")
+        }
+    }
+
+    flavorDimensions += "edition"
+    productFlavors {
+        for (edition in listOf("official", "dev")) {
+            create(edition) {
+                dimension = "edition"
+                val production = edition == "official"
+                if (!production) applicationIdSuffix = ".dev"
+                signingConfig = signingConfigs.getByName(if (production) "officialKey" else "debug")
+                manifestPlaceholders["appLabel"] = if (production) "全信" else "全信测试版"
+                manifestPlaceholders["JPUSH_PKGNAME"] =
+                    if (production) "com.yxcod.bigchat" else "com.yxcod.bigchat.dev"
+                val pushKey = sdkKeys.getProperty("$edition.jpush", "").trim()
+                manifestPlaceholders["JPUSH_APPKEY"] = pushKey
+                resValue("string", "bigchat_push_key", pushKey)
+                resValue("string", "bigchat_map_key", sdkKeys.getProperty("$edition.baidu", "").trim())
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
             // Baidu's Flutter SDK 4.0.1 uses anonymous Gson TypeToken classes
             // across its coordinate and POI method channels. AGP full-mode R8
             // rewrites those reflective generic types and breaks release only.
@@ -59,4 +88,22 @@ dependencies {
     // The Flutter wrapper exposes this dependency only internally, while the
     // app-level bootstrap needs SDKInitializer to enforce privacy-first setup.
     implementation("com.baidu.lbsyun:base_flutter:8.1.0")
+}
+
+// Never create a debug-signed APK sharing the official application ID.
+androidComponents {
+    beforeVariants(selector().all()) { variant ->
+        if (variant.productFlavors.any { it.second == "official" } && variant.buildType != "release") {
+            variant.enable = false
+        }
+    }
+}
+
+tasks.matching { it.name == "preOfficialReleaseBuild" }.configureEach {
+    doFirst {
+        check(!System.getenv("BIGCHAT_STORE_PASSWORD").isNullOrEmpty() &&
+              !System.getenv("BIGCHAT_KEY_PASSWORD").isNullOrEmpty()) {
+            "请使用 ~/BigChatKeys/bigchat-sign build 构建正式包"
+        }
+    }
 }

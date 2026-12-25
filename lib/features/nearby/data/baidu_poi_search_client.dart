@@ -9,6 +9,26 @@ import 'package:flutter_baidu_mapapi_utils/flutter_baidu_mapapi_utils.dart';
 import '../../location/data/app_location_service.dart';
 import '../domain/nearby_merchant.dart';
 
+// During cold authentication Android can refuse to start a request before
+// delivering any callback. Only retry that refusal or explicit pending auth.
+class BaiduSearchPending extends StateError {
+  BaiduSearchPending(super.message);
+}
+
+Future<T> runBaiduSearch<T>(Future<T> Function() request) async {
+  for (var attempt = 1; ; attempt++) {
+    try {
+      return await request();
+    } on BaiduSearchPending {
+      if (attempt >= 5) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 750));
+    }
+  }
+}
+
+StateError _rejected(String message) =>
+    Platform.isAndroid ? BaiduSearchPending(message) : StateError(message);
+
 class BaiduPoiSearchClient {
   static const _androidSetupChannel = MethodChannel(
     'com.yxcod.bigchat/baidu_lbs_setup',
@@ -22,21 +42,7 @@ class BaiduPoiSearchClient {
     required String query,
   }) async {
     await _initialize();
-    for (var attempt = 0; attempt < 5; attempt++) {
-      try {
-        return await _searchOnce(current: current, query: query);
-      } on StateError catch (error) {
-        final authenticationPending = error.message.toString().contains(
-          'PERMISSION_UNFINISHED',
-        );
-        if (!authenticationPending || attempt == 4) rethrow;
-        // Android SDK authentication completes asynchronously after
-        // SDKInitializer.initialize(). Do not turn its brief pending state
-        // into a permanent system-geocoder fallback for this page load.
-        await Future<void>.delayed(const Duration(milliseconds: 750));
-      }
-    }
-    throw StateError('百度地点检索鉴权超时');
+    return runBaiduSearch(() => _searchOnce(current: current, query: query));
   }
 
   Future<List<NearbyMerchant>> _searchOnce({
@@ -59,6 +65,10 @@ class BaiduPoiSearchClient {
     searcher.onGetPoiNearbySearchResult(
       callback: (result, errorCode) {
         if (completer.isCompleted) return;
+        if (errorCode == BMFSearchErrorCode.PERMISSION_UNFINISHED) {
+          completer.completeError(BaiduSearchPending('百度地点检索鉴权未完成'));
+          return;
+        }
         if (errorCode != BMFSearchErrorCode.NO_ERROR) {
           completer.completeError(StateError('百度地点检索失败：$errorCode'));
           return;
@@ -88,7 +98,7 @@ class BaiduPoiSearchClient {
       ),
     );
     if (!started && !completer.isCompleted) {
-      completer.completeError(StateError('百度地点检索未能启动'));
+      completer.completeError(_rejected('百度地点检索未能启动'));
     }
     return completer.future.timeout(const Duration(seconds: 10));
   }
@@ -96,11 +106,19 @@ class BaiduPoiSearchClient {
   Future<NearbyMerchant> loadDetail(NearbyMerchant merchant) async {
     if (merchant.id.startsWith('system:')) return merchant;
     await _initialize();
+    return runBaiduSearch(() => _detailOnce(merchant));
+  }
+
+  Future<NearbyMerchant> _detailOnce(NearbyMerchant merchant) async {
     final completer = Completer<NearbyMerchant>();
     final searcher = BMFPoiDetailSearch();
     searcher.onGetPoiDetailSearchResult(
       callback: (result, errorCode) {
         if (completer.isCompleted) return;
+        if (errorCode == BMFSearchErrorCode.PERMISSION_UNFINISHED) {
+          completer.completeError(BaiduSearchPending('百度地点检索鉴权未完成'));
+          return;
+        }
         if (errorCode != BMFSearchErrorCode.NO_ERROR ||
             result.poiInfoList?.isNotEmpty != true) {
           completer.completeError(StateError('百度商家详情加载失败：$errorCode'));
@@ -119,7 +137,7 @@ class BaiduPoiSearchClient {
       ),
     );
     if (!started && !completer.isCompleted) {
-      completer.completeError(StateError('百度商家详情检索未能启动'));
+      completer.completeError(_rejected('百度商家详情检索未能启动'));
     }
     return completer.future.timeout(const Duration(seconds: 10));
   }

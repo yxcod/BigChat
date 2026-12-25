@@ -3,7 +3,7 @@ import 'package:flutter_base/shared/widgets/message_action_menu.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  testWidgets('message action popup returns the selected grid action', (
+  testWidgets('message action sheet returns the selected action', (
     tester,
   ) async {
     MessageActionType? selected;
@@ -16,8 +16,6 @@ void main() {
                 onPressed: () async {
                   selected = await showMessageActionMenu(
                     context: context,
-                    anchor: const Offset(180, 385),
-                    targetRect: const Rect.fromLTWH(120, 360, 120, 50),
                     actions: const [
                       MessageActionItem(
                         type: MessageActionType.delete,
@@ -45,9 +43,12 @@ void main() {
     expect(find.text('删除'), findsOneWidget);
     expect(find.text('引用'), findsOneWidget);
     final menuFinder = find.byKey(const ValueKey('message_action_menu'));
-    expect(tester.getSize(menuFinder).width, lessThan(200));
-    expect(tester.getBottomLeft(menuFinder).dy, lessThanOrEqualTo(360));
-
+    expect(
+      find.ancestor(of: menuFinder, matching: find.byType(BottomSheet)),
+      findsOneWidget,
+    );
+    expect(find.text('取消'), findsOneWidget);
+    expect(tester.getBottomLeft(menuFinder).dy, closeTo(600, 1));
     await tester.tap(find.byKey(const ValueKey('message_action_quote')));
     await tester.pumpAndSettle();
     expect(selected, MessageActionType.quote);

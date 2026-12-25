@@ -65,6 +65,7 @@ void main() {
       'ling-steps.webp',
       'ling-fx.webp',
       'shen.js',
+      'shen.webp',
       'pick_shen.webp',
       'face_shen.webp',
       'shen-forms.webp',

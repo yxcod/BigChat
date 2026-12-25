@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import '../../../utils/storageUtil.dart';
 import '../../../utils/gloabl.dart';
 import '../../../utils/http.dart';
 import '../domain/user_space.dart';
@@ -6,7 +9,11 @@ typedef SpaceCoverUrlBuilder =
     String Function(String ownerUserName, String imageName);
 
 abstract class UserSpaceRepository {
-  Future<UserSpaceData> fetchSpace(String targetUserName);
+  String get currentUserName;
+  Future<UserSpaceData> fetchSpace(
+    String targetUserName, {
+    String? beforeMessageId,
+  });
 
   Future<String> updateCover(String coverImageUrl);
 
@@ -67,9 +74,50 @@ class ServerUserSpaceRepository implements UserSpaceRepository {
   final SpaceCoverUrlBuilder? _coverUrlBuilder;
   final String? _currentUserName;
 
+  // Only remember our own filename. A visitor must pass the server's
+  // visibility check on every visit. Never persist a signed download URL.
+  static int _coverRevision = 0;
+  String _coverKey(String user) =>
+      'space_cover_v1_${Uri.encodeComponent(user)}';
+
+  String cachedOwnCover(String owner) {
+    if (owner.isEmpty || owner != _globalUtil.userName) return '';
+    final name = StorageUtil.getString(_coverKey(owner)) ?? '';
+    return _buildCoverUrl(owner, name);
+  }
+
+  Future<void> _rememberCover(String owner, String raw) async {
+    if (owner.isEmpty || owner != _globalUtil.userName) return;
+    final uri = Uri.tryParse(raw.trim());
+    final name = _stableCoverReference(raw);
+    final key = _coverKey(owner);
+    final previous = StorageUtil.getString(key);
+    // Only server image names are portable across logins.
+    final sourceOwner = uri?.queryParameters['userName'] ?? owner;
+    final valid =
+        sourceOwner == owner &&
+        uri?.queryParameters['privacy'] != '1' &&
+        name.isNotEmpty &&
+        !RegExp(r'[/\\:?#&=]').hasMatch(name);
+    try {
+      if (valid && previous != name) {
+        await StorageUtil.setString(key, name);
+      } else if (!valid && previous != null) {
+        await StorageUtil.remove(key);
+      }
+    } catch (_) {
+      // A failed preference write must not turn a successful upload into an error.
+    }
+  }
+
   @override
-  Future<UserSpaceData> fetchSpace(String targetUserName) =>
-      _detail(targetUserName);
+  String get currentUserName => _currentUserName ?? _globalUtil.userName ?? '';
+
+  @override
+  Future<UserSpaceData> fetchSpace(
+    String targetUserName, {
+    String? beforeMessageId,
+  }) => _detail(targetUserName, beforeMessageId: beforeMessageId);
 
   Future<UserSpaceData> fetchProfile(String targetUserName) =>
       _detail(targetUserName, profileOnly: true);
@@ -86,24 +134,36 @@ class ServerUserSpaceRepository implements UserSpaceRepository {
   Future<UserSpaceData> _detail(
     String targetUserName, {
     bool profileOnly = false,
+    String? beforeMessageId,
   }) async {
+    final revision = _coverRevision;
     final data = _requireData(
       await _apiClient.post('/api/space/detail', {
         'targetUserName': targetUserName,
         'messageLimit': profileOnly ? 1 : 50,
+        if (beforeMessageId != null) 'beforeMessageId': beforeMessageId,
         if (profileOnly) 'profileOnly': true,
       }),
     );
     final rawMessages = profileOnly ? null : data['messages'];
     final games = data['recentGames'];
     final ownerUserName = data['ownerUserName']?.toString() ?? targetUserName;
+    final rawCover = data['coverImageUrl']?.toString() ?? '';
+    final mine =
+        ownerUserName == targetUserName &&
+        ownerUserName == _globalUtil.userName &&
+        data['isOwner'] == true;
+    if (mine &&
+        revision == _coverRevision &&
+        data.containsKey('coverImageUrl')) {
+      unawaited(_rememberCover(ownerUserName, rawCover));
+    }
     return UserSpaceData(
       ownerUserName: ownerUserName,
       isOwner: data['isOwner'] == true,
-      coverImageUrl: _resolveCoverUrl(
-        ownerUserName,
-        data['coverImageUrl']?.toString() ?? '',
-      ),
+      coverImageUrl: mine && revision != _coverRevision
+          ? cachedOwnCover(ownerUserName)
+          : _resolveCoverUrl(ownerUserName, rawCover),
       recentGames: games is List
           ? games.whereType<String>().toSet().toList(growable: false)
           : const [],
@@ -118,17 +178,17 @@ class ServerUserSpaceRepository implements UserSpaceRepository {
 
   @override
   Future<String> updateCover(String coverImageUrl) async {
+    final ownerUserName = _currentUserName ?? _globalUtil.userName ?? '';
     final stableReference = _stableCoverReference(coverImageUrl);
     final data = _requireData(
       await _apiClient.post('/api/space/updateCover', {
         'coverImageUrl': stableReference,
       }),
     );
-    final ownerUserName = _currentUserName ?? _globalUtil.userName ?? '';
-    return _resolveCoverUrl(
-      ownerUserName,
-      data['coverImageUrl']?.toString() ?? stableReference,
-    );
+    final raw = data['coverImageUrl']?.toString() ?? stableReference;
+    _coverRevision++;
+    await _rememberCover(ownerUserName, raw);
+    return _resolveCoverUrl(ownerUserName, raw);
   }
 
   @override
@@ -244,15 +304,23 @@ class InMemoryUserSpaceRepository implements UserSpaceRepository {
     UserSpaceData? initialData,
   }) : _data = initialData;
 
+  @override
   final String currentUserName;
   UserSpaceData? _data;
 
   @override
-  Future<UserSpaceData> fetchSpace(String targetUserName) async {
-    return _data ??= UserSpaceData(
+  Future<UserSpaceData> fetchSpace(
+    String targetUserName, {
+    String? beforeMessageId,
+  }) async {
+    final data = _data ??= UserSpaceData(
       ownerUserName: targetUserName,
       isOwner: targetUserName == currentUserName,
     );
+    final start = beforeMessageId == null
+        ? 0
+        : data.messages.indexWhere((m) => m.id == beforeMessageId) + 1;
+    return data.copyWith(messages: data.messages.skip(start).take(50).toList());
   }
 
   @override
@@ -268,7 +336,7 @@ class InMemoryUserSpaceRepository implements UserSpaceRepository {
     required String targetUserName,
     required String content,
   }) async {
-    final data = await fetchSpace(targetUserName);
+    final data = _data ?? await fetchSpace(targetUserName);
     final message = SpaceGuestbookMessage(
       id: '${DateTime.now().microsecondsSinceEpoch}',
       ownerUserName: targetUserName,
@@ -285,7 +353,12 @@ class InMemoryUserSpaceRepository implements UserSpaceRepository {
   @override
   Future<void> deleteMessage(String messageId) async {
     final data = _data;
-    if (data == null) return;
+    if (data == null ||
+        !data.messages.any(
+          (m) => m.id == messageId && m.canDelete(currentUserName),
+        )) {
+      throw StateError('留言不存在或无权删除');
+    }
     _data = data.copyWith(
       messages: data.messages
           .where((message) => message.id != messageId)

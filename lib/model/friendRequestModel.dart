@@ -122,6 +122,32 @@ class RecentFriendModel {
 
   String get eventKey => '${requestId ?? 0}:${status.name}:${addTime ?? 0}';
 
+  static int? _eventTime(Map<String, dynamic> json) {
+    final created = JsonValueParser.timestampMillis(json['createTime']);
+    for (final key in ['addTime', 'updateTime']) {
+      final timestamp = JsonValueParser.timestampMillis(json[key]);
+      if (timestamp <= 0) continue;
+      // Old servers could report a remark edit after the request had expired.
+      if (created > 0 &&
+          (timestamp < created ||
+              timestamp - created > const Duration(days: 3).inMilliseconds)) {
+        continue;
+      }
+      return timestamp;
+    }
+    return null;
+  }
+
+  bool isRecentAt(int now) {
+    final time = addTime;
+    return (status == RequestStatus.accepted ||
+            status == RequestStatus.rejected) &&
+        time != null &&
+        time > 0 &&
+        time <= now &&
+        now - time < const Duration(days: 3).inMilliseconds;
+  }
+
   factory RecentFriendModel.fromJSON(
     Map<String, dynamic> json, {
     String currentUserName = '',
@@ -131,7 +157,11 @@ class RecentFriendModel {
     final incoming =
         explicitDirection == 'incoming' ||
         (explicitDirection.isEmpty && toUserId == currentUserName);
-    final status = switch (JsonValueParser.intValue(json['status'])) {
+    // The original recentFriendsList contained accepted entries only.
+    final status = switch (JsonValueParser.intValue(
+      json['status'],
+      fallback: 1,
+    )) {
       2 => RequestStatus.rejected,
       6 => RequestStatus.expired,
       0 => RequestStatus.pending,
@@ -143,10 +173,7 @@ class RecentFriendModel {
       nickName: JsonValueParser.stringValue(json["nickName"]),
       avatar: JsonValueParser.stringValue(json['avatar']),
       avatarVersion: JsonValueParser.intValue(json['avatarVersion']),
-      addTime: JsonValueParser.timestampMillis(
-        json["updateTime"] ?? json["addTime"],
-        fallback: DateTime.now().millisecondsSinceEpoch,
-      ),
+      addTime: _eventTime(json),
       remarks: JsonValueParser.stringValue(json["remarks"]),
       verificationMessage: JsonValueParser.stringValue(json['applyMsg']),
       status: status,

@@ -4,7 +4,7 @@
 function arenaQian(g,fx,glow){
   const forms=new Image(),steps=new Image(),art=new Image();
   forms.src='qian-forms.webp';steps.src='qian-steps.webp';art.src='qian-fx.webp';
-  const loaded=Promise.all([forms,steps,art].map(s=>s.decode()));
+  const sheets=[forms,steps,art];
   const {Exchange,SilkNet,Theatre,Ensnared}=Arena.qian;
   const {sin,cos,PI,abs,min,max}=Math,cl=t=>min(1,max(0,t)),ease=t=>cl(t)**2*(3-2*cl(t));
   // Crop, pivot at feet, and pins on the two hands or wooden joints.
@@ -302,5 +302,5 @@ function arenaQian(g,fx,glow){
     if(p.pose===Theatre&&p.age<21)return '万象戏台';
     return ({6:'出傀',12:'出傀',11:'罗网',[Exchange]:'移形换影',13:'万象戏台'})[p.pose];
   }
-  return {actor,stage,contact,label,forms,steps,loaded};
+  return {actor,stage,contact,label,forms,steps,sheets};
 }

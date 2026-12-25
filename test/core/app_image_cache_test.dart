@@ -3,6 +3,26 @@ import 'package:flutter_base/core/cache/app_image_cache.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('分级缩略图缓存互不覆盖，默认尺寸沿用旧缓存', () {
+    const original =
+        'https://server/api/image/download?userName=me&imageName=a.jpg&key=old';
+    final keys = <String>{AppImageCache.cacheKey(original)};
+    for (final side in [128, 320, 448, 960]) {
+      final thumb = AppImageCache.thumbnailUrl(original, side: side);
+      expect(
+        Uri.parse(thumb).queryParameters['side'],
+        side == 448 ? isNull : '$side',
+      );
+      final key = AppImageCache.cacheKey(thumb);
+      expect(keys.add(key), isTrue);
+      expect(AppImageCache.cacheKey(thumb.replaceFirst('old', 'new')), key);
+    }
+    expect(
+      AppImageCache.thumbnailUrl(original, side: 4096),
+      AppImageCache.thumbnailUrl(original),
+    );
+  });
+
   test('authenticated URLs for the same image share a stable cache key', () {
     const first =
         'http://server/api/image/download?key=token-a&userName=alice&imageName=head.jpg';

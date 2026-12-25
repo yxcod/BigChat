@@ -1,7 +1,8 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../model/friendRequestModel.dart';
 import '../../model/messageModel.dart';
-import '../../utils/Gloabl.dart';
+import '../../utils/gloabl.dart';
 import '../../api/getFriendRequestsAPI.dart';
 import '../../shared/widgets/user_avatar.dart';
 import '../../shared/widgets/app_back_button.dart';
@@ -35,6 +36,7 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
   List<FriendRequestModel> _pendingRequests = [];
   WebSocketMessageSubscription? _friendRequestSubscription;
   bool _isLoading = false;
+  Timer? _refreshTime;
 
   @override
   void initState() {
@@ -45,6 +47,11 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
     if (widget.initialRequests != null && widget.initialRequests!.isNotEmpty) {
       _pendingRequests = List<FriendRequestModel>.from(widget.initialRequests!);
     }
+    _refreshTime = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (_recentFriends.isNotEmpty || _pendingRequests.isNotEmpty) {
+        setState(() {});
+      }
+    });
     if (widget.autoLoad) {
       _friendRequestSubscription = WebSocketManager().addMessageListener(
         _handleRealtimeEvent,
@@ -55,6 +62,7 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
 
   @override
   void dispose() {
+    _refreshTime?.cancel();
     _friendRequestSubscription?.cancel();
     super.dispose();
   }
@@ -100,7 +108,8 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
     final normalizedUserName = userName.trim();
     final normalizedAvatar = avatarName.trim();
     var url = '';
-    if (normalizedUserName.isNotEmpty && !UserAvatar.isDefault(normalizedAvatar)) {
+    if (normalizedUserName.isNotEmpty &&
+        !UserAvatar.isDefault(normalizedAvatar)) {
       try {
         url = GlobalUtil().getImageURL(
           normalizedUserName,
@@ -262,6 +271,9 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
   }
 
   Widget _buildRecentFriendsSection() {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final recent = _recentFriends.where((item) => item.isRecentAt(now)).toList()
+      ..sort((a, b) => b.addTime!.compareTo(a.addTime!));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -287,7 +299,7 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
               ),
             ],
           ),
-          child: _recentFriends.isEmpty
+          child: recent.isEmpty
               ? SizedBox(
                   height: 100,
                   child: Center(
@@ -301,11 +313,11 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
                   ),
                 )
               : Column(
-                  children: List.generate(_recentFriends.length, (index) {
+                  children: List.generate(recent.length, (index) {
                     return Column(
                       children: [
-                        _buildFriendItem(_recentFriends[index]),
-                        if (index < _recentFriends.length - 1)
+                        _buildFriendItem(recent[index]),
+                        if (index < recent.length - 1)
                           Divider(
                             height: 1,
                             indent: 76,
@@ -452,9 +464,7 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
   }
 
   Widget _buildFriendItem(RecentFriendModel friend) {
-    final eventTime = DateTime.fromMillisecondsSinceEpoch(
-      friend.addTime ?? DateTime.now().millisecondsSinceEpoch,
-    );
+    final eventTime = DateTime.fromMillisecondsSinceEpoch(friend.addTime!);
     final isAccepted = friend.status == RequestStatus.accepted;
     final statusText = isAccepted ? '已添加' : '已拒绝';
     final statusColor = isAccepted
@@ -472,75 +482,84 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
 
     return Material(
       color: context.appSurface,
-      child: InkWell(
-        onTap: isAccepted ? () => _showFriendDetail(friend) : null,
-        borderRadius: BorderRadius.circular(16),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 82),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(
-              children: [
-                _buildCounterpartAvatar(
-                  userName: friend.userName ?? '',
-                  avatarName: friend.avatar ?? '',
-                  avatarVersion: friend.avatarVersion,
-                  radius: 24,
-                ),
-                const SizedBox(width: 13),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        friend.nickName ?? '',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: context.appTextPrimary,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        '$description · ${_formatTime(eventTime)}',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: context.appTextSecondary,
-                          fontSize: 12.5,
-                          height: 1.35,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                SizedBox(
-                  width: 58,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: statusColor.withValues(alpha: 0.10),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 7),
-                      child: Text(
-                        statusText,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: statusColor,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 82),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              _buildCounterpartAvatar(
+                userName: friend.userName ?? '',
+                avatarName: friend.avatar ?? '',
+                avatarVersion: friend.avatarVersion,
+                radius: 24,
+              ),
+              const SizedBox(width: 13),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      friend.nickName ?? '',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: context.appTextPrimary,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                  ),
+                    const SizedBox(height: 5),
+                    Text(
+                      description,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: context.appTextSecondary,
+                        fontSize: 12.5,
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 12),
+              Column(
+                children: [
+                  SizedBox(
+                    width: 58,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: statusColor.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 7),
+                        child: Text(
+                          statusText,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: statusColor,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    _formatTime(eventTime),
+                    maxLines: 1,
+                    style: TextStyle(
+                      color: context.appTextSecondary,
+                      fontSize: 11.5,
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
       ),
@@ -670,32 +689,6 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
         context,
       ).showSnackBar(SnackBar(content: Text('处理失败：$error')));
     }
-  }
-
-  void _showFriendDetail(RecentFriendModel friend) {
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(friend.nickName ?? ''),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('用户: ${friend.userName ?? ""}'),
-            Text('备注: ${friend.remarks ?? "无"}'),
-            Text(
-              '添加时间: ${_formatTime(friend.addTime != null ? DateTime.fromMillisecondsSinceEpoch(friend.addTime!) : DateTime.now())}',
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text('关闭'),
-          ),
-        ],
-      ),
-    );
   }
 
   String _formatTime(DateTime time) {

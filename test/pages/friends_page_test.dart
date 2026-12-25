@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_base/app/theme/app_theme.dart';
 import 'package:flutter_base/pages/mainPages/friendsPage.dart';
+import 'package:flutter_base/pages/groupPages/groupChatListPage.dart';
 import 'package:flutter_base/model/friendInfoModel.dart';
 import 'package:flutter_base/model/userInfoModel.dart';
 import 'package:flutter_base/utils/gloabl.dart';
@@ -42,6 +43,10 @@ void main() {
       MaterialApp(
         theme: AppTheme.light,
         home: Friendspage(friendListDate: friends, autoRefresh: false),
+        routes: {
+          '/groupChatListPage': (_) =>
+              const GroupChatListPage(autoRefresh: false),
+        },
       ),
     );
     await tester.pump();
@@ -100,14 +105,14 @@ void main() {
     expect(find.text('缓存好友'), findsOneWidget);
   });
 
-  testWidgets('右上角菜单只保留创建群聊', (tester) async {
+  testWidgets('好友页移除加号，创建群聊保留在我的群聊', (tester) async {
     await pumpFriendsPage(tester);
-
-    await tester.tap(find.byTooltip('更多操作'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('创建群聊'), findsOneWidget);
+    expect(find.byTooltip('更多操作'), findsNothing);
+    expect(find.byIcon(Icons.add_rounded), findsNothing);
     expect(find.text('添加好友'), findsOneWidget);
+    await tester.tap(find.text('我的群聊'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('创建群聊'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

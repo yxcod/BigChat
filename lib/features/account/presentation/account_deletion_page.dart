@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../shared/widgets/app_modal.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_theme_context.dart';
 import '../../../utils/WebSocketManager.dart';
@@ -54,24 +55,22 @@ class _AccountDeletionPageState extends State<AccountDeletionPage> {
   Future<void> _requestDeletion() async {
     FocusScope.of(context).unfocus();
     if (!_canSubmit) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => AppDialog(
         title: const Text('最后确认'),
         content: const Text('账户注销后无法恢复，聊天关系、动态、空间及个人资料等数据将被永久清除。确定继续吗？'),
         actions: [
-          TextButton(
+          AppModalAction(
             onPressed: () => Navigator.pop(dialogContext, false),
             child: const Text('暂不注销'),
           ),
-          TextButton(
+          AppModalAction(
+            destructive: true,
             key: const Key('final_delete_account_button'),
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text(
-              '永久注销',
-              style: TextStyle(color: AppColors.danger),
-            ),
+            child: const Text('永久注销'),
           ),
         ],
       ),

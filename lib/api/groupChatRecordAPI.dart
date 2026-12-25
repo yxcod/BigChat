@@ -1,20 +1,41 @@
+import '../features/chat/domain/history_pager.dart';
 import '../model/groupMessageModel.dart';
 import '../model/groupConversationModel.dart';
 import '../utils/http.dart';
 import 'package:flutter/foundation.dart';
 
 // 获取群聊记录
-Future<GroupMessageModel> getGroupChatRecord(int groupId, int limit) async {
+Future<GroupMessageModel> getGroupChatRecord(
+  int groupId,
+  int limit, {
+  HistoryPager? pager,
+  bool older = false,
+}) async {
   try {
     final httpUtil = HttpUtil();
     final response = await httpUtil.post(
       '/api/group/groupChatRecord',
-      data: {'groupId': groupId, 'limit': limit},
+      data: {
+        'groupId': groupId,
+        'limit': limit,
+        ...?pager?.cursor(older: older),
+      },
     );
 
     if (response.statusCode == 200) {
       if (response.data['code'] == 100) {
-        return GroupMessageModel.fromJson(response.data);
+        final rows = response.data['messages'];
+        if (rows is! List || rows.any((row) => row is! Map)) {
+          throw const FormatException('群聊记录格式错误');
+        }
+        final result = GroupMessageModel.fromJson(response.data);
+        if (result.groupId != groupId) throw const FormatException('群聊记录不匹配');
+        pager?.accept(
+          response.data,
+          result.messages.map((m) => m.msgId).toList(),
+          older: older,
+        );
+        return result;
       } else {
         throw Exception('获取群聊记录失败: ${response.data['code']}');
       }

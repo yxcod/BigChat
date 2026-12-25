@@ -54,14 +54,19 @@ class ChatLocalCache {
 
       final records = jsonDecode(json);
       if (records is! List) return const [];
-      return records
-          .whereType<Map>()
-          .map(
-            (record) => Message.fromJSON(
-              record.map((key, value) => MapEntry(key.toString(), value)),
-            ),
-          )
-          .toList();
+      return records.whereType<Map>().map((record) {
+        final message = Message.fromJSON(
+          record.map((key, value) => MapEntry(key.toString(), value)),
+        );
+        // Temp paths and live upload jobs never survive a restart.
+        // A subsequent server history merge can still confirm delivery.
+        if (message.isMe &&
+            message.messageType == MessageType.image &&
+            message.status == MessageStatus.sending) {
+          message.status = MessageStatus.failed;
+        }
+        return message;
+      }).toList();
     } catch (_) {
       return const [];
     }

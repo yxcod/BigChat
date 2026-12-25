@@ -1,3 +1,7 @@
+import '../core/cache/image_download_service.dart';
+import '../features/chat/domain/chat_realtime_event.dart';
+import '../features/chat/domain/history_pager.dart';
+import '../features/lan/lan_history.dart';
 import '../features/games/game_session.dart';
 import 'dart:async';
 import 'package:flutter/foundation.dart';
@@ -30,6 +34,7 @@ class GlobalUtil {
   bool? _isChatting;
   String? _currentChatUserName;
   bool _isOnChatTab = true;
+  final privacyUnlocked = ValueNotifier<int>(0);
   bool _isAppForeground = true;
   Function(String, int)? onUnreadCountChanged;
 
@@ -51,8 +56,68 @@ class GlobalUtil {
     }
   }
 
+  void receiveReadEvent(ChatRealtimeEvent event) {
+    if (event.data['type'] == 'read_ack') {
+      receivePrivateReceipt(
+        event.readerId,
+        event.messageId,
+        event.conversationId,
+      );
+      return;
+    }
+    if (event.code != 100) return;
+    final time = int.tryParse(event.data['readTime']?.toString() ?? '') ?? 0;
+    if (event.type == ChatRealtimeEventType.groupReadReceipt) {
+      receiveGroupReceipt(
+        event.groupId,
+        event.readThroughMessageId,
+        event.readerId,
+        time,
+        through: true,
+      );
+    } else if (event.data['type'] == 'groupChatCallback' &&
+        event.deliveryStatus == 'read' &&
+        !event.isPrivacy) {
+      receiveGroupReceipt(
+        event.groupId,
+        event.messageId,
+        event.data['sender']?.toString() ?? '',
+        time,
+      );
+    }
+  }
+
+  void receiveGroupReceipt(
+    int groupId,
+    int id,
+    String reader,
+    int time, {
+    bool through = false,
+  }) {
+    if (groupId <= 0 || id <= 0 || reader.isEmpty || reader == userName) return;
+    final key = groupConversationKey(groupId);
+    var changed = false;
+    for (final message in getChatRecords(key)) {
+      if (through ? message.msgId > id : message.msgId != id) continue;
+      if (message.recordGroupRead(reader, time)) changed = true;
+    }
+    if (changed) {
+      _scheduleChatCacheWrite(key);
+      _historyChanges.add(key);
+    }
+  }
+
   final _clearedConversations = StreamController<String>.broadcast(sync: true);
   Stream<String> get clearedConversations => _clearedConversations.stream;
+  final _pagers = <String, HistoryPager>{};
+  HistoryPager historyPager(String key) => _pagers.putIfAbsent(
+    key,
+    () => HistoryPager(group: key.startsWith('group:')),
+  );
+
+  bool isCurrentHistory(String key, HistoryPager pager) =>
+      identical(_pagers[key], pager);
+
   final Map<String, int> _historyVersions = {};
   final Map<String, String> _acceptedRequests = {};
   final Map<(String, String), Future<void>> _cacheWrites = {};
@@ -89,7 +154,8 @@ class GlobalUtil {
   final UserInfoCache _userInfoCache = UserInfoCache();
   final GroupDataCache _groupDataCache = GroupDataCache();
   final Map<String, Timer> _chatCacheWriteTimers = {};
-  final Map<int, Timer> _privacyMessageTimers = {};
+  final _privacyMessageTimers =
+      <int, ({String peer, Timer timer, bool read})>{};
   final ValueNotifier<int> privacyMessagesRevision = ValueNotifier<int>(0);
   final ValueNotifier<int> friendshipRevision = ValueNotifier<int>(0);
 
@@ -156,19 +222,37 @@ class GlobalUtil {
     }
   }
 
+  bool hasPrivacyMessage(int id) => _privacyMessageTimers.containsKey(id);
+
+  Future<void> discardChatState() async {
+    resetSessionState();
+    await Future.wait(
+      _cacheWrites.values.toList().map((f) => f.catchError((_) {})),
+    );
+    await _hiddenMessagesStore.discard();
+    resetSessionState();
+  }
+
   void resetSessionState() {
+    ImageDiagnostics.active = null;
     GameSession.current.clear();
+    for (final timer in _imageReceipts.values) {
+      timer.cancel();
+    }
+    _imageReceipts.clear();
     for (final timer in _chatCacheWriteTimers.values) {
       timer.cancel();
     }
     _chatCacheWriteTimers.clear();
-    for (final timer in _privacyMessageTimers.values) {
-      timer.cancel();
+    for (final item in _privacyMessageTimers.values) {
+      item.timer.cancel();
     }
     _privacyMessageTimers.clear();
+    privacyMessagesRevision.value++;
     _chatStore.clearAllMessages();
     _chatStore.clearAllUnreadMessages();
     _historyVersions.clear();
+    _pagers.clear();
     _acceptedRequests.clear();
     _groupMemberCache.clear();
     _userInfoModel = null;
@@ -263,6 +347,7 @@ class GlobalUtil {
     if (_chatStore.addMessage(userName, message)) {
       if (message.isPrivacy) {
         _schedulePrivacyDestroy(
+          userName,
           message.msgId,
           Duration(seconds: message.privacyUnreadDelaySeconds),
         );
@@ -320,7 +405,8 @@ class GlobalUtil {
       }
     }
     if (messages.isEmpty || userName != ownerId) return false;
-    _chatStore.restoreMessages(conversationId, messages);
+    final changed = _chatStore.restoreMessages(conversationId, messages);
+    if (changed) _scheduleChatCacheWrite(conversationId);
     return true;
   }
 
@@ -426,8 +512,40 @@ class GlobalUtil {
     await persistChatRecords(conversationId);
   }
 
+  final _imageReceipts = <Message, Timer>{};
+
+  void waitForImageReceipt(String key, Message image) {
+    if (image.status != MessageStatus.sending) return;
+    _imageReceipts[image] = Timer(const Duration(seconds: 30), () {
+      _imageReceipts.remove(image);
+      failPendingImage(key, image);
+    });
+  }
+
+  void failPendingImage(String key, Message image) {
+    if (image.status != MessageStatus.sending ||
+        !getChatRecords(key).contains(image)) {
+      return;
+    }
+    if (image.isRead) {
+      image.status = MessageStatus.read;
+      _historyChanges.add(key);
+      return;
+    }
+    image.status = MessageStatus.failed;
+    _historyChanges.add(key);
+    if (!image.isPrivacy) _scheduleChatCacheWrite(key);
+  }
+
   void updateOutgoingMessageStatus(int messageId, MessageStatus status) {
     final conversationId = _chatStore.updateMessageStatus(messageId, status);
+    if (_imageReceipts.isNotEmpty && status != MessageStatus.sending) {
+      _imageReceipts.removeWhere((image, timer) {
+        if (image.msgId != messageId) return false;
+        timer.cancel();
+        return true;
+      });
+    }
     if (conversationId != null) _scheduleChatCacheWrite(conversationId);
   }
 
@@ -448,81 +566,54 @@ class GlobalUtil {
     await Future.wait(_chatStore.conversationIds.map(persistChatRecords));
   }
 
-  // 加载指定数量的聊天记录
-  Future<void> loadChatRecords(String userName, int count) async {
-    try {
-      // 获取当前用户的userName
-      final currentUserName = this.userName ?? '';
-      if (currentUserName.isEmpty) {
-        throw Exception('当前用户未登录');
+  // 对话框、会话列表和重连可能同时请求同一个窗口。
+  final _privateLoads = <(HistoryPager, bool, int), Future<void>>{};
+
+  Future<void> loadChatRecords(String peer, int count, {bool older = false}) {
+    final owner = userName ?? '';
+    if (owner.isEmpty) return Future.error(StateError('当前用户未登录'));
+    final pager = historyPager(peer);
+    final key = (pager, older, count);
+    return _privateLoads.putIfAbsent(key, () async {
+      try {
+        final rows = await getChatMessagesApi(
+          pager: pager,
+          older: older,
+          conversationId: generateSessionId(owner, peer),
+          userName: owner,
+          count: count,
+        );
+        if (userName != owner ||
+            !isCurrentHistory(peer, pager) ||
+            rows.isEmpty) {
+          return;
+        }
+        final messages = rows
+            .map(
+              (row) => ChatMessageMapper.fromPrivateRecord(
+                row,
+                currentUserId: owner,
+              ),
+            )
+            .toList();
+        await mergeChatRecords(peer, messages, privateHistory: true);
+      } finally {
+        _privateLoads.remove(key);
       }
-
-      // 生成会话ID
-      final version = _historyVersions[userName];
-      final sessionId = generateSessionId(currentUserName, userName);
-
-      // 调用API获取聊天记录
-      final messageModels = await getChatMessagesApi(
-        conversationId: sessionId,
-        userName: currentUserName,
-        count: count,
-      );
-
-      // 检查是否有新记录：只有当获取到的记录数量小于1时，才认为没有更多记录了
-      // 这样修改是因为后端可能返回少于请求数量的记录（例如当接近记录末尾时）
-      if (this.userName != currentUserName ||
-          version != _historyVersions[userName] ||
-          messageModels.isEmpty) {
-        debugPrint('没有获取到新的聊天记录');
-        return; // 直接返回，不更新_chatRecords
-      }
-
-      // 如果之前已经有记录，并且获取到的记录数量与之前相同，
-      // 我们仍然应该更新记录，因为可能有新的记录内容
-      final currentCount = getChatRecordsCount(userName);
-      if (currentCount > 0 && messageModels.length == currentCount) {
-        debugPrint('获取到的记录数量与之前相同，但仍将更新记录');
-      }
-
-      // 转换为Message对象
-      final messages = messageModels
-          .map(
-            (model) => ChatMessageMapper.fromPrivateRecord(
-              model,
-              currentUserId: currentUserName,
-            ),
-          )
-          .toList();
-
-      // 保存到_chatRecords
-      await mergeChatRecords(userName, messages, privateHistory: true);
-
-      debugPrint('成功加载$count条聊天记录');
-    } catch (e) {
-      debugPrint('加载聊天记录失败: $e');
-      rethrow;
-    }
+    });
   }
 
   // 加载更多聊天记录
   Future<void> loadMoreChatRecords(String userName) async {
-    try {
-      // 当前已加载的记录数
-      final currentCount = getChatRecordsCount(userName);
-
-      // 计算需要加载的记录数（每次增加100条）
-      final nextCount = currentCount + 100;
-
-      // 调用API获取更多聊天记录
-      await loadChatRecords(userName, nextCount);
-    } catch (e) {
-      debugPrint('加载更多聊天记录失败: $e');
-      rethrow;
+    final pager = historyPager(userName);
+    if (pager.hasOlder) {
+      await loadChatRecords(userName, pager.limit(older: true), older: true);
     }
   }
 
   // 清除某个用户的所有聊天记录
   void clearChatRecords(String userName) {
+    _pagers.remove(userName);
     _chatStore.clearMessages(userName);
   }
 
@@ -550,7 +641,14 @@ class GlobalUtil {
     _historyVersions[conversationId] =
         (_historyVersions[conversationId] ?? 0) + 1;
     _chatCacheWriteTimers.remove(conversationId)?.cancel();
+    _privacyMessageTimers.removeWhere((_, entry) {
+      if (entry.peer != conversationId) return false;
+      entry.timer.cancel();
+      return true;
+    });
+    _pagers.remove(conversationId);
     _chatStore.clearMessages(conversationId);
+    privacyMessagesRevision.value++;
     _chatStore.clearUnreadMessages(conversationId);
     _clearedConversations.add(conversationId);
     _historyChanges.add(conversationId);
@@ -558,6 +656,8 @@ class GlobalUtil {
     try {
       await _writeChatCache(ownerId, conversationId, () async {
         await _chatLocalCache.delete(ownerId, conversationId);
+        if (!conversationId.startsWith('group:'))
+          await LanHistory(ownerId, conversationId).clear();
         if (conversationId.startsWith('group:')) {
           await _chatLocalCache.delete(
             ownerId,
@@ -572,6 +672,7 @@ class GlobalUtil {
 
   // 清除所有聊天记录
   void clearAllChatRecords() {
+    _pagers.clear();
     _chatStore.clearAllMessages();
   }
 
@@ -613,7 +714,11 @@ class GlobalUtil {
       }
       _chatStore.removeUnreadMessage(peer, ack.messageId);
       _chatStore.markMessageAsRead(peer, ack.messageId);
-      if (!ack.isPrivacy) _scheduleChatCacheWrite(peer);
+      if (ack.isPrivacy) {
+        startLocalPrivacyRead(peer, ack.messageId);
+      } else {
+        _scheduleChatCacheWrite(peer);
+      }
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (userName == me) {
@@ -624,6 +729,11 @@ class GlobalUtil {
 
   // 标记所有消息为已读
   void markAllMessagesAsRead(String userName) {
+    for (final m in getChatRecords(userName)) {
+      if (m.isPrivacy && !m.isMe) {
+        schedulePrivacyReadDestroy(m.msgId, m.privacyReadDelaySeconds);
+      }
+    }
     _chatStore.markAllIncomingMessagesAsRead(userName);
     _scheduleChatCacheWrite(userName);
   }
@@ -635,7 +745,7 @@ class GlobalUtil {
         .where((item) => item.msgId == msgId)
         .firstOrNull;
     if (message?.isPrivacy == true) {
-      _chatStore.deleteMessage(userName, msgId);
+      destroyPrivacyMessage(msgId);
       return;
     }
     final ownerId = this.userName ?? '';
@@ -648,9 +758,15 @@ class GlobalUtil {
 
   /// 服务器销毁隐私消息时只改内存，绝不写隐藏记录或聊天缓存。
   String? destroyPrivacyMessage(int msgId) {
-    _privacyMessageTimers.remove(msgId)?.cancel();
-    final conversationId = _chatStore.conversationIdForMessage(msgId);
-    if (conversationId == null) return null;
+    final entry = _privacyMessageTimers.remove(msgId);
+    if (entry == null) return null;
+    entry.timer.cancel();
+    final conversationId = entry.peer;
+    if (!getChatRecords(
+      conversationId,
+    ).any((m) => m.msgId == msgId && m.isPrivacy)) {
+      return null;
+    }
     _chatStore.deleteMessage(conversationId, msgId);
     _chatStore.removeUnreadMessage(conversationId, msgId);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -663,15 +779,42 @@ class GlobalUtil {
     return conversationId;
   }
 
-  void schedulePrivacyReadDestroy(int msgId, int seconds) {
-    _schedulePrivacyDestroy(msgId, Duration(seconds: seconds.clamp(5, 60)));
+  // Start on local acknowledgement even if the server echo is lost.
+  void startLocalPrivacyRead(String peer, int id) {
+    final m = getChatRecords(
+      peer,
+    ).where((m) => m.msgId == id && m.isPrivacy && !m.isMe).firstOrNull;
+    if (m != null) schedulePrivacyReadDestroy(id, m.privacyReadDelaySeconds);
   }
 
-  void _schedulePrivacyDestroy(int msgId, Duration delay) {
-    _privacyMessageTimers.remove(msgId)?.cancel();
-    _privacyMessageTimers[msgId] = Timer(delay, () {
-      destroyPrivacyMessage(msgId);
-    });
+  void schedulePrivacyReadDestroy(int msgId, int seconds) {
+    final entry = _privacyMessageTimers[msgId];
+    if (entry == null || entry.read) return;
+    // A group sender waits for all_read or the original unread timeout.
+    if (entry.peer.startsWith('group:') &&
+        getChatRecords(entry.peer).any((m) => m.msgId == msgId && m.isMe)) {
+      return;
+    }
+    _schedulePrivacyDestroy(
+      entry.peer,
+      msgId,
+      Duration(seconds: seconds.clamp(5, 60)),
+      read: true,
+    );
+  }
+
+  void _schedulePrivacyDestroy(
+    String peer,
+    int msgId,
+    Duration delay, {
+    bool read = false,
+  }) {
+    _privacyMessageTimers.remove(msgId)?.timer.cancel();
+    _privacyMessageTimers[msgId] = (
+      peer: peer,
+      read: read,
+      timer: Timer(delay, () => destroyPrivacyMessage(msgId)),
+    );
   }
 
   bool _isMessageHidden(String conversationId, int messageId) {
@@ -739,12 +882,12 @@ class GlobalUtil {
     if (token == null) {
       throw Exception('Token is null');
     }
-    final baseUri = Uri.parse(baseURL);
+    const path = '/api/image/download';
+    final baseUri = Uri.parse(AppConfig.downloadBase(path));
     return baseUri
         .replace(
-          path: '${baseUri.path}/api/image/download',
+          path: '${baseUri.path}$path',
           queryParameters: {
-            'key': token!,
             'userName': userName,
             'imageName': imageName,
             if (version != null && version.toString().trim().isNotEmpty)
@@ -759,12 +902,12 @@ class GlobalUtil {
     if (token == null) {
       throw Exception('Token is null');
     }
-    final baseUri = Uri.parse(baseURL);
+    const path = '/api/video/download';
+    final baseUri = Uri.parse(AppConfig.downloadBase(path));
     return baseUri
         .replace(
-          path: '${baseUri.path}/api/video/download',
+          path: '${baseUri.path}$path',
           queryParameters: {
-            'key': token!,
             'userName': userName,
             'videoName': videoName,
           },
@@ -773,20 +916,22 @@ class GlobalUtil {
   }
 
   String getAudioURL(String userName, String audioName) {
-    final baseUri = Uri.parse(baseURL);
+    const path = '/api/audio/download';
+    final baseUri = Uri.parse(AppConfig.downloadBase(path));
     return baseUri
         .replace(
-          path: '${baseUri.path}/api/audio/download',
+          path: '${baseUri.path}$path',
           queryParameters: {'userName': userName, 'audioName': audioName},
         )
         .toString();
   }
 
   String getFileURL(String userName, String fileName) {
-    final baseUri = Uri.parse(baseURL);
+    const path = '/api/file/download';
+    final baseUri = Uri.parse(AppConfig.downloadBase(path));
     return baseUri
         .replace(
-          path: '${baseUri.path}/api/file/download',
+          path: '${baseUri.path}$path',
           queryParameters: {'userName': userName, 'fileName': fileName},
         )
         .toString();
@@ -967,6 +1112,8 @@ class GlobalUtil {
       final bool isSuccess = await HttpUtil().uploadImageFile(
         imageName,
         image.path,
+        cachePhoto: true,
+        userName: userName,
       );
 
       // 检查上传结果

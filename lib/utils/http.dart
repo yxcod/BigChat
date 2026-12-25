@@ -1,11 +1,14 @@
+import 'dart:typed_data';
+
+import 'package:flutter_base/core/config/app_config.dart';
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
 import './gloabl.dart';
 import '../core/network/app_connection_monitor.dart';
 import '../core/media/voice_message.dart';
 import '../core/cache/app_image_cache.dart';
 
 class HttpUtil {
+  static void Function()? onSafetyLock;
   static final HttpUtil _instance = HttpUtil._internal();
   static late Dio _dio;
   // 使用GlobalUtil实例
@@ -30,8 +33,9 @@ class HttpUtil {
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) {
-          // 使用GlobalUtil中的token
-          if (_globalUtil.token != null && _globalUtil.token!.isNotEmpty) {
+          options.path = AppConfig.resourceUrl(options.path);
+          if (AppConfig.isServer(options.uri) &&
+              _globalUtil.token?.isNotEmpty == true) {
             options.headers['Authorization'] = 'Bearer ${_globalUtil.token}';
           }
           return handler.next(options);
@@ -54,6 +58,11 @@ class HttpUtil {
         onError: (DioException e, handler) {
           if (e.response != null) {
             AppConnectionMonitor.instance.reportHttpReachable();
+            if (e.response?.statusCode == 423 &&
+                e.response?.data is Map &&
+                e.response?.data['code'] == 107) {
+              onSafetyLock?.call();
+            }
           } else if (e.type != DioExceptionType.cancel) {
             AppConnectionMonitor.instance.reportHttpUnavailable();
           }
@@ -487,44 +496,5 @@ class HttpUtil {
       cancelToken: cancelToken,
       onReceiveProgress: onReceiveProgress,
     );
-  }
-
-  // 标记消息为已读
-  Future<bool> markMessagesAsRead(
-    String receiverName,
-    List<int> msgIds, {
-    Map<String, dynamic>? queryParameters,
-    Options? options,
-    CancelToken? cancelToken,
-  }) async {
-    try {
-      // 调用服务器API标记消息为已读
-      Response response = await _dio.post(
-        '/api/chat/markAsRead',
-        data: {
-          'senderName': _globalUtil.userName,
-          'receiverName': receiverName,
-          'msgIds': msgIds,
-        },
-        queryParameters: queryParameters,
-        options: options,
-        cancelToken: cancelToken,
-      );
-
-      // 解析响应数据
-      if (response.data != null && response.data is Map<String, dynamic>) {
-        Map<String, dynamic> responseData =
-            response.data as Map<String, dynamic>;
-        // 检查code值，100表示成功
-        return responseData.containsKey('code') && responseData['code'] == 100;
-      } else {
-        // 响应格式错误
-        throw Exception('标记消息已读失败，响应格式错误');
-      }
-    } catch (e) {
-      // 处理异常
-      debugPrint('标记消息已读失败: $e');
-      return false;
-    }
   }
 }

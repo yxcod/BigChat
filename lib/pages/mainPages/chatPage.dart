@@ -1,3 +1,6 @@
+import 'package:flutter_base/features/points/point_message.dart';
+import '../../features/notices/system_inbox.dart';
+import '../../features/notices/system_notice_page.dart';
 import '../../features/calls/application/call_coordinator.dart';
 import '../../features/games/game_room.dart';
 import 'package:flutter/material.dart';
@@ -35,6 +38,7 @@ class Chatpage extends StatefulWidget {
   final List<Chat> chatList;
   final Function(int)? onUnreadCountChanged;
   final bool autoRefresh;
+  final NoticeRequest loadNotices;
   final ConversationSnapshotStore? conversationSnapshotStore;
   final Future<List<ConversationModel>> Function(String) loadPrivate;
   final Future<List<GroupConversationModel>> Function(String) loadGroupChats;
@@ -45,6 +49,7 @@ class Chatpage extends StatefulWidget {
     required this.chatList,
     this.onUnreadCountChanged,
     this.autoRefresh = true,
+    this.loadNotices = requestNotices,
     this.conversationSnapshotStore,
     this.loadPrivate = getConversationApi,
     this.loadGroupChats = getGroupConversations,
@@ -57,6 +62,14 @@ class Chatpage extends StatefulWidget {
 
 class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
   final List<Chat> _chats = [];
+  late final SystemInbox _inbox;
+  WebSocketStatusSubscription? _noticeConnection;
+
+  void _inboxChanged() {
+    if (!mounted || !_inbox.active) return;
+    setState(() {});
+    _notifyUnreadCountChanged();
+  }
 
   Timer? _fallbackRefreshTimer;
   Timer? _refreshDebounceTimer;
@@ -86,6 +99,11 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _inbox = SystemInbox(
+      globalUtil.userName ?? '',
+      request: widget.loadNotices,
+    );
+    _inbox.addListener(_inboxChanged);
     globalUtil.privacyMessagesRevision.addListener(_refreshPrivacyMessages);
     _groupNotificationSettings.addListener(
       _handleGroupNotificationSettingsChanged,
@@ -102,7 +120,9 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
     if (!widget.autoRefresh) return;
     // 延迟到构建完成后执行需要setState的操作
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
       _notifyUnreadCountChanged();
+      unawaited(_inbox.refresh());
       await _groupNotificationSettings.ensureCurrentUserLoaded();
       await _ensureHiddenConversationsLoaded();
       if (!mounted) return;
@@ -110,6 +130,9 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
       _startFallbackRefreshTimer();
     });
 
+    _noticeConnection = WebSocketManager().addStatusListener((status) {
+      if (status == WebSocketStatus.connected) _inbox.invalidate();
+    });
     _messageSubscription = WebSocketManager().addMessageListener(
       handleWebSocketMessage,
     );
@@ -357,6 +380,8 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
     );
     _fallbackRefreshTimer?.cancel();
     _refreshDebounceTimer?.cancel();
+    _noticeConnection?.cancel();
+    _inbox.dispose();
     _messageSubscription?.cancel();
     _clearedSubscription?.cancel();
     if (globalUtil.onUnreadCountChanged == _updateChatUnreadCount) {
@@ -370,6 +395,7 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed || !widget.autoRefresh) return;
+    _inbox.invalidate();
     // 后台期间 WebSocket 可能被系统挂起；恢复后立即从服务端补拉，
     // 保证文件、视频等大消息不会看起来像“被吞掉”。
     unawaited(fetchConversations());
@@ -389,6 +415,10 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
 
   void handleWebSocketMessage(dynamic message) {
     if (message is! Map<String, dynamic>) {
+      return;
+    }
+    if (message['type'] == 'systemNoticeChanged') {
+      _inbox.invalidate();
       return;
     }
     if (message['type'] == 'privacyMessageRead') {
@@ -467,6 +497,7 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
         unawaited(_handleGroupHistoryDeleted(message));
         break;
       case ChatRealtimeEventType.groupMemberRemoved:
+        _inbox.invalidate();
         unawaited(_handleRemovedGroup(event.groupId));
         break;
       case ChatRealtimeEventType.groupMemberRoleUpdated:
@@ -493,14 +524,7 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
         }
         break;
       case ChatRealtimeEventType.readReceipt:
-        if (message['type'] == 'read_ack') {
-          globalUtil.receivePrivateReceipt(
-            event.readerId,
-            event.messageId,
-            event.conversationId,
-          );
-        }
-        break;
+      // 已读回执由应用层接收，聊天列表尚未挂载时也能更新缓存。
       case ChatRealtimeEventType.other:
         break;
     }
@@ -762,7 +786,10 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
   }
 
   int _calculateTotalUnreadCount() {
-    return _chats.fold(0, (sum, chat) => sum + chat.unreadCount);
+    return _chats.fold(
+      _inbox.active ? _inbox.unread : 0,
+      (sum, chat) => sum + chat.unreadCount,
+    );
   }
 
   void _notifyUnreadCountChanged() {
@@ -1064,6 +1091,7 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
   }
 
   Future<void> _saveSnapshot(String owner) async {
+    if (!mounted || globalUtil.userName != owner) return;
     try {
       await _conversationSnapshotStore.save(
         owner,
@@ -1090,7 +1118,7 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
           .where(
             (message) =>
                 message.messageType == MessageType.text &&
-                ChatSearchUtil.matches(message.content, keyword),
+                ChatSearchUtil.matches(pointPreview(message.content), keyword),
           )
           .toList();
       if (matches.isNotEmpty) {
@@ -1152,7 +1180,13 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
 
   Widget _buildSearchResults() {
     final results = _getSearchResults();
-    if (results.isEmpty) {
+    final notice = _inbox.active ? _inbox.latest : null;
+    final showNotice =
+        notice != null &&
+        ('系统通知 ${notice.title} ${notice.preview}').contains(
+          _searchQuery.trim(),
+        );
+    if (results.isEmpty && !showNotice) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1167,17 +1201,22 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
 
     return ListView.separated(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: const EdgeInsets.only(top: 8),
-      itemCount: results.length + 1,
+      padding: EdgeInsets.only(
+        top: 8,
+        bottom: MediaQuery.paddingOf(context).bottom,
+      ),
+      itemCount: results.length + 1 + (showNotice ? 1 : 0),
       separatorBuilder: (_, index) => index == 0
           ? const SizedBox.shrink()
           : const Divider(height: 1, indent: 72, color: Color(0xFFE5E5E5)),
       itemBuilder: (context, index) {
+        if (showNotice && index == 1) return _noticeTile(notice);
+        if (showNotice && index > 1) index--;
         if (index == 0) {
           return Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
             child: Text(
-              '聊天记录（${results.length}）',
+              '聊天记录（${results.length + (showNotice ? 1 : 0)}）',
               style: TextStyle(color: Colors.grey[600], fontSize: 14),
             ),
           );
@@ -1216,7 +1255,7 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _buildHighlightedMessage(result.latestMatch.content),
+                _buildHighlightedMessage(pointPreview(result.latestMatch.content)),
                 if (result.matchCount > 1) ...[
                   const SizedBox(height: 3),
                   Text(
@@ -1298,34 +1337,22 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
           await globalUtil.hydrateChatRecords(conversationKey);
           if (!mounted || globalUtil.userName != currentUserName) return;
           if (_changedDuringRefresh.contains(conversationKey)) continue;
-          final normalizedMessages =
-              globalUtil
-                  .getChatRecords(conversationKey)
-                  .map(
-                    (message) => ChatMessageMapper.rebindOwnership(
-                      message,
-                      currentUserId: currentUserName,
-                    ),
-                  )
-                  .toList()
-                ..sort((left, right) {
-                  final byTime = left.timestamp.compareTo(right.timestamp);
-                  return byTime != 0
-                      ? byTime
-                      : left.msgId.compareTo(right.msgId);
-                });
-          if (normalizedMessages.isNotEmpty) {
-            await globalUtil.replaceChatRecords(
-              conversationKey,
-              normalizedMessages,
-            );
+          final repaired = ChatMessageMapper.repairGroupCache(
+            globalUtil.getChatRecords(conversationKey),
+            currentUserName,
+          );
+          if (repaired != null) {
+            await globalUtil.replaceChatRecords(conversationKey, repaired);
+            if (!mounted || globalUtil.userName != currentUserName) return;
           }
           if (globalUtil.getLatestChatTimestamp(conversationKey) >=
               groupConversation.updateTime) {
             continue;
           }
 
+          final pager = globalUtil.historyPager(conversationKey);
           final groupMessageModel = await getGroupChatRecord(groupId, 100);
+          if (!globalUtil.isCurrentHistory(conversationKey, pager)) continue;
           if (!mounted || globalUtil.userName != currentUserName) return;
 
           if (_changedDuringRefresh.contains(conversationKey)) continue;
@@ -1358,7 +1385,8 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
   Future<void> _markAllUnreadAsRead() async {
     if (_isMarkingAllRead) return;
     final webSocket = WebSocketManager();
-    if (!webSocket.isConnected) {
+    if (!webSocket.isConnected &&
+        _chats.any((chat) => chat.rawUnreadCount > 0)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('服务器未连接，暂时无法标记已读'),
@@ -1380,11 +1408,12 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
               globalUtil.getUnreadMessages(conversationKey).isNotEmpty;
         })
         .toList(growable: false);
-    if (targets.isEmpty) return;
+    if (targets.isEmpty && _inbox.unread == 0) return;
 
     setState(() => _isMarkingAllRead = true);
     final readConversationKeys = <String>{};
-    var failedConversationCount = 0;
+    var failedConversationCount = await _inbox.markRead() ? 0 : 1;
+    if (!mounted || globalUtil.userName != currentUserId) return;
 
     for (final chat in targets) {
       final conversationKey = chat.isGroup
@@ -1668,79 +1697,135 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
     return SwipeActionCell(
       key: ValueKey('chat_${chat.isGroup}_${chat.userName}'),
       onDelete: () => _hideConversation(chat),
-      child: InkWell(
-        onTap: () => _openChat(chat),
-        child: SizedBox(
-          height: 78,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-            child: Row(
-              children: [
-                _buildConversationAvatar(chat),
-                const SizedBox(width: 13),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              chat.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: context.appTextPrimary,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
+      child: _conversationRow(
+        chat,
+        _buildConversationAvatar(chat),
+        () => _openChat(chat),
+      ),
+    );
+  }
+
+  Widget _conversationRow(
+    Chat chat,
+    Widget avatar,
+    VoidCallback open, {
+    bool official = false,
+  }) {
+    return InkWell(
+      onTap: open,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 78),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+          child: Row(
+            children: [
+              avatar,
+              const SizedBox(width: 13),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  chat.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: context.appTextPrimary,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
                               ),
-                            ),
+                              if (official) ...[
+                                const SizedBox(width: 4),
+                                const Icon(
+                                  Icons.verified_rounded,
+                                  color: AppColors.primary,
+                                  size: 16,
+                                  semanticLabel: '全信官方',
+                                ),
+                              ],
+                            ],
                           ),
-                          const SizedBox(width: 8),
-                          Text(
-                            chat.time,
-                            style: const TextStyle(
-                              color: Color(0xFFA4A7AC),
-                              fontSize: 11,
-                            ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          chat.time,
+                          style: const TextStyle(
+                            color: Color(0xFFA4A7AC),
+                            fontSize: 11,
                           ),
-                          if (chat.isGroup && chat.isMuted) ...[
-                            const SizedBox(width: 5),
-                            const Icon(
-                              Icons.notifications_off_outlined,
-                              color: Color(0xFFB5B8BE),
-                              size: 16,
-                            ),
-                          ],
+                        ),
+                        if (chat.isGroup && chat.isMuted) ...[
+                          const SizedBox(width: 5),
+                          const Icon(
+                            Icons.notifications_off_outlined,
+                            color: Color(0xFFB5B8BE),
+                            size: 16,
+                          ),
                         ],
-                      ),
-                      const SizedBox(height: 7),
-                      Row(
-                        children: [
-                          Expanded(child: _buildConversationPreview(chat)),
-                          if (chat.hasMutedUnread) ...[
-                            const SizedBox(width: 10),
-                            _buildMutedUnreadDot(chat),
-                          ] else if (chat.unreadCount > 0) ...[
-                            const SizedBox(width: 10),
-                            _buildUnreadBadge(chat),
-                          ],
+                      ],
+                    ),
+                    const SizedBox(height: 7),
+                    Row(
+                      children: [
+                        Expanded(child: _buildConversationPreview(chat)),
+                        if (chat.hasMutedUnread) ...[
+                          const SizedBox(width: 10),
+                          _buildMutedUnreadDot(chat),
+                        ] else if (chat.unreadCount > 0) ...[
+                          const SizedBox(width: 10),
+                          _buildUnreadBadge(chat),
                         ],
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
 
+  Widget _noticeTile(SystemNotice notice) {
+    final chat = Chat(
+      name: '系统通知',
+      avatar: '',
+      lastMessage: notice.preview,
+      time: GlobalUtil.formatChatTimestamp(notice.at),
+      unreadCount: _inbox.unread,
+      userName: 'system:notice',
+      isOnline: false,
+      updateTime: notice.at,
+    );
+    return Material(
+      key: const ValueKey('system_notice_conversation'),
+      color: context.appPageBackground,
+      child: _conversationRow(chat, const NoticeAvatar(), () {
+        FocusScope.of(context).unfocus();
+        Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => SystemNoticePage(_inbox)));
+      }, official: true),
+    );
+  }
+
   Widget _buildConversationList() {
-    if (_chats.isEmpty) {
+    final last = _inbox.active ? _inbox.latest : null;
+    final indexOfOlder = last == null
+        ? -1
+        : _chats.indexWhere((chat) => chat.updateTime <= last.at);
+    final position = indexOfOlder < 0 ? _chats.length : indexOfOlder;
+    if (_chats.isEmpty && last == null) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1755,18 +1840,26 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
               '暂无聊天会话',
               style: TextStyle(color: context.appTextSecondary, fontSize: 14),
             ),
+            if (_inbox.active && _inbox.failed)
+              TextButton.icon(
+                onPressed: _inbox.refresh,
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text('重试同步系统通知'),
+              ),
           ],
         ),
       );
     }
     return RefreshIndicator(
       color: AppColors.primary,
-      onRefresh: fetchConversations,
+      onRefresh: () async {
+        await Future.wait([fetchConversations(), _inbox.refresh()]);
+      },
       child: ListView.separated(
         key: const ValueKey('chat_conversation_list'),
         controller: _conversationScrollController,
         physics: const AlwaysScrollableScrollPhysics(),
-        itemCount: _chats.length,
+        itemCount: _chats.length + (last == null ? 0 : 1),
         separatorBuilder: (_, _) => Divider(
           height: 1,
           thickness: 0.6,
@@ -1774,7 +1867,12 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
           endIndent: 16,
           color: context.appDivider,
         ),
-        itemBuilder: (context, index) => _buildConversationTile(_chats[index]),
+        itemBuilder: (context, index) {
+          if (last != null && index == position) return _noticeTile(last);
+          return _buildConversationTile(
+            _chats[last != null && index > position ? index - 1 : index],
+          );
+        },
       ),
     );
   }
@@ -1919,7 +2017,7 @@ class Chat {
     return Chat(
       name: json['name']?.toString() ?? '',
       avatar: json['avatar']?.toString() ?? '',
-      lastMessage: json['lastMessage']?.toString() ?? '',
+      lastMessage: pointPreview(json['lastMessage']?.toString() ?? ''),
       time: json['time']?.toString() ?? '',
       unreadCount: readInt('unreadCount'),
       rawUnreadCount: readInt('rawUnreadCount'),
@@ -2006,8 +2104,5 @@ String conversationPreviewText(Chat chat) {
 }
 
 String _chatPreview(String content) {
-  final invite = GameInvite.parse(content);
-  return invite == null
-      ? chatVoicePreview(content)
-      : '[游戏邀请] ${invite.game.name}';
+  return chatVoicePreview(GameInvite.preview(pointPreview(content)));
 }

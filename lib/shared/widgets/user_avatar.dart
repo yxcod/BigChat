@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/cache/app_image_cache.dart';
+import 'photo_preview.dart';
 
 /// New accounts can arrive as a raw marker or an authenticated image URL.
 class UserAvatar extends StatelessWidget {
@@ -39,8 +40,11 @@ class UserAvatar extends StatelessWidget {
         dimension: radius * 2,
         child: isDefault(url)
             ? fallback
-            : Image(
+            : PhotoPreview(
                 image: AppImageCache.provider(url),
+                placeholder: fallback,
+                thumbnailSide: 128,
+                maxDecodeSide: 256,
                 fit: BoxFit.cover,
                 frameBuilder: (_, child, frame, _) =>
                     frame == null ? fallback : child,

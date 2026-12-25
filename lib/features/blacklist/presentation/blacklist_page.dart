@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+import '../../../shared/widgets/app_modal.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_theme_context.dart';
 import '../../../core/cache/app_image_cache.dart';
@@ -42,17 +43,17 @@ class _BlacklistPageState extends State<BlacklistPage> {
   }
 
   Future<void> _unblock(BlockedUser user) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => AppDialog(
         title: const Text('移出黑名单'),
         content: Text('确定将“${user.displayName}”移出黑名单吗？\n移出后不会自动恢复好友关系。'),
         actions: [
-          TextButton(
+          AppModalAction(
             onPressed: () => Navigator.pop(context, false),
             child: const Text('取消'),
           ),
-          TextButton(
+          AppModalAction(
             onPressed: () => Navigator.pop(context, true),
             child: const Text('移出'),
           ),

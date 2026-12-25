@@ -1,15 +1,20 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+import 'app_modal.dart';
 import '../../core/cache/app_image_cache.dart';
 
 Future<void> showFullscreenPhoto(
   BuildContext context,
   String originalUrl, {
+  int? thumbnailSide,
   Future<void> Function()? onSave,
 }) => showFullscreenImage(
   context,
   imageProvider: AppImageCache.provider(originalUrl),
-  previewProvider: AppImageCache.thumbnailProvider(originalUrl),
+  previewProvider:
+      AppImageCache.warmOriginal(originalUrl) ??
+      AppImageCache.thumbnailProvider(originalUrl, side: thumbnailSide),
   onSave: onSave,
 );
 
@@ -20,24 +25,33 @@ Future<void> showFullscreenImage(
   Object? heroTag,
   Future<void> Function()? onSave,
 }) {
-  return Navigator.of(context).push<void>(
-    PageRouteBuilder<void>(
-      opaque: true,
-      barrierColor: Colors.black,
-      transitionDuration: const Duration(milliseconds: 180),
-      reverseTransitionDuration: const Duration(milliseconds: 140),
-      pageBuilder: (_, _, _) => FullscreenImageViewer(
-        imageProvider: imageProvider,
-        previewProvider: previewProvider,
-        heroTag: heroTag,
-        onSave: onSave,
-      ),
-      transitionsBuilder: (_, animation, _, child) => FadeTransition(
-        opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
-        child: child,
-      ),
-    ),
-  );
+  final release =
+      previewProvider is CachedNetworkImageProvider &&
+          previewProvider.cacheManager == AppImageCache.manager
+      ? AppImageCache.downloads.retain(
+          AppImageCache.cacheKey(previewProvider.url),
+        )
+      : null;
+  return Navigator.of(context)
+      .push<void>(
+        PageRouteBuilder<void>(
+          opaque: true,
+          barrierColor: Colors.black,
+          transitionDuration: const Duration(milliseconds: 180),
+          reverseTransitionDuration: const Duration(milliseconds: 140),
+          pageBuilder: (_, _, _) => FullscreenImageViewer(
+            imageProvider: imageProvider,
+            previewProvider: previewProvider,
+            heroTag: heroTag,
+            onSave: onSave,
+          ),
+          transitionsBuilder: (_, animation, _, child) => FadeTransition(
+            opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
+            child: child,
+          ),
+        ),
+      )
+      .whenComplete(() => release?.call());
 }
 
 class FullscreenImageViewer extends StatelessWidget {
@@ -56,23 +70,17 @@ class FullscreenImageViewer extends StatelessWidget {
 
   Future<void> _showActions(BuildContext context) async {
     if (onSave == null) return;
-    final action = await showModalBottomSheet<bool>(
+    final action = await showAppMenu<bool>(
       context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              key: const Key('save_fullscreen_image'),
-              leading: const Icon(Icons.download_rounded),
-              title: const Text('保存到本地'),
-              onTap: () => Navigator.pop(context, true),
-            ),
-            const SizedBox(height: 8),
-          ],
+      title: '图片操作',
+      items: (context) => [
+        ListTile(
+          key: const Key('save_fullscreen_image'),
+          leading: const Icon(Icons.download_rounded),
+          title: const Text('保存到本地'),
+          onTap: () => Navigator.pop(context, true),
         ),
-      ),
+      ],
     );
     if (action == true && context.mounted) await onSave?.call();
   }

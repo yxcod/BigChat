@@ -12,6 +12,9 @@ class SpaceGuestbookMessage {
   final String id;
   final String ownerUserName;
   final String authorUserName;
+  bool canDelete(String viewer) =>
+      viewer.isNotEmpty &&
+      (viewer == ownerUserName || viewer == authorUserName);
   final String authorNickName;
   final String authorAvatarUrl;
   final String content;

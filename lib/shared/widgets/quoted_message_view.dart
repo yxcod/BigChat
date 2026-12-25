@@ -1,3 +1,4 @@
+import 'package:flutter_base/features/points/point_message.dart';
 import 'package:flutter/material.dart';
 
 import '../../model/messageModel.dart';
@@ -43,7 +44,7 @@ class QuotedMessageView extends StatelessWidget {
           ),
           const SizedBox(height: 2),
           Text(
-            quote.preview,
+            pointPreview(quote.preview),
             maxLines: compact ? 1 : 2,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
@@ -163,7 +164,7 @@ class QuotedTextMessageBubble extends StatelessWidget {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  quote.preview,
+                  pointPreview(quote.preview),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

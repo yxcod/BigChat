@@ -3,7 +3,9 @@
 <plist version="1.0">
 <dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>用于与同一局域网的对战玩家直接同步游戏操作，降低联机延迟。</string>
+	<string>用于发现同一局域网的好友并直接传输照片、视频和文件，以及同步对战操作。</string>
+    <key>NSBonjourServices</key>
+    <array><string>_qxfile._tcp</string></array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

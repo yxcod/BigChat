@@ -169,6 +169,7 @@ void main() {
     );
     final preview = photo.image as CachedNetworkImageProvider;
     expect(Uri.parse(preview.url).queryParameters['thumb'], '1');
+    expect(Uri.parse(preview.url).queryParameters['side'], '320');
     expect(find.byType(FullscreenImageViewer), findsNothing);
     await tester.ensureVisible(tile);
     await tester.tap(tile);

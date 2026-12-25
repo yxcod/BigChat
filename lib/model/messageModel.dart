@@ -1,3 +1,4 @@
+import 'package:flutter_base/features/points/point_message.dart';
 import 'dart:convert';
 import '../core/parsing/json_value_parser.dart';
 
@@ -317,7 +318,7 @@ String messageQuotePreview(Message message) {
     MessageType.file => '[文件]',
     MessageType.location => '[位置]',
     MessageType.system => '[系统消息]',
-    MessageType.text => message.content.trim(),
+    MessageType.text => pointPreview(message.content.trim()),
   };
   if (value.length <= 48) return value;
   return '${value.substring(0, 48)}…';
@@ -361,11 +362,16 @@ class MessageModel {
         MessageType.values,
         fallback: MessageType.text,
       ),
-      messageStatus: JsonValueParser.enumValue(
-        json["messageStatus"],
-        MessageStatus.values,
-        fallback: MessageStatus.sent,
-      ),
+      // ChatRecord::MsgStatus 与 Flutter 本地缓存枚举的 2、4 含义不同。
+      messageStatus: switch (json['messageStatus']?.toString().trim()) {
+        '2' => MessageStatus.failed,
+        '4' => MessageStatus.sent,
+        _ => JsonValueParser.enumValue(
+          json['messageStatus'],
+          MessageStatus.values,
+          fallback: MessageStatus.sent,
+        ),
+      },
       conversationId: JsonValueParser.stringValue(json["conversationId"]),
       extendInfo: json['extendInfo'],
     );
@@ -397,6 +403,29 @@ class Message {
   final String time;
   final MessageType messageType;
   bool isRead;
+  // 仅普通群聊的发件人保存阅读详情。null 表示尚未收到名单。
+  Map<String, int>? groupReadTimes;
+  int groupRecipientCount;
+
+  bool recordGroupRead(String reader, int time) {
+    if (!isMe || isPrivacy || reader.isEmpty || reader == senderId)
+      return false;
+    final times = groupReadTimes ??= {};
+    final previous = times[reader];
+    if (previous != null && (previous > 0 || time <= 0)) return false;
+    times[reader] = time;
+    isRead = true;
+    return true;
+  }
+
+  int groupUnreadCount(int memberCount) {
+    final recipients = groupRecipientCount > memberCount - 1
+        ? groupRecipientCount
+        : memberCount - 1;
+    final remaining = recipients - (groupReadTimes?.length ?? 0);
+    return remaining > 0 ? remaining : 0;
+  }
+
   MessageStatus status;
   final String conversationId;
   final String? senderId;
@@ -419,6 +448,8 @@ class Message {
     required this.conversationId,
     this.messageType = MessageType.text,
     this.status = MessageStatus.sent,
+    this.groupReadTimes,
+    this.groupRecipientCount = 0,
     this.senderId,
     int? timestamp,
     this.quote,
@@ -438,6 +469,8 @@ class Message {
       isMe: isMe,
       time: time,
       isRead: isRead,
+      groupReadTimes: groupReadTimes,
+      groupRecipientCount: groupRecipientCount,
       conversationId: conversationId,
       messageType: messageType,
       status: status,
@@ -463,6 +496,10 @@ class Message {
       'time': time,
       'messageType': messageType.index,
       'isRead': isRead,
+      if (!isPrivacy && groupReadTimes != null) ...{
+        'groupReadTimes': groupReadTimes,
+        'groupRecipientCount': groupRecipientCount,
+      },
       'status': status.index,
       'conversationId': conversationId,
       'senderId': senderId,
@@ -480,23 +517,34 @@ class Message {
 
   // 反序列化方法：从Map<String, dynamic>创建Message对象
   factory Message.fromJSON(Map<String, dynamic> json) {
+    final status = JsonValueParser.enumValue(
+      json['status'],
+      MessageStatus.values,
+      fallback: MessageStatus.sent,
+    );
+    final readers = JsonValueParser.mapValue(json['groupReadTimes']);
     return Message(
       msgId: JsonValueParser.intValue(json['msgId']),
       content: JsonValueParser.stringValue(json['content']),
       isMe: JsonValueParser.boolValue(json['isMe']),
       time: JsonValueParser.stringValue(json['time']),
-      isRead: JsonValueParser.boolValue(json['isRead']),
+      isRead:
+          status == MessageStatus.read ||
+          JsonValueParser.boolValue(json['isRead']) ||
+          (readers?.isNotEmpty ?? false),
+      groupReadTimes: readers?.map(
+        (id, time) => MapEntry(id, JsonValueParser.intValue(time)),
+      ),
+      groupRecipientCount: JsonValueParser.intValue(
+        json['groupRecipientCount'],
+      ),
       conversationId: JsonValueParser.stringValue(json['conversationId']),
       messageType: JsonValueParser.enumValue(
         json['messageType'],
         MessageType.values,
         fallback: MessageType.text,
       ),
-      status: JsonValueParser.enumValue(
-        json['status'],
-        MessageStatus.values,
-        fallback: MessageStatus.sent,
-      ),
+      status: status,
       senderId: json['senderId'] == null
           ? null
           : JsonValueParser.stringValue(json['senderId']),

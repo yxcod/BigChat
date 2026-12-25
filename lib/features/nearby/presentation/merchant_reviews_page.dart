@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../shared/widgets/app_modal.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_theme_context.dart';
 import '../../../core/cache/app_image_cache.dart';
@@ -120,20 +121,21 @@ class _MerchantReviewsPageState extends State<MerchantReviewsPage> {
   }
 
   Future<void> _removeReview(MerchantReview review) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => AppDialog(
         title: const Text('移除已收录商家'),
         content: Text('确定将“${review.merchant.name}”从点评系统中移除吗？相关点赞、踩和评论也会一并删除。'),
         actions: [
-          TextButton(
+          AppModalAction(
             onPressed: () => Navigator.pop(dialogContext, false),
             child: const Text('取消'),
           ),
-          TextButton(
+          AppModalAction(
+            destructive: true,
             key: const ValueKey('confirm_remove_merchant_review'),
             onPressed: () => Navigator.pop(dialogContext, true),
-            style: TextButton.styleFrom(foregroundColor: AppColors.danger),
+
             child: const Text('移除'),
           ),
         ],
@@ -448,12 +450,12 @@ class _ReviewMerchantCard extends StatelessWidget {
                                   size: 21,
                                 )
                               else
-                                PopupMenuButton<String>(
+                                AppMenuButton<String>(
                                   key: ValueKey(
                                     'merchant_review_menu_${merchant.id}',
                                   ),
                                   tooltip: '更多操作',
-                                  padding: EdgeInsets.zero,
+
                                   child: const SizedBox(
                                     width: 28,
                                     height: 24,
@@ -469,54 +471,50 @@ class _ReviewMerchantCard extends StatelessWidget {
                                     }
                                     if (value == 'remove') onRemove?.call();
                                   },
-                                  itemBuilder: (_) => [
+                                  items: (sheet) => [
                                     if (onUploadImages != null)
-                                      PopupMenuItem(
-                                        value: 'upload',
+                                      ListTile(
                                         enabled: !uploadingImages,
-                                        child: Row(
-                                          children: [
-                                            uploadingImages
-                                                ? const SizedBox.square(
-                                                    dimension: 20,
-                                                    child:
-                                                        CircularProgressIndicator(
-                                                          strokeWidth: 2,
-                                                        ),
-                                                  )
-                                                : const Icon(
-                                                    Icons
-                                                        .add_photo_alternate_outlined,
-                                                    color: AppColors.primary,
-                                                    size: 20,
-                                                  ),
-                                            const SizedBox(width: 9),
-                                            Text(
-                                              uploadingImages
-                                                  ? '正在上传'
-                                                  : review
-                                                            .uploadedImages
-                                                            .length >=
-                                                        4
-                                                  ? '更换商家图片'
-                                                  : '上传商家图片',
-                                            ),
-                                          ],
+                                        leading: uploadingImages
+                                            ? const SizedBox.square(
+                                                dimension: 20,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                    ),
+                                              )
+                                            : const Icon(
+                                                Icons
+                                                    .add_photo_alternate_outlined,
+                                              ),
+                                        title: Text(
+                                          uploadingImages
+                                              ? '正在上传'
+                                              : review.uploadedImages.length >=
+                                                    4
+                                              ? '更换商家图片'
+                                              : '上传商家图片',
+                                        ),
+                                        onTap: uploadingImages
+                                            ? null
+                                            : () => Navigator.pop(
+                                                sheet,
+                                                'upload',
+                                              ),
+                                      ),
+                                    ListTile(
+                                      leading: const Icon(
+                                        Icons.remove_circle_outline,
+                                        color: AppColors.danger,
+                                      ),
+                                      title: const Text(
+                                        '移除收录',
+                                        style: TextStyle(
+                                          color: AppColors.danger,
                                         ),
                                       ),
-                                    const PopupMenuItem(
-                                      value: 'remove',
-                                      child: Row(
-                                        children: [
-                                          Icon(
-                                            Icons.remove_circle_outline,
-                                            color: AppColors.danger,
-                                            size: 20,
-                                          ),
-                                          SizedBox(width: 9),
-                                          Text('移除收录'),
-                                        ],
-                                      ),
+                                      onTap: () =>
+                                          Navigator.pop(sheet, 'remove'),
                                     ),
                                   ],
                                 ),

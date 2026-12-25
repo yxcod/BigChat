@@ -1,18 +1,38 @@
 import '../../../model/messageModel.dart';
 
 class ChatStore {
+  // Socket receipts can beat both the disk read and the history request.
+  final _earlyReceipts = <(String, int, String)>{};
+
+  void _applyEarlyReceipt(String peer, Message message) {
+    if (message.isMe &&
+        _earlyReceipts.remove((peer, message.msgId, message.conversationId))) {
+      message.isRead = true;
+      message.status = MessageStatus.read;
+    }
+  }
+
   // Cache I/O can finish after a live message or a delivery receipt arrives.
-  void restoreMessages(String peer, List<Message> cached) {
+  bool restoreMessages(String peer, List<Message> cached) {
+    final before = _earlyReceipts.length;
     final live = messageSnapshot(peer);
     replaceMessages(peer, cached);
     if (live.isNotEmpty) mergeMessages(peer, live);
+    return _earlyReceipts.length != before;
   }
 
   bool applyPrivateReceipt(String peer, int id, String sessionId) {
     final outgoing = messages(peer)
         .where((m) => m.msgId == id && m.isMe && m.conversationId == sessionId)
         .firstOrNull;
-    if (outgoing == null || outgoing.status == MessageStatus.read) return false;
+    if (outgoing == null) {
+      _earlyReceipts.add((peer, id, sessionId));
+      if (_earlyReceipts.length > 512) {
+        _earlyReceipts.remove(_earlyReceipts.first);
+      }
+      return false;
+    }
+    if (outgoing.status == MessageStatus.read && outgoing.isRead) return false;
     outgoing.isRead = true;
     outgoing.status = MessageStatus.read;
     return true;
@@ -57,6 +77,7 @@ class ChatStore {
     if (messages.any((item) => item.msgId == message.msgId)) {
       return false;
     }
+    _applyEarlyReceipt(conversationId, message);
     messages.add(message);
     return true;
   }
@@ -85,6 +106,9 @@ class ChatStore {
   }
 
   void replaceMessages(String conversationId, List<Message> messages) {
+    for (final message in messages) {
+      _applyEarlyReceipt(conversationId, message);
+    }
     _chatRecords[conversationId] = messages;
   }
 
@@ -97,12 +121,38 @@ class ChatStore {
       for (final message in _chatRecords[conversationId] ?? const <Message>[])
         message.msgId: message,
     };
+    // Group history can beat the ACK that replaces a temporary message ID.
+    // Outgoing photo file names embed that client ID and survive a reconnect.
+    final pendingPhotos = <String, int>{
+      if (conversationId.startsWith('group:'))
+        for (final m in merged.values)
+          if (m.isMe &&
+              !m.isPrivacy &&
+              m.messageType == MessageType.image &&
+              (m.status == MessageStatus.sending ||
+                  m.status == MessageStatus.failed))
+            m.content: m.msgId,
+    };
     for (final message in messages) {
+      if (pendingPhotos.isNotEmpty &&
+          message.isMe &&
+          !message.isPrivacy &&
+          message.messageType == MessageType.image &&
+          message.status != MessageStatus.sending &&
+          message.status != MessageStatus.failed) {
+        final temporary = pendingPhotos.remove(message.content);
+        if (temporary != null && temporary != message.msgId) {
+          merged.remove(temporary);
+        }
+      }
       final local = merged[message.msgId];
       // A history request started before a read receipt may finish afterwards.
-      if (local?.status == MessageStatus.read &&
-          local?.isMe == message.isMe &&
-          local?.conversationId == message.conversationId) {
+      _applyEarlyReceipt(conversationId, message);
+      if (local != null &&
+          local.isMe == message.isMe &&
+          local.isPrivacy == message.isPrivacy &&
+          local.conversationId == message.conversationId &&
+          (local.isRead || local.status == MessageStatus.read)) {
         // A queued callback may have been lost at disconnect. Keep the local
         // read state, but retry when this chat is visible and connected.
         if (privateHistory &&
@@ -113,7 +163,19 @@ class ChatStore {
           addUnreadMessage(conversationId, message.msgId);
         }
         message.isRead = true;
-        message.status = MessageStatus.read;
+        if (conversationId.startsWith('group:')) {
+          if (local.groupReadTimes != null) {
+            final times = message.groupReadTimes ??= {};
+            for (final entry in local.groupReadTimes!.entries) {
+              if ((times[entry.key] ?? 0) == 0) times[entry.key] = entry.value;
+            }
+            if (local.groupRecipientCount > message.groupRecipientCount) {
+              message.groupRecipientCount = local.groupRecipientCount;
+            }
+          }
+        } else {
+          message.status = MessageStatus.read;
+        }
       }
       merged[message.msgId] = message.quote == null && local?.quote != null
           ? message.withQuote(local!.quote!)
@@ -132,6 +194,7 @@ class ChatStore {
       for (final message in entry.value) {
         if (message.msgId == messageId && message.isMe) {
           if (message.status != MessageStatus.read) message.status = status;
+          if (status == MessageStatus.read) message.isRead = true;
           return entry.key;
         }
       }
@@ -152,10 +215,12 @@ class ChatStore {
   }
 
   void clearMessages(String conversationId) {
+    _earlyReceipts.removeWhere((key) => key.$1 == conversationId);
     _chatRecords.remove(conversationId);
   }
 
   void clearAllMessages() {
+    _earlyReceipts.clear();
     _chatRecords.clear();
   }
 

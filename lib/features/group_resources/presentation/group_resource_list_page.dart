@@ -1,3 +1,5 @@
+import '../../../shared/widgets/app_modal.dart';
+import '../../../utils/gloabl.dart';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -6,7 +8,8 @@ import 'package:flutter/material.dart';
 import '../../../shared/widgets/app_back_button.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
-import 'package:path_provider/path_provider.dart';
+import '../../documents/preview.dart';
+import '../../documents/document_source.dart';
 
 import '../../../core/cache/app_image_cache.dart';
 import '../../../shared/widgets/photo_preview.dart';
@@ -16,7 +19,6 @@ import '../../../core/media/video_media.dart';
 import '../../../core/media/video_thumbnail_cache.dart';
 import '../../../shared/widgets/app_video_player.dart';
 import '../../../shared/widgets/fullscreen_image_viewer.dart';
-import '../../../utils/http.dart';
 import '../../../app/theme/app_theme_context.dart';
 import '../data/group_resource_repository.dart';
 import '../domain/group_resource.dart';
@@ -98,33 +100,25 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
       await _pickAndUpload();
       return;
     }
-    final kind = await showModalBottomSheet<GroupResourceUploadKind>(
+    final kind = await showAppMenu<GroupResourceUploadKind>(
       context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              key: const Key('group_album_upload_photo'),
-              leading: const Icon(Icons.add_photo_alternate_outlined),
-              title: const Text('上传照片'),
-              subtitle: const Text('支持 JPEG、PNG、WebP，最大 5MB'),
-              onTap: () =>
-                  Navigator.pop(context, GroupResourceUploadKind.photo),
-            ),
-            ListTile(
-              key: const Key('group_album_upload_video'),
-              leading: const Icon(Icons.video_library_outlined),
-              title: const Text('上传视频'),
-              subtitle: const Text('支持 MP4、MOV、M4V，最大 300MB'),
-              onTap: () =>
-                  Navigator.pop(context, GroupResourceUploadKind.video),
-            ),
-            const SizedBox(height: 8),
-          ],
+      title: '上传到群相册',
+      items: (context) => [
+        ListTile(
+          key: const Key('group_album_upload_photo'),
+          leading: const Icon(Icons.add_photo_alternate_outlined),
+          title: const Text('上传照片'),
+          subtitle: const Text('支持 JPEG、PNG、WebP，最大 5MB'),
+          onTap: () => Navigator.pop(context, GroupResourceUploadKind.photo),
         ),
-      ),
+        ListTile(
+          key: const Key('group_album_upload_video'),
+          leading: const Icon(Icons.video_library_outlined),
+          title: const Text('上传视频'),
+          subtitle: const Text('支持 MP4、MOV、M4V，最大 300MB'),
+          onTap: () => Navigator.pop(context, GroupResourceUploadKind.video),
+        ),
+      ],
     );
     if (kind != null) await _pickAndUpload(albumKind: kind);
   }
@@ -268,17 +262,18 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
   }
 
   Future<void> _delete(GroupResource item) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (context) => AppDialog(
         title: Text(_isAlbum ? (item.isVideo ? '删除视频' : '删除照片') : '删除文件'),
         content: Text('确定删除“${item.originalName}”吗？此操作会同时删除服务器文件。'),
         actions: [
-          TextButton(
+          AppModalAction(
             onPressed: () => Navigator.pop(context, false),
             child: const Text('取消'),
           ),
-          FilledButton(
+          AppModalAction(
+            destructive: true,
             onPressed: () => Navigator.pop(context, true),
             child: const Text('删除'),
           ),
@@ -309,37 +304,16 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
       );
       return;
     }
-    try {
-      final root = await getApplicationDocumentsDirectory();
-      final directory = Directory('${root.path}/group_files/${widget.groupId}');
-      await directory.create(recursive: true);
-      final safeName = item.originalName.replaceAll(
-        RegExp(r'[/\\:*?"<>|]'),
-        '_',
-      );
-      final path = '${directory.path}/$safeName';
-      if (localPath != null) {
-        final destination = File(path);
-        if (destination.absolute.path != File(localPath).absolute.path) {
-          await File(localPath).copy(path);
-        }
-      } else {
-        await HttpUtil().downloadFile(
-          url,
-          path,
-          onReceiveProgress: (received, total) {
-            if (mounted && total > 0) {
-              setState(() => _progress = received / total);
-            }
-          },
-        );
-      }
-      if (mounted) _message('已下载到应用本地：$path');
-    } catch (error) {
-      if (mounted) _message('下载失败：$error');
-    } finally {
-      if (mounted) setState(() => _progress = null);
-    }
+    await previewDocument(
+      context,
+      DocumentSource(
+        name: item.originalName,
+        url: url,
+        localPath: localPath,
+        size: item.fileSize,
+        account: GlobalUtil().userName ?? '',
+      ),
+    );
   }
 
   Future<void> _save(GroupResource item) async {
@@ -381,31 +355,23 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
   }
 
   Future<void> _showResourceActions(GroupResource item) async {
-    final action = await showModalBottomSheet<String>(
+    final action = await showAppMenu<String>(
       context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              key: ValueKey('save_group_resource_${item.id}'),
-              leading: const Icon(Icons.download_rounded),
-              title: Text(
-                item.type == GroupResourceType.file ? '保存文件' : '保存到本地',
-              ),
-              onTap: () => Navigator.pop(context, 'save'),
-            ),
-            if (item.canDelete)
-              ListTile(
-                leading: const Icon(Icons.delete_outline, color: Colors.red),
-                title: const Text('删除', style: TextStyle(color: Colors.red)),
-                onTap: () => Navigator.pop(context, 'delete'),
-              ),
-            const SizedBox(height: 8),
-          ],
+      title: '资源操作',
+      items: (context) => [
+        ListTile(
+          key: ValueKey('save_group_resource_${item.id}'),
+          leading: const Icon(Icons.download_rounded),
+          title: Text(item.type == GroupResourceType.file ? '保存文件' : '保存到本地'),
+          onTap: () => Navigator.pop(context, 'save'),
         ),
-      ),
+        if (item.canDelete)
+          ListTile(
+            leading: const Icon(Icons.delete_outline, color: Colors.red),
+            title: const Text('删除', style: TextStyle(color: Colors.red)),
+            onTap: () => Navigator.pop(context, 'delete'),
+          ),
+      ],
     );
     if (!mounted) return;
     if (action == 'save') await _save(item);
@@ -515,7 +481,8 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
                     ? AppImageCache.provider(url)
                     : FileImage(File(localPath)),
                 previewProvider: localPath == null
-                    ? AppImageCache.thumbnailProvider(url)
+                    ? AppImageCache.warmOriginal(url) ??
+                          AppImageCache.thumbnailProvider(url, side: 320)
                     : null,
                 onSave: () => _save(item),
               ),
@@ -523,6 +490,8 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(8),
                 child: PhotoPreview(
+                  thumbnailSide: 320,
+                  maxDecodeSide: 512,
                   image: localPath == null
                       ? AppImageCache.provider(url)
                       : FileImage(File(localPath)),
@@ -710,6 +679,8 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
       return ClipRRect(
         borderRadius: BorderRadius.circular(8),
         child: PhotoPreview(
+          thumbnailSide: 128,
+          maxDecodeSide: 192,
           image: localPath == null
               ? AppImageCache.provider(url)
               : FileImage(File(localPath)),

@@ -69,4 +69,29 @@ void main() {
     await tester.tap(find.byKey(const Key('chat_send_button')));
     expect(sent, isTrue);
   });
+
+  testWidgets('图片上传时保留相机图标，发送文字仍可用', (tester) async {
+    var sent = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ChatComposerToolbar(
+            editor: const SizedBox(height: 46),
+            isComposing: true,
+            isUploadingAudio: false,
+            isUploadingMedia: false,
+            imageUploadActive: true,
+            onMedia: () => fail('不应重复发起选择'),
+            onMore: () {},
+            onSend: () => sent = true,
+          ),
+        ),
+      ),
+    );
+    expect(find.byIcon(Icons.camera_alt_outlined), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('chat_media_button')));
+    await tester.tap(find.byKey(const ValueKey('chat_send_button')));
+    expect(sent, isTrue);
+  });
 }

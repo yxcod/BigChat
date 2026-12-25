@@ -29,7 +29,7 @@ label,.record{display:flex;align-items:center;justify-content:space-between;gap:
 #records{max-height:48vh;overflow:auto}.record{font-variant-numeric:tabular-nums}
 #result{color:#ffe0a0;line-height:1.5}
 @media (orientation:landscape) and (max-height:520px){#table{grid-template-columns:minmax(150px,.8fr) minmax(0,1.4fr);grid-template-rows:auto 1fr;padding:6px 14px}header{grid-area:1/1;align-items:flex-start;flex-direction:column;gap:4px}main{grid-area:1/2/3/3}section{grid-area:2/1;align-self:center}.stat{padding:6px}.caption{font-size:12px}}
-</style><link rel="stylesheet" href="result.css"></head>
+</style><link rel="stylesheet" href="result.css"><link rel="stylesheet" href="app-modal.css"></head>
 <body>
 <div id="table">
 <header><div><h1>五子棋</h1><div id="mode"></div></div><strong id="turn" aria-live="polite">正在布置棋盘…</strong></header>
@@ -163,6 +163,7 @@ window.setGameState=state=>{
 function closePanel(){if(panel.open)panel.close();currentPanel='';pauseClock()}
 panel.addEventListener('close',pauseClock);
 function openPanel(key,title){
+  panel.toggleAttribute('data-sheet',key==='settings'||key==='records');
   currentPanel=key;$('heading').textContent=title;$('detail').replaceChildren();$('actions').replaceChildren();
   if(!panel.open)panel.showModal();pauseClock();
 }

@@ -1,6 +1,6 @@
+import '../../shared/widgets/photo_preview.dart';
 import 'package:flutter/material.dart';
 import 'dart:async';
-import 'package:cached_network_image/cached_network_image.dart';
 import '../../core/cache/app_image_cache.dart';
 import '../../core/config/refresh_intervals.dart';
 import '../../utils/gloabl.dart';
@@ -506,13 +506,12 @@ class _GroupChatListPageState extends State<GroupChatListPage> {
         height: 52,
         child: group.avatar.trim().isEmpty
             ? fallback
-            : CachedNetworkImage(
-                cacheManager: AppImageCache.manager,
-                imageUrl: group.avatar,
-                cacheKey: AppImageCache.cacheKey(group.avatar),
-                fit: BoxFit.cover,
-                placeholder: (context, url) => fallback,
-                errorWidget: (context, error, stackTrace) => fallback,
+            : PhotoPreview(
+                image: AppImageCache.provider(group.avatar),
+                thumbnailSide: 128,
+                maxDecodeSide: 256,
+                placeholder: fallback,
+                errorBuilder: (_, _, _) => fallback,
               ),
       ),
     );

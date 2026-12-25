@@ -1,14 +1,17 @@
 import 'dart:io';
 
+import 'package:flutter_base/core/config/app_config.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
+import 'app_modal.dart';
 import '../../core/cache/app_image_cache.dart';
 import '../../core/media/video_media.dart';
 import '../../core/media/chat_media_saver.dart';
 import '../../core/media/video_thumbnail_cache.dart';
 import '../../utils/http.dart';
+import 'media_progress_ring.dart';
 
 class AppVideoPreview extends StatefulWidget {
   const AppVideoPreview({
@@ -179,7 +182,10 @@ class _AppVideoPreviewState extends State<AppVideoPreview> {
     _playbackIsLocal = resolvedIsLocal;
     VideoPlayerController createController() => resolvedIsLocal
         ? VideoPlayerController.file(File(resolvedSource))
-        : VideoPlayerController.networkUrl(Uri.parse(resolvedSource));
+        : VideoPlayerController.networkUrl(
+            Uri.parse(AppConfig.resourceUrl(resolvedSource)),
+            httpHeaders: AppConfig.mediaHeaders(resolvedSource),
+          );
 
     try {
       try {
@@ -396,38 +402,7 @@ class _AppVideoPreviewState extends State<AppVideoPreview> {
             : null) ??
         (_isDownloading ? (_downloadProgress ?? 0) : null);
     if (progress != null) {
-      final normalized = progress.clamp(0.0, 1.0);
-      return Container(
-        width: 62,
-        height: 62,
-        alignment: Alignment.center,
-        decoration: const BoxDecoration(
-          shape: BoxShape.circle,
-          color: Color(0x99000000),
-        ),
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            SizedBox.square(
-              dimension: 48,
-              child: CircularProgressIndicator(
-                value: normalized,
-                strokeWidth: 3,
-                color: Colors.white,
-                backgroundColor: Colors.white24,
-              ),
-            ),
-            Text(
-              '${(normalized * 100).round()}%',
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-      );
+      return MediaProgressRing(progress: progress);
     }
     return const CircleAvatar(
       radius: 25,
@@ -554,7 +529,10 @@ class _AppVideoPlayerPageState extends State<AppVideoPlayerPage> {
 
       try {
         await _useController(
-          VideoPlayerController.networkUrl(Uri.parse(widget.source)),
+          VideoPlayerController.networkUrl(
+            Uri.parse(AppConfig.resourceUrl(widget.source)),
+            httpHeaders: AppConfig.mediaHeaders(widget.source),
+          ),
         );
       } catch (networkError) {
         if (!mounted) return;
@@ -687,23 +665,17 @@ class _AppVideoPlayerPageState extends State<AppVideoPlayerPage> {
 
   Future<void> _showSaveMenu() async {
     if (!widget.allowSave || _downloading) return;
-    final action = await showModalBottomSheet<bool>(
+    final action = await showAppMenu<bool>(
       context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              key: const Key('save_video_to_gallery'),
-              leading: const Icon(Icons.download_rounded),
-              title: const Text('保存到本地'),
-              onTap: () => Navigator.pop(context, true),
-            ),
-            const SizedBox(height: 8),
-          ],
+      title: '视频操作',
+      items: (context) => [
+        ListTile(
+          key: const Key('save_video_to_gallery'),
+          leading: const Icon(Icons.download_rounded),
+          title: const Text('保存到本地'),
+          onTap: () => Navigator.pop(context, true),
         ),
-      ),
+      ],
     );
     if (action == true && mounted) await _download();
   }

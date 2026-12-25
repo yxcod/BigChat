@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import '../../shared/widgets/app_modal.dart';
 import '../../utils/GlobalNavigatorKey.dart';
 import '../../utils/gloabl.dart';
 import 'arena_menu.dart';
@@ -194,84 +195,38 @@ class _SessionPageState extends State<_SessionPage>
     if (choosingExit || game == null) return;
     choosingExit = true;
     s.runtime?.setVisible(false);
-    final choice = await showDialog<String>(
+    final choice = await showAppSheet<String>(
       context: context,
-      barrierColor: const Color(0xb3071812),
-      builder: (ctx) => Dialog(
-        backgroundColor: game.id == 'arena'
-            ? const Color(0xff192441)
-            : const Color(0xff213d33),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: Color(0xffa59069)),
+      builder: (ctx) => AppSheet(
+        title: Text(
+          game.id == 'arena'
+              ? '离开擂台？'
+              : game.id == 'mahjong'
+              ? '离开牌桌？'
+              : '离开棋桌？',
         ),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  GameIcon(game, size: 42),
-                  const SizedBox(width: 12),
-                  Flexible(
-                    child: Text(
-                      game.id == 'arena'
-                          ? '离开擂台？'
-                          : game.id == 'mahjong'
-                          ? '离开牌桌？'
-                          : '离开棋桌？',
-                      style: const TextStyle(
-                        fontSize: 25,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xfffff1d3),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                child: Text(
-                  game.id == 'arena' && s.room?.phase == 'playing'
-                      ? '收起后对战继续计时，退出本局将判负。'
-                      : game.id == 'mahjong' && s.online
-                      ? '收起后牌桌继续计时，超时会自动出牌或过牌。退出将结束本局。'
-                      : '收起后可通过悬浮窗回到本局。退出将结束当前游戏。',
-                  style: const TextStyle(color: Color(0xffdedcca), height: 1.5),
-                ),
-              ),
-              FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xffecd8af),
-                  foregroundColor: const Color(0xff183b2d),
-                ),
-                onPressed: () => Navigator.pop(ctx, 'stay'),
-                child: const Text('继续对局'),
-              ),
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(ctx, 'minimize'),
-                    child: const Text(
-                      '收起到悬浮窗',
-                      style: TextStyle(color: Color(0xffeee4cc)),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => Navigator.pop(ctx, 'exit'),
-                    child: const Text(
-                      '退出本局',
-                      style: TextStyle(color: Color(0xffffbba5)),
-                    ),
-                  ),
-                ],
-              ),
-            ],
+        content: Text(
+          game.id == 'arena' && s.room?.phase == 'playing'
+              ? '收起后对战继续计时，退出本局将判负。'
+              : game.id == 'mahjong' && s.online
+              ? '收起后牌桌继续计时，超时会自动出牌或过牌。退出将结束本局。'
+              : '收起后可通过悬浮窗回到本局。退出将结束当前游戏。',
+        ),
+        actions: [
+          AppModalAction(
+            destructive: true,
+            onPressed: () => Navigator.pop(ctx, 'exit'),
+            child: const Text('退出本局'),
           ),
-        ),
+          AppModalAction(
+            onPressed: () => Navigator.pop(ctx, 'minimize'),
+            child: const Text('收起到悬浮窗'),
+          ),
+          AppModalAction(
+            onPressed: () => Navigator.pop(ctx, 'stay'),
+            child: const Text('继续对局'),
+          ),
+        ],
       ),
     );
     choosingExit = false;
@@ -318,16 +273,9 @@ class _SessionPageState extends State<_SessionPage>
     if (s.game?.id == 'arena') s.runtime?.control('release');
     s.readingChat(true);
     try {
-      await showModalBottomSheet<void>(
+      await showAppSheet<void>(
         context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        backgroundColor: const Color(0xff142e25),
-        barrierColor: const Color(0x99081210),
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        clipBehavior: Clip.antiAlias,
+        surface: const Color(0xff142e25),
         builder: (_) => RoomChat(roomId: id),
       );
     } finally {

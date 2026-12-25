@@ -1,9 +1,14 @@
 import 'dart:async';
-import 'dart:convert';
+import 'push_delivery.dart';
+import '../../api/getGroupInfoAPI.dart';
+import '../../api/getInfoAPI.dart';
+import '../../features/groups/data/group_data_cache.dart';
+import 'package:dio/dio.dart' show CancelToken;
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter/services.dart';
 import 'package:jpush_flutter/jpush_flutter.dart';
 import 'package:jpush_flutter/jpush_interface.dart';
 
@@ -14,22 +19,82 @@ import '../../utils/gloabl.dart';
 import '../../utils/http.dart';
 
 class PushNotificationService {
-  PushNotificationService._();
+  PushNotificationService._() : isSupported = !kIsWeb && Platform.isAndroid;
+
+  @visibleForTesting
+  PushNotificationService.androidForTest() : isSupported = true;
 
   static final PushNotificationService instance = PushNotificationService._();
-  static const _androidAppKey = 'cd7d150d0ea4eea421b58559';
 
   JPushFlutterInterface? _jpush;
   String _registrationId = '';
   Map<String, dynamic>? _pendingOpen;
   bool _initialized = false;
+  static const _clicks = MethodChannel('com.yxcod.bigchat/push_click');
+  PushStateSync? _sync;
+  CancelToken? _cancel;
+  String _owner = '';
+  bool _foreground = true;
+  bool _scheduled = false;
+  int _generation = 0;
+  int _click = 0;
 
-  bool get isSupported => !kIsWeb && Platform.isAndroid;
+  void endSession() {
+    _generation++;
+    _click++;
+    _owner = '';
+    _pendingOpen = null;
+    _sync?.close();
+    _sync = null;
+    _cancel?.cancel();
+    _cancel = null;
+  }
+
+  // Consume stale launches on the login screen; they must not cross accounts.
+  Future<void> discardUnauthenticatedClick() async {
+    if (isSupported) await _takeClick();
+  }
+
+  Future<void> _takeClick() async {
+    final generation = _generation;
+    try {
+      final event = await _clicks.invokeMapMethod<String, dynamic>('take');
+      if (event != null && generation == _generation && _owner.isNotEmpty) {
+        await _openNotification(event);
+      }
+    } on MissingPluginException {
+      return;
+    } on PlatformException {
+      debugPrint('读取通知入口失败');
+    }
+  }
+
+  final bool isSupported;
 
   Future<void> initialize() async {
     if (!isSupported) return;
+    final owner = GlobalUtil().userName?.trim() ?? '';
+    if (owner.isEmpty) return;
+    if (_owner != owner) {
+      endSession();
+      _owner = owner;
+      final phase = WidgetsBinding.instance.lifecycleState;
+      _foreground = phase == null || phase == AppLifecycleState.resumed;
+      _cancel = CancelToken();
+      _sync = PushStateSync(_sendState);
+    }
+    _clicks.setMethodCallHandler((call) async {
+      if (call.method == 'available') await _takeClick();
+    });
+    unawaited(_takeClick());
     if (_initialized) {
-      await syncAuthenticatedSession(appForeground: true);
+      await syncAuthenticatedSession();
+      return;
+    }
+    final pushKey = await const MethodChannel(
+      'com.yxcod.bigchat/sdk',
+    ).invokeMethod<String>('pushKey');
+    if (_owner != owner || pushKey == null || pushKey.isEmpty || _initialized) {
       return;
     }
     _initialized = true;
@@ -39,8 +104,10 @@ class PushNotificationService {
       onReceiveNotification: (_) async {},
       onReceiveMessage: (_) async {},
       onOpenNotification: (event) async => _openNotification(event),
-      onConnected: (_) async {
-        await syncAuthenticatedSession(appForeground: true);
+      onConnected: (event) async {
+        if (event['result'] == false || _owner.isEmpty) return;
+        _registrationId = '';
+        await syncAuthenticatedSession();
       },
       onReceiveNotificationAuthorization: (_) async {},
       onNotifyMessageUnShow: (_) async {},
@@ -54,63 +121,65 @@ class PushNotificationService {
     // 只在已有有效登录会话后调用；此时用户已经同意内部用户协议。
     jpush.setAuth(enable: true);
     jpush.setup(
-      appKey: _androidAppKey,
+      appKey: pushKey,
       channel: 'developer-default',
       production: true,
       debug: !kReleaseMode,
     );
     jpush.requestRequiredPermission();
-    await syncAuthenticatedSession(appForeground: true);
+    await syncAuthenticatedSession();
   }
 
-  Future<void> syncAuthenticatedSession({required bool appForeground}) async {
-    if (!isSupported) return;
-    final userName = GlobalUtil().userName?.trim() ?? '';
-    if (userName.isEmpty) return;
-    final registrationId = await _resolveRegistrationId();
-    if (registrationId.isEmpty) return;
-    final settings = await AppSettingsRepository(ownerId: userName).load();
-    try {
-      await HttpUtil().post(
-        '/api/push/register',
-        data: {
-          'userName': userName,
-          'registrationId': registrationId,
-          'platform': 'android',
-          'deviceId': registrationId,
-          'appForeground': appForeground,
-          'bannerEnabled': settings.bannerEnabled,
-          'soundEnabled': settings.messageSoundEnabled,
-          'vibrationEnabled': settings.vibrationEnabled,
-        },
-      );
-    } catch (error) {
-      debugPrint('推送设备注册失败：$error');
-    }
+  Future<void> syncAuthenticatedSession() async {
+    if (!_initialized) return;
+    await _sync?.update(_foreground, register: true);
   }
 
   Future<void> updateAppForeground(bool foreground) async {
     if (!isSupported) return;
-    final userName = GlobalUtil().userName?.trim() ?? '';
-    final registrationId = await _resolveRegistrationId();
-    if (userName.isEmpty || registrationId.isEmpty) return;
-    try {
-      await HttpUtil().post(
-        '/api/push/appState',
-        data: {
-          'userName': userName,
-          'registrationId': registrationId,
-          'appForeground': foreground,
-        },
-      );
-    } catch (error) {
-      debugPrint('推送前后台状态同步失败：$error');
+    final changed = _foreground != foreground;
+    _foreground = foreground;
+    if (foreground) flushPendingNavigation();
+    if (!changed || !_initialized) return;
+    await _sync?.update(foreground);
+  }
+
+  Future<bool> _sendState(bool foreground, bool register) async {
+    final owner = _owner;
+    final generation = _generation;
+    final cancel = _cancel;
+    bool current() =>
+        generation == _generation &&
+        owner.isNotEmpty &&
+        owner == GlobalUtil().userName;
+    if (!current()) return false;
+    final id = await _resolveRegistrationId();
+    if (id.isEmpty || !current()) return false;
+    final data = <String, dynamic>{'userName': owner, 'registrationId': id};
+    if (register) {
+      final settings = await AppSettingsRepository(ownerId: owner).load();
+      if (!current()) return false;
+      data.addAll({
+        'platform': 'android',
+        'deviceId': id,
+        'bannerEnabled': settings.bannerEnabled,
+        'soundEnabled': settings.messageSoundEnabled,
+        'vibrationEnabled': settings.vibrationEnabled,
+      });
     }
+    data['appForeground'] = foreground;
+    final response = await HttpUtil().post(
+      register ? '/api/push/register' : '/api/push/appState',
+      data: data,
+      cancelToken: cancel,
+    );
+    return response.data is Map && response.data['code'] == 100;
   }
 
   Future<void> unregisterCurrentUser() async {
     if (!isSupported) return;
     final userName = GlobalUtil().userName?.trim() ?? '';
+    endSession();
     final registrationId = await _resolveRegistrationId();
     if (userName.isEmpty || registrationId.isEmpty) return;
     try {
@@ -126,7 +195,15 @@ class PushNotificationService {
   Future<String> _resolveRegistrationId() async {
     if (_registrationId.isNotEmpty) return _registrationId;
     try {
-      _registrationId = (await _jpush?.getRegistrationID() ?? '').trim();
+      final sdk = _jpush;
+      if (sdk == null) return '';
+      // JPush may never complete this call after a failed device registration.
+      // Bound the wait so push failures cannot block local sign-out.
+      final id = await sdk.getRegistrationID().timeout(
+        const Duration(seconds: 3),
+        onTimeout: () => '',
+      );
+      if (id.trim().isNotEmpty) _registrationId = id.trim();
     } catch (error) {
       debugPrint('获取极光 Registration ID 失败：$error');
     }
@@ -134,64 +211,90 @@ class PushNotificationService {
   }
 
   Future<void> _openNotification(Map<String, dynamic> event) async {
-    final extras = _extractExtras(event);
-    if (extras.isEmpty) return;
-    final navigator = GlobalNavigatorKey.navigatorState;
-    if (navigator == null) {
-      _pendingOpen = extras;
-      return;
-    }
-    _navigate(navigator, extras);
+    final extras = pushPayload(event);
+    if (extras.isEmpty || _owner.isEmpty) return;
+    _click++;
+    _pendingOpen = extras;
+    flushPendingNavigation();
   }
+
+  bool get _ready =>
+      _foreground &&
+      GlobalUtil().isAppForeground &&
+      _owner.isNotEmpty &&
+      _owner == GlobalUtil().userName &&
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
 
   void flushPendingNavigation() {
-    final extras = _pendingOpen;
-    final navigator = GlobalNavigatorKey.navigatorState;
-    if (extras == null || navigator == null) return;
-    _pendingOpen = null;
-    _navigate(navigator, extras);
-  }
-
-  Map<String, dynamic> _extractExtras(Map<String, dynamic> event) {
-    final raw = event['extras'];
-    if (raw is Map) return Map<String, dynamic>.from(raw);
-    if (raw is String && raw.trim().isNotEmpty) {
-      try {
-        final decoded = jsonDecode(raw);
-        if (decoded is Map) return Map<String, dynamic>.from(decoded);
-      } catch (_) {}
-    }
-    return event;
-  }
-
-  void _navigate(NavigatorState navigator, Map<String, dynamic> extras) {
-    final eventType = extras['eventType']?.toString() ?? '';
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (eventType == 'videoCallInvite' ||
-          eventType == 'groupVideoCallInvite') {
-        CallCoordinator.instance.handleExternalInvite(extras);
-      } else if (eventType == 'friendRequest' ||
-          eventType == 'friendRequestUpdated') {
-        navigator.pushNamed('/friendAddManagerPage', arguments: const []);
-      } else if (eventType == 'momentInteraction') {
-        navigator.pushNamed('/momentNotifications');
-      } else if (eventType == 'groupMessage') {
-        final groupId = int.tryParse(extras['groupId']?.toString() ?? '');
-        if (groupId != null && groupId > 0) {
-          navigator.pushNamed(
-            '/groupChatDialog',
-            arguments: {
-              'groupId': groupId,
-              'groupName': extras['groupName']?.toString() ?? '群聊',
-            },
-          );
-        }
-      } else if (eventType == 'privateMessage') {
-        final senderId = extras['senderId']?.toString() ?? '';
-        if (senderId.isNotEmpty) {
-          navigator.pushNamed('/chatDialog', arguments: senderId);
-        }
+    if (_scheduled || _pendingOpen == null || !_ready) return;
+    _scheduled = true;
+    final binding = WidgetsBinding.instance;
+    binding.addPostFrameCallback((_) {
+      _scheduled = false;
+      final navigator = GlobalNavigatorKey.navigatorState;
+      final event = _pendingOpen;
+      if (event == null || !_ready || navigator == null || !navigator.mounted) {
+        return;
       }
+      _pendingOpen = null;
+      unawaited(_navigate(navigator, event));
     });
+    binding.ensureVisualUpdate();
+  }
+
+  Future<void> _navigate(
+    NavigatorState navigator,
+    Map<String, dynamic> extras,
+  ) async {
+    final type = extras['eventType'];
+    if (type == 'videoCallInvite' || type == 'groupVideoCallInvite') {
+      CallCoordinator.instance.handleExternalInvite(extras);
+    } else if (type == 'friendRequest' || type == 'friendRequestUpdated') {
+      navigator.pushNamed('/friendAddManagerPage', arguments: const []);
+    } else if (type == 'momentInteraction') {
+      navigator.pushNamed('/momentNotifications');
+    } else {
+      final owner = _owner;
+      final click = _click;
+      final chat = pushChatDestination(extras, owner);
+      if (chat == null || GlobalUtil().isConversationVisible(chat.key)) return;
+      // Activity intents are external inputs. Resolve membership in the current
+      // account before entering a conversation or generating a read receipt.
+      try {
+        if (chat.route == '/chatDialog') {
+          if (!GlobalUtil().hasFriend(chat.key)) {
+            final info = await getUserInfoApi(owner);
+            if (!(info.friendListData ?? []).any(
+              (f) => f.userName == chat.key,
+            )) {
+              return;
+            }
+          }
+        } else {
+          final args = chat.arguments as Map<String, dynamic>;
+          final id = args['groupId'];
+          var group = GroupDataCache()
+              .loadGroups(owner)
+              .where((g) => g.groupId == id)
+              .firstOrNull;
+          group ??= (await getGroups(
+            owner,
+          )).where((g) => g.groupId == id).firstOrNull;
+          if (group == null || group.isActive != 1) return;
+          if (group.groupName.isNotEmpty) args['groupName'] = group.groupName;
+        }
+      } catch (_) {
+        debugPrint('通知会话暂时无法确认');
+        return;
+      }
+      if (click != _click || !navigator.mounted || owner != _owner) return;
+      if (!_ready) {
+        _pendingOpen = extras;
+        return;
+      }
+      if (!GlobalUtil().isConversationVisible(chat.key)) {
+        navigator.pushNamed(chat.route, arguments: chat.arguments);
+      }
+    }
   }
 }

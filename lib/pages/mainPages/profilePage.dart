@@ -1,3 +1,5 @@
+import '../../features/points/points_page.dart';
+import '../../features/updates/android_updates.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -216,9 +218,16 @@ class _ProfilePageState extends State<ProfilePage>
         onRefresh: _refreshAll,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            16,
+            16,
+            MediaQuery.paddingOf(context).bottom + 16,
+          ),
           children: [
             _buildProfileCard(),
+            const SizedBox(height: 16),
+            const PointsTile(),
             const SizedBox(height: 16),
             _buildMomentsCard(),
             const SizedBox(height: 16),
@@ -232,12 +241,11 @@ class _ProfilePageState extends State<ProfilePage>
   }
 
   Widget _buildProfileCard() {
-    return Container(
+    final radius = BorderRadius.circular(18);
+    return DecoratedBox(
       key: const ValueKey('profile_summary_card'),
-      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: context.appSurface,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: radius,
         boxShadow: const [
           BoxShadow(
             color: Color(0x0A000000),
@@ -246,94 +254,80 @@ class _ProfilePageState extends State<ProfilePage>
           ),
         ],
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildAvatar(),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        nickName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: context.appTextPrimary,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton(
-                      key: const ValueKey('edit_profile_button'),
-                      onPressed: _editProfile,
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.primary,
-                        side: const BorderSide(color: AppColors.primary),
-                        padding: const EdgeInsets.symmetric(horizontal: 11),
-                        minimumSize: const Size(0, 34),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(17),
-                        ),
-                      ),
-                      child: const Text(
-                        '编辑资料',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '账号：${_account.isEmpty ? '未设置' : _account}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: context.appTextSecondary,
-                    fontSize: 12.5,
+      child: Material(
+        color: context.appSurface,
+        borderRadius: radius,
+        child: Semantics(
+          button: true,
+          hint: '编辑资料',
+          child: InkWell(
+            onTap: _editProfile,
+            borderRadius: radius,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  _buildAvatar(),
+                  const SizedBox(width: 14),
+                  Expanded(child: _buildProfileDetails()),
+                  const SizedBox(width: 8),
+                  const Icon(
+                    Icons.chevron_right_rounded,
+                    color: Color(0xFFA3A6AB),
+                    size: 22,
                   ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  _profileMeta,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: context.appTextSecondary,
-                    fontSize: 12.5,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  signature,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: context.appTextSecondary,
-                    fontSize: 12.5,
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        ],
+        ),
       ),
+    );
+  }
+
+  Widget _buildProfileDetails() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          nickName,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: context.appTextPrimary,
+            fontSize: 20,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          '账号：${_account.isEmpty ? '未设置' : _account}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: context.appTextSecondary, fontSize: 12.5),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          _profileMeta,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: context.appTextSecondary, fontSize: 12.5),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          signature,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: context.appTextSecondary, fontSize: 12.5),
+        ),
+      ],
     );
   }
 
   Widget _buildAvatar() => UserAvatar(imageUrl: _currentAvatarUrl, radius: 37);
 
   Widget _buildMomentsCard() {
+    final images = _previewImages;
     return Material(
       key: const ValueKey('my_space_card'),
       color: context.appSurface,
@@ -405,11 +399,15 @@ class _ProfilePageState extends State<ProfilePage>
                   ),
                 ],
               ),
-              const SizedBox(height: 15),
-              _buildMomentPreview(),
+              if (images.isNotEmpty) ...[
+                const SizedBox(height: 15),
+                _buildMomentPreview(images),
+              ],
               const SizedBox(height: 12),
               Text(
-                '动态 ${_moments.length} · 获赞 $_totalLikes',
+                _isLoadingMoments && _moments.isEmpty
+                    ? '正在加载动态…'
+                    : '动态 ${_moments.length} · 获赞 $_totalLikes',
                 style: TextStyle(
                   color: context.appTextSecondary,
                   fontSize: 12.5,
@@ -422,39 +420,7 @@ class _ProfilePageState extends State<ProfilePage>
     );
   }
 
-  Widget _buildMomentPreview() {
-    if (_isLoadingMoments && _moments.isEmpty) {
-      return const SizedBox(
-        height: 88,
-        child: Center(
-          child: CircularProgressIndicator(
-            color: AppColors.primary,
-            strokeWidth: 2,
-          ),
-        ),
-      );
-    }
-    final images = _previewImages;
-    if (images.isEmpty) {
-      return Container(
-        height: 82,
-        decoration: BoxDecoration(
-          color: context.appSearchBackground,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.photo_outlined, color: Color(0xFFB3B6BA), size: 22),
-            SizedBox(width: 8),
-            Text(
-              '还没有带图片的动态',
-              style: TextStyle(color: context.appTextSecondary, fontSize: 12.5),
-            ),
-          ],
-        ),
-      );
-    }
+  Widget _buildMomentPreview(List<String> images) {
     if (images.length == 1) {
       return SizedBox(
         height: 92,
@@ -488,11 +454,14 @@ class _ProfilePageState extends State<ProfilePage>
       child: path.startsWith('http://') || path.startsWith('https://')
           ? PhotoPreview(
               image: AppImageCache.provider(path),
+              thumbnailSide: 320,
+              maxDecodeSide: 512,
               fit: BoxFit.cover,
               errorBuilder: (_, _, _) => fallback,
             )
-          : Image.file(
-              File(path),
+          : PhotoPreview(
+              image: FileImage(File(path)),
+              maxDecodeSide: 512,
               fit: BoxFit.cover,
               errorBuilder: (_, _, _) => fallback,
             ),
@@ -513,11 +482,16 @@ class _ProfilePageState extends State<ProfilePage>
             icon: Icons.sports_esports_outlined,
             title: '游戏',
             subtitle: '内置小游戏',
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const GamesPage()),
-            ),
+            onTap: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute<void>(builder: (_) => const GamesPage())),
           ),
-          Divider(height: 1, indent: 66, endIndent: 14, color: context.appDivider),
+          Divider(
+            height: 1,
+            indent: 66,
+            endIndent: 14,
+            color: context.appDivider,
+          ),
           _buildMenuRow(
             icon: Icons.settings_outlined,
             title: '设置',
@@ -530,11 +504,14 @@ class _ProfilePageState extends State<ProfilePage>
             endIndent: 14,
             color: context.appDivider,
           ),
-          _buildMenuRow(
-            icon: Icons.more_horiz_rounded,
-            title: '其它',
-            subtitle: '关于全信',
-            onTap: () => Navigator.pushNamed(context, '/about'),
+          ValueListenableBuilder(
+            valueListenable: AndroidUpdates.available,
+            builder: (_, release, _) => _buildMenuRow(
+              icon: Icons.more_horiz_rounded,
+              title: '其它',
+              subtitle: release == null ? '关于全信' : '发现新版本 ${release.version}',
+              onTap: () => Navigator.pushNamed(context, '/about'),
+            ),
           ),
         ],
       ),

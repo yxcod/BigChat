@@ -10,7 +10,6 @@ Future<List<FriendRequestModel>> getFriendRequestsApi(String userName) async {
       '/api/friend/requests',
       data: {'userName': userName},
     );
-    //debugPrint('获取好友申请列表成功：${response.data}');
     final mapData = response.data as Map<String, dynamic>;
     final friendRequests = mapData['applyFriendList'] as List<dynamic>;
     return friendRequests
@@ -44,7 +43,6 @@ Future<Map<String, dynamic>> handleFriendRequestApi(
         'userName': userName,
       },
     );
-    debugPrint('处理好友申请成功：${response.data}');
     return response.data as Map<String, dynamic>;
   } on DioException catch (e) {
     debugPrint('处理好友申请失败：${e.error}');
@@ -67,7 +65,6 @@ Future<Map<String, dynamic>> handledeleteFriendApi(
         "sessionId": sessionId,
       },
     );
-    debugPrint('处理好友删除成功：${response.data}');
     return response.data as Map<String, dynamic>;
   } on DioException catch (e) {
     debugPrint('处理好友删除失败：${e.error}');
@@ -90,7 +87,6 @@ Future<Map<String, dynamic>> updateFriendRemarkApi(
         'remark': remark,
       },
     );
-    debugPrint('修改好友备注成功：${response.data}');
     return response.data as Map<String, dynamic>;
   } on DioException catch (e) {
     debugPrint('修改好友备注失败：${e.error}');
@@ -105,7 +101,6 @@ Future<List<RecentFriendModel>> getRecentFriendsApi(String userName) async {
       '/api/friend/recentAgreedRequests',
       data: {'userName': userName},
     );
-    debugPrint('获取最近好友申请消息成功：${response.data}');
     final mapData = response.data as Map<String, dynamic>;
     final recentFriends =
         (mapData['recentMessagesList'] ?? mapData['recentFriendsList'])
@@ -142,7 +137,6 @@ Future<FriendRequestModel> sendFriendRequestApi(
         'applyMsg': requestMessage,
       },
     );
-    debugPrint('发送好友申请成功：${response.data}');
     final mapData = response.data as Map<String, dynamic>;
     final code = mapData.containsKey('code')
         ? JsonValueParser.intValue(mapData['code'], fallback: -1)

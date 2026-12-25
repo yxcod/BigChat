@@ -5,6 +5,17 @@ import 'package:flutter/material.dart';
 class ChatScrollUtil {
   const ChatScrollUtil._();
 
+  /// Reversed lists already start at zero, independent of image dimensions.
+  /// A send gets one synchronous jump, never a delayed retry during a drag.
+  static void showLatest(ScrollController controller) {
+    if (!controller.hasClients) return;
+    final position = controller.position;
+    if (position.hasContentDimensions &&
+        position.pixels > position.minScrollExtent) {
+      controller.jumpTo(position.minScrollExtent);
+    }
+  }
+
   /// Repeatedly aligns a lazily built chat list with its bottom while message
   /// bubbles and images finish layout.
   static void scheduleJumpToBottom({
@@ -15,6 +26,13 @@ class ChatScrollUtil {
     Duration settleDuration = const Duration(milliseconds: 700),
     Duration retryInterval = const Duration(milliseconds: 32),
   }) {
+    if (reversed) {
+      if (isActive()) {
+        showLatest(controller);
+        onComplete?.call();
+      }
+      return;
+    }
     final deadline = DateTime.now().add(settleDuration);
 
     void schedulePass() {
@@ -28,9 +46,7 @@ class ChatScrollUtil {
         }
 
         if (controller.hasClients) {
-          final target = reversed
-              ? controller.position.minScrollExtent
-              : controller.position.maxScrollExtent;
+          final target = controller.position.maxScrollExtent;
           if ((controller.position.pixels - target).abs() > 0.5) {
             controller.jumpTo(target);
           }

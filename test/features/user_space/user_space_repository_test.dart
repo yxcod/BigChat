@@ -3,6 +3,26 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test(
+    'older messages use a cursor and deletion trusts only token identity',
+    () async {
+      final api = _FakeUserSpaceApiClient({
+        '/api/space/detail': {
+          'code': 100,
+          'data': {'ownerUserName': 'owner', 'messages': []},
+        },
+        '/api/space/message/delete': {'code': 100, 'data': <String, dynamic>{}},
+      });
+      final repo = ServerUserSpaceRepository(
+        apiClient: api,
+        currentUserName: 'guest',
+      );
+      await repo.fetchSpace('owner', beforeMessageId: '43');
+      await repo.deleteMessage('42');
+      expect(api.requests.first.data['beforeMessageId'], '43');
+      expect(api.requests.last.data, {'messageId': '42'});
+    },
+  );
+  test(
     'profile uses a stable cover without loading messages or match data',
     () async {
       final api = _FakeUserSpaceApiClient({

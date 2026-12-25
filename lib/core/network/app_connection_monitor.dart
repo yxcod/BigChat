@@ -166,13 +166,13 @@ class AppConnectionMonitor extends ChangeNotifier {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
     try {
       final request = await client
-          .getUrl(Uri.parse(AppConfig.apiBaseUrl))
+          .getUrl(Uri.parse('${AppConfig.apiBaseUrl}/hello'))
           .timeout(const Duration(seconds: 4));
       final response = await request.close().timeout(
         const Duration(seconds: 4),
       );
       await response.drain<void>().timeout(const Duration(seconds: 4));
-      return true;
+      return response.statusCode == HttpStatus.ok;
     } catch (_) {
       return false;
     } finally {

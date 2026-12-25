@@ -65,8 +65,12 @@ void main() {
             expect(events, ['open']);
             expect(find.text('聊天'), online ? findsOneWidget : findsNothing);
             if (entry.key.isEmpty) {
-              await tester.tapAt(size.center(Offset.zero));
+              await tester.ensureVisible(find.text('取消'));
+              await tester.pumpAndSettle();
+              await tester.tap(find.text('取消'));
             } else {
+              await tester.ensureVisible(find.text(entry.key));
+              await tester.pumpAndSettle();
               await tester.tap(find.text(entry.key));
             }
             await tester.pumpAndSettle();

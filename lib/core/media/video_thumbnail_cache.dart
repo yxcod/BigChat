@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter_base/core/config/app_config.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:video_thumbnail/video_thumbnail.dart';
@@ -13,7 +14,7 @@ class VideoThumbnailCache {
   );
 
   static Future<String?> resolve(String source, {Directory? rootDirectory}) {
-    final normalized = source.trim();
+    final normalized = AppConfig.resourceUrl(source.trim());
     if (normalized.isEmpty) return Future<String?>.value();
     return _pending.putIfAbsent(
       normalized,
@@ -35,7 +36,9 @@ class VideoThumbnailCache {
       // 200ms cache so existing installs refresh their covers once.
       final directory = Directory('${root.path}/video_thumbnails_v2');
       await directory.create(recursive: true);
-      final destination = File('${directory.path}/${_stableHash(source)}.jpg');
+      final destination = File(
+        '${directory.path}/${_stableHash(AppConfig.diskIdentity(source))}.jpg',
+      );
       if (await destination.exists() && await destination.length() > 0) {
         return destination.path;
       }
@@ -44,7 +47,7 @@ class VideoThumbnailCache {
       // AVAssetImageGenerator is considerably more reliable for iPhone HEVC
       // and HDR clips. Use it first on iOS and cap every native/plugin attempt
       // so a problematic asset can never leave the publishing UI spinning.
-      if (Platform.isIOS) {
+      if (Platform.isIOS && AppConfig.mediaHeaders(source).isEmpty) {
         final native = await _generateNative(source, destination);
         if (native != null) return native;
       }
@@ -54,6 +57,7 @@ class VideoThumbnailCache {
         try {
           generated = await VideoThumbnail.thumbnailFile(
             video: source,
+            headers: AppConfig.mediaHeaders(source),
             thumbnailPath: directory.path,
             imageFormat: ImageFormat.JPEG,
             maxWidth: 720,

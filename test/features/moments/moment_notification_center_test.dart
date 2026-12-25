@@ -22,6 +22,40 @@ void main() {
   });
 
   test(
+    'comment deletion removes only the matching notification and ignores late delivery',
+    () async {
+      final comment = _notification(
+        id: '22',
+        type: MomentInteractionType.comment,
+      );
+      final repo = _FakeRepository(
+        cached: MomentNotificationSnapshot(
+          items: [
+            comment,
+            _notification(id: '21'),
+          ],
+          unreadCount: 2,
+        ),
+      );
+      final center = MomentNotificationCenter(repository: repo);
+      await center.initialize(refreshFromServer: false);
+      expect(
+        await center.handleRealtime({
+          'action': 'commentDeleted',
+          'notificationId': 22,
+          'momentId': 88,
+          'commentId': 9,
+        }),
+        isNull,
+      );
+      expect(center.items.single.id, '21');
+      expect(repo.saved!.unreadCount, 1);
+      expect(await center.handleRealtime(comment.toJson()), isNull);
+      expect(center.items.single.id, '21');
+    },
+  );
+
+  test(
     'cached unread state is restored and realtime updates stay persisted',
     () async {
       final repository = _FakeRepository(

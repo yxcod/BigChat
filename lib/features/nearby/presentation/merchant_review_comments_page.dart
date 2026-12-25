@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../shared/widgets/app_modal.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_theme_context.dart';
 import '../../../core/cache/app_image_cache.dart';
@@ -145,20 +146,21 @@ class _MerchantReviewCommentsPageState
 
   Future<void> _removeComment(MerchantReviewComment comment) async {
     if (_sending || comment.userId.trim() != _currentUserId) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => AppDialog(
         title: const Text('删除评论'),
         content: const Text('确定删除这条评论吗？'),
         actions: [
-          TextButton(
+          AppModalAction(
             onPressed: () => Navigator.of(dialogContext).pop(false),
             child: const Text('取消'),
           ),
-          TextButton(
+          AppModalAction(
+            destructive: true,
             key: const ValueKey('confirm_remove_merchant_comment'),
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('删除', style: TextStyle(color: Colors.red)),
+            child: const Text('删除'),
           ),
         ],
       ),

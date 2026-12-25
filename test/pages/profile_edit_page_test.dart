@@ -6,6 +6,8 @@ import 'package:flutter_base/utils/gloabl.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/photo_cache.dart';
+
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -24,6 +26,7 @@ void main() {
   });
 
   testWidgets('资料编辑页使用紧凑列表且头像行没有箭头', (tester) async {
+    installPhotoCache();
     tester.view.physicalSize = const Size(800, 1000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -101,6 +104,7 @@ void main() {
   });
 
   testWidgets('昵称编辑限制为10个字', (tester) async {
+    installPhotoCache();
     await tester.pumpWidget(
       const MaterialApp(
         home: ProfileEditPage(

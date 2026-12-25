@@ -5,6 +5,45 @@ const vm = require('node:vm');
 const Arena = require('../../../assets/games/arena/rules.js');
 const sheets=['elements.webp','duel.webp','crowns.webp','solar.webp','pearl-ice.webp','rime.webp','phoenix.webp'];
 
+const scripts = ['effects.js', 'jade.js','mengli.js','numbers.js','shen.js','ling.js','qian.js','monk.js','volt.js','crag.js', 'paint.js'].map(name =>
+    fs.readFileSync(require.resolve('../../../assets/games/arena/' + name), 'utf8'));
+
+test('Android WebView decode pressure does not block valid sheets or hide broken files', async () => {
+  const warm=vm.runInNewContext(scripts.join('\n')+'\nprepareArenaImages',{
+    Arena,window:{addEventListener(){}},
+    document:{getElementById:()=>({getContext:()=>({setTransform(){}})})},
+    innerWidth:780,innerHeight:366,devicePixelRatio:2,
+    Image:class{async decode(){}},
+  });
+  let active=0,peak=0;
+  const images=Array.from({length:10},(_,i)=>({
+    src:'atlas-'+i+'.webp',complete:true,naturalWidth:1254,naturalHeight:1254,
+    async decode(){
+      peak=Math.max(peak,++active);
+      await Promise.resolve();
+      active--;
+      throw new Error('EncodingError');
+    },
+  }));
+  images[0].complete=false;
+  const warming=warm(images);
+  await new Promise(resolve=>setImmediate(resolve));
+  images[0].complete=true;
+  images[0].onload();
+  await warming;
+  assert.equal(peak,2);
+  await assert.rejects(warm([{...images[1],naturalWidth:0}]),/atlas-1.webp/);
+});
+
+test('Shen idle uses the transparent animation source, separate from the draft poster',()=>{
+  const file=Arena.heroes[8].file;
+  assert.equal(file,'shen');
+  const data=fs.readFileSync(require.resolve('../../../assets/games/arena/'+file+'.webp'));
+  assert.equal(data.toString('ascii',12,16),'VP8X');
+  assert.ok(data[20]&16,'alpha channel');
+  assert.deepEqual([data.readUIntLE(24,3)+1,data.readUIntLE(27,3)+1],[1172,1342]);
+});
+
 // Execute the actual renderer with a recording context. Syntax checks alone
 // cannot catch a missing variable in a spell that only runs on specific frames.
 test('each cast, guard impact and fatigue frame draws both actors with finite coordinates', async () => {
@@ -32,8 +71,6 @@ test('each cast, guard impact and fatigue frame draws both actors with finite co
     'fillRect', 'clearRect', 'quadraticCurveTo', 'bezierCurveTo',
   ]) context[op] = check;
   const canvas = {getContext: () => context};
-  const scripts = ['effects.js', 'jade.js','mengli.js','numbers.js','shen.js','ling.js','qian.js','monk.js','volt.js','crag.js', 'paint.js'].map(name =>
-    fs.readFileSync(require.resolve('../../../assets/games/arena/' + name), 'utf8'));
   const art = vm.runInNewContext(scripts.join('\n') + '\nArenaArt', {
     Arena, tone() {}, window: {addEventListener() {}}, document: {getElementById: () => canvas, createElement: () => ({getContext:()=>({...context})})},
     innerWidth: 780, innerHeight: 366, devicePixelRatio: 2,

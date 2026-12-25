@@ -1,3 +1,8 @@
+import 'package:flutter_base/features/points/point_message.dart';
+import 'package:flutter_base/features/points/point_gift.dart';
+import '../shared/widgets/app_modal.dart';
+import '../features/lan/lan_page.dart';
+import '../features/lan/lan_history.dart';
 import '../features/games/game_room.dart';
 import '../features/games/invite_card.dart';
 import 'dart:async';
@@ -10,6 +15,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 // import 'package:image_gallery_saver/image_gallery_saver.dart'; // 暂时禁用，等待修复兼容性问题
 import 'package:dio/dio.dart';
+import '../core/config/app_config.dart';
 import '../utils/gloabl.dart';
 import '../model/friendInfoModel.dart';
 import '../utils/WebSocketManager.dart';
@@ -17,15 +23,14 @@ import '../model/messageModel.dart';
 import '../utils/http.dart';
 import '../utils/user_profile_navigator.dart';
 import '../utils/presence_event.dart';
-import '../core/cache/app_image_cache.dart';
-import '../shared/widgets/photo_preview.dart';
 import '../shared/widgets/user_avatar.dart';
 import '../shared/widgets/app_back_button.dart';
 import '../shared/widgets/chat_more_actions_sheet.dart';
 import '../shared/widgets/chat_composer_panel.dart';
+import '../shared/widgets/chat_keyboard.dart';
+import '../shared/widgets/chat_media_picker.dart';
 import '../shared/widgets/chat_composer_toolbar.dart';
 import '../shared/widgets/chat_time_separator.dart';
-import '../shared/widgets/fullscreen_image_viewer.dart';
 import '../shared/utils/chat_scroll_util.dart';
 import '../shared/widgets/chat_background.dart';
 import '../features/location/data/app_location_service.dart';
@@ -43,7 +48,7 @@ import '../shared/widgets/message_action_menu.dart';
 import '../shared/widgets/quoted_message_view.dart';
 import '../shared/widgets/top_aligned_reversed_list.dart';
 import '../shared/widgets/app_selectable_text.dart';
-import '../shared/widgets/chat_image_bubble.dart';
+import '../shared/widgets/chat_photo_message.dart';
 import '../core/media/chat_media_saver.dart';
 import '../shared/utils/chat_file_save_ui.dart';
 import '../core/media/voice_message.dart';
@@ -53,7 +58,7 @@ import '../app/theme/app_colors.dart';
 import '../app/theme/app_theme_context.dart';
 import '../features/privacy/application/privacy_settings_service.dart';
 import '../core/navigation/app_route_observer.dart';
-import '../core/media/image_file_format.dart';
+import '../features/chat/application/chat_image_send.dart';
 import '../features/chat/domain/private_delivery_failure.dart';
 
 class ChatDialogPage extends StatefulWidget {
@@ -95,17 +100,15 @@ class _ChatDialogPageState extends State<ChatDialogPage>
   WebSocketManager _wsManager = WebSocketManager();
   WebSocketMessageSubscription? _messageSubscription;
   WebSocketStatusSubscription? _statusSubscription;
+  StreamSubscription<String>? _lanCleared;
   StreamSubscription<String>? _historySubscription;
-  FocusNode _textFieldFocusNode = FocusNode();
-  ScrollController _scrollController = ScrollController();
+  final FocusNode _textFieldFocusNode = FocusNode();
+  final _scrollController = ScrollController();
   bool _isLoadingMore = false;
-  bool _isInitialScrollPending = true;
-  bool _initialPositioningRequested = false;
-  int _scrollToBottomRequest = 0;
+  bool _refreshingHistory = false;
   bool _isUploadingImage = false;
   bool _isUploadingVideo = false;
   double _videoUploadProgress = 0;
-  CancelToken? _imageUploadCancelToken;
   CancelToken? _videoUploadCancelToken;
   final Map<int, String> _localVideoPaths = {};
   final Map<int, double> _videoMessageProgress = {};
@@ -138,6 +141,12 @@ class _ChatDialogPageState extends State<ChatDialogPage>
         GlobalUtil().isConversationVisible(peer);
   }
 
+  void _onUnlocked() {
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    _activateCurrentConversation();
+    unawaited(_loadInitialChatRecords());
+  }
+
   void _activateCurrentConversation() {
     final peer = id;
     if (peer == null || !mounted || ModalRoute.of(context)?.isCurrent != true) {
@@ -161,10 +170,7 @@ class _ChatDialogPageState extends State<ChatDialogPage>
   @override
   void didPopNext() {
     _activateCurrentConversation();
-    if (mounted) {
-      setState(() {});
-      _scrollToBottom();
-    }
+    if (mounted) setState(() {});
   }
 
   @override
@@ -176,14 +182,26 @@ class _ChatDialogPageState extends State<ChatDialogPage>
   @override
   void initState() {
     super.initState();
+    GlobalUtil().privacyUnlocked.addListener(_onUnlocked);
     WidgetsBinding.instance.addObserver(this);
+    _lanCleared = GlobalUtil().clearedConversations.listen((peer) {
+      if (mounted && peer == id) {
+        final h = _lan;
+        if (h != null) _lan = LanHistory(h.owner, h.peer);
+        for (final r in _local.where((e) => e.expires > 0)) {
+          unawaited(r.remove().catchError((_) {}));
+        }
+        setState(_local.clear);
+      }
+    });
     _historySubscription = GlobalUtil().historyChanges.listen((peer) {
       if (!mounted || peer != id) return;
       setState(() {});
       _acknowledgeVisibleUnreadMessages();
     });
     _statusSubscription = _wsManager.addStatusListener((status) {
-      if (status == WebSocketStatus.connected && _isConversationActuallyVisible) {
+      if (status == WebSocketStatus.connected &&
+          _isConversationActuallyVisible) {
         _acknowledgeVisibleUnreadMessages();
         unawaited(_loadInitialChatRecords());
       }
@@ -192,24 +210,6 @@ class _ChatDialogPageState extends State<ChatDialogPage>
     GlobalUtil().privacyMessagesRevision.addListener(_refreshMessages);
     GlobalUtil().friendshipRevision.addListener(_handleFriendshipChanged);
     _textFieldFocusNode.addListener(_handleComposerFocusChanged);
-
-    // 为滚动控制器添加监听器，实现向上滑动加载更多
-    _scrollController.addListener(() {
-      // 当滚动到顶部时，加载更多聊天记录
-      final atTop =
-          _scrollController.position.pixels >=
-          _scrollController.position.maxScrollExtent - 5.0; // 允许5像素的误差
-
-      debugPrint(
-        '滚动位置: ${_scrollController.position.pixels}, 最大滚动位置: ${_scrollController.position.maxScrollExtent}',
-      );
-      debugPrint('是否滚动到顶部: $atTop');
-
-      if (atTop && !_isInitialScrollPending) {
-        debugPrint('触发加载更多聊天记录');
-        _loadMoreChatRecords();
-      }
-    });
   }
 
   @override
@@ -235,7 +235,6 @@ class _ChatDialogPageState extends State<ChatDialogPage>
       _peerNoLongerFriend = false;
       friendInfo = global.getFriendInfoByUserName(peer);
     });
-    _scrollToBottom();
   }
 
   void _handleComposerFocusChanged() {
@@ -246,188 +245,75 @@ class _ChatDialogPageState extends State<ChatDialogPage>
 
   // 加载更多聊天记录
   Future<void> _loadMoreChatRecords() async {
-    if (id == null || _isLoadingMore) {
-      debugPrint('加载更多聊天记录：已跳过（id为null或正在加载中）');
+    final peer = id;
+    if (peer == null ||
+        _refreshingHistory ||
+        _isLoadingMore ||
+        !GlobalUtil().historyPager(peer).hasOlder) {
       return;
     }
-
+    _isLoadingMore = true;
     try {
-      _isLoadingMore = true;
-      final globalUtil = GlobalUtil();
-      debugPrint('开始加载更多聊天记录...');
-
-      final currentMessages = List<Message>.from(
-        globalUtil.getChatRecords(id!),
-      );
-      debugPrint('当前记录数量: ${currentMessages.length}');
-
-      debugPrint('调用API加载更多记录...');
-      await globalUtil.loadMoreChatRecords(id!);
-      debugPrint('API调用完成');
-
-      final newMessages = globalUtil.getChatRecords(id!);
-      debugPrint('新记录数量: ${newMessages.length}');
-
-      final addedMessageCount = newMessages.length - currentMessages.length;
-      debugPrint('新增记录数量: $addedMessageCount');
-
-      if (mounted) setState(() {});
-
-      debugPrint('成功加载更多聊天记录，新增$addedMessageCount条，当前共${newMessages.length}条');
-    } catch (e) {
-      debugPrint('加载更多聊天记录失败: $e');
-      // 打印更详细的错误信息，包括堆栈跟踪
-      debugPrint(e.toString());
-      if (e is Exception) {
-        debugPrint('异常类型: ${e.runtimeType}');
-      }
+      await GlobalUtil().loadMoreChatRecords(peer);
+      if (mounted && id == peer) setState(() {});
+    } catch (error) {
+      debugPrint('加载更多聊天记录失败: ${error.runtimeType}');
     } finally {
       _isLoadingMore = false;
-      debugPrint('加载更多聊天记录完成，_isLoadingMore设置为false');
     }
   }
 
-  // 发送图片消息
-  Future<void> _sendImageMessage(
-    XFile imageFile,
-    CancelToken cancelToken,
-  ) async {
-    if (!_canSendInCurrentMode()) return;
-    try {
-      final globalUtil = GlobalUtil();
-      String receiver = friendInfo?.userName ?? '';
-
-      if (receiver.isEmpty) {
-        debugPrint('ERROR: 无法发送图片消息，接收者userName为空');
-        return;
-      }
-      if (!_wsManager.isConnected) {
-        throw Exception('当前网络未连接，请稍后重试');
-      }
-
-      // 获取当前时间和消息ID
-      String time = _getTime();
-      int msgId = DateTime.now().millisecondsSinceEpoch;
-      String conversationId = _generateConversationId();
-
-      // 生成图片文件名：当前用户的UserName_发送用户的UserName_时间戳
-      final extension = await supportedImageExtension(imageFile.path);
-      String imageName = '${globalUtil.userName}_${receiver}_$msgId.$extension';
-
-      // 上传图片到服务器
-      await _uploadImage(imageFile, imageName, cancelToken);
-
-      // 创建图片消息对象，状态为发送中
-      Message newMessage = Message(
-        msgId: msgId,
-        content: imageName, // 图片消息的content存储图片名
-        isMe: true,
-        time: time,
-        isRead: false,
-        conversationId: conversationId,
-        messageType: MessageType.image,
-        status: MessageStatus.sending,
-        isPrivacy: _privacy.enabled,
-        privacyReadDelaySeconds: _privacy.settings.readDestroySeconds,
-        privacyUnreadDelaySeconds: _privacy.settings.unreadDestroySeconds,
-      );
-
-      // 添加消息到全局聊天记录
-      globalUtil.addMessage(receiver, newMessage);
-
-      // 更新UI并滚动到底部
-      setState(() {});
-      _scrollToBottom();
-
-      // 使用WebSocket发送图片消息
-      if (_wsManager.isConnected) {
-        final queued = _sendWebSocketMessage(
-          msgId: msgId,
-          content: imageName, // 图片消息的content存储图片名
-          receiver: receiver,
-          conversationId: conversationId,
-          messageType: MessageType.image,
-        );
-
-        if (!queued) newMessage.status = MessageStatus.failed;
-
-        // 更新UI并滚动到底部
-        setState(() {});
-        _scrollToBottom();
-      } else {
-        debugPrint('WebSocket未连接,图片消息发送失败');
-        // 更新消息状态为发送失败
-        List<Message> friendMessages = globalUtil.getChatRecords(receiver);
-        for (var message in friendMessages) {
-          if (message.msgId == msgId && message.isMe) {
-            message.status = MessageStatus.failed;
-            break;
-          }
-        }
-        setState(() {});
-      }
-    } catch (e) {
-      debugPrint('Error sending image message: $e');
-      rethrow;
-    }
-  }
-
-  // 上传图片到服务器
-  Future<void> _uploadImage(
-    XFile imageFile,
-    String imageName,
-    CancelToken cancelToken,
-  ) async {
-    try {
-      if (await imageFile.length() > 5 * 1024 * 1024) {
-        throw Exception('图片压缩后仍超过5MB，请选择较小的图片');
-      }
-      await HttpUtil().uploadImageFile(
-        imageName,
-        imageFile.path,
-        cachePhoto: true,
-        queryParameters: _privacy.enabled ? {'privacy': '1'} : null,
-        cancelToken: cancelToken,
-      );
-
-      debugPrint('Image uploaded successfully');
-    } catch (e) {
-      debugPrint('Error uploading image: $e');
-      rethrow;
-    }
-  }
-
-  // 选择图片
   Future<void> _pickImage({ImageSource source = ImageSource.gallery}) async {
-    if (_isUploadingImage) return;
+    if (_isUploadingImage || _isUploadingVideo || _isUploadingFile) return;
+    final owner = GlobalUtil().userName;
     try {
-      final ImagePicker picker = ImagePicker();
-      final XFile? image = await picker.pickImage(
+      final image = await ImagePicker().pickImage(
         source: source,
         imageQuality: 82,
         maxWidth: 2048,
         maxHeight: 2048,
       );
-
-      if (image != null) {
-        if (mounted) setState(() => _isUploadingImage = true);
-        final cancelToken = CancelToken();
-        _imageUploadCancelToken = cancelToken;
-        await _sendImageMessage(image, cancelToken);
-      }
-    } catch (e) {
-      debugPrint('Error picking image: $e');
-      if (mounted) {
+      if (!mounted || image == null || GlobalUtil().userName != owner) return;
+      if (!_canSendInCurrentMode()) return;
+      final receiver = friendInfo?.userName ?? id ?? '';
+      if (receiver.isEmpty) return;
+      setState(() => _isUploadingImage = true);
+      await ChatImageSend.send(
+        path: image.path,
+        peer: receiver,
+        group: false,
+        privacy: _privacy.settings,
+        connected: () => _wsManager.isConnected,
+        onInserted: () {
+          if (!mounted) return;
+          setState(() {});
+          _scrollToBottom();
+        },
+        enqueue: (message) {
+          if (message.isPrivacy != _privacy.enabled) return false;
+          return _sendWebSocketMessage(
+            msgId: message.msgId,
+            content: message.content,
+            receiver: receiver,
+            conversationId: message.conversationId,
+            messageType: MessageType.image,
+          );
+        },
+      );
+    } catch (error) {
+      if (mounted && GlobalUtil().userName == owner) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('图片发送失败：$e'),
+            content: Text(
+              error is FormatException ? error.message : '图片发送失败，请检查网络或图片大小后重试',
+            ),
             duration: const Duration(seconds: 2),
           ),
         );
       }
     } finally {
-      _imageUploadCancelToken = null;
-      if (mounted) setState(() => _isUploadingImage = false);
+      if (mounted && _isUploadingImage)
+        setState(() => _isUploadingImage = false);
     }
   }
 
@@ -524,7 +410,6 @@ class _ChatDialogPageState extends State<ChatDialogPage>
       if (!queued) {
         throw Exception('消息发送失败，请检查网络连接');
       }
-      _scrollToBottom();
     } catch (error) {
       if (pendingMessage != null) pendingMessage.status = MessageStatus.failed;
       if (mounted) {
@@ -642,7 +527,6 @@ class _ChatDialogPageState extends State<ChatDialogPage>
         messageType: MessageType.file,
       );
       if (!queued) throw Exception('消息发送失败，请检查网络连接');
-      _scrollToBottom();
     } catch (error) {
       if (pendingMessage != null) pendingMessage.status = MessageStatus.failed;
       if (mounted) {
@@ -673,37 +557,10 @@ class _ChatDialogPageState extends State<ChatDialogPage>
   // 处理WebSocket接收的消息
   void _handleWebSocketMessage(dynamic message) {
     try {
-      // 打印完整的消息处理流程
-      debugPrint('=== WebSocket消息处理开始 ===');
-      debugPrint('原始消息: $message');
-      debugPrint('消息类型: ${message.runtimeType}');
-
-      // 安全地解析和处理消息
-      if (message is String) {
-        debugPrint('消息是字符串类型，尝试解析为JSON');
-        try {
-          dynamic parsedMessage = json.decode(message);
-          debugPrint('解析后的JSON消息: $parsedMessage');
-          _processParsedMessage(parsedMessage);
-        } catch (e) {
-          debugPrint('JSON解析失败: $e，将作为普通字符串处理');
-          debugPrint('字符串消息内容: $message');
-        }
-      } else if (message is Map) {
-        debugPrint('消息是Map类型，直接处理');
-        _processParsedMessage(message);
-      } else if (message is List) {
-        debugPrint('消息是List类型，长度: ${message.length}');
-        debugPrint('List消息内容: $message');
-      } else {
-        debugPrint('未知消息类型: ${message.runtimeType}');
-        debugPrint('未知类型消息内容: $message');
-      }
-
-      debugPrint('=== WebSocket消息处理结束 ===');
-    } catch (e) {
-      debugPrint('处理WebSocket消息失败: $e');
-      debugPrint('异常堆栈: ${e.toString()}');
+      final parsed = message is String ? json.decode(message) : message;
+      if (parsed is Map<String, dynamic>) _processParsedMessage(parsed);
+    } catch (error) {
+      debugPrint('处理私聊事件失败: ${error.runtimeType}');
     }
   }
 
@@ -712,7 +569,6 @@ class _ChatDialogPageState extends State<ChatDialogPage>
     if (message is Map<String, dynamic>) {
       // 处理不同类型的消息
       String messageType = message['type'] ?? 'message';
-      debugPrint('消息类型: $messageType');
 
       switch (messageType) {
         case 'presence':
@@ -746,14 +602,17 @@ class _ChatDialogPageState extends State<ChatDialogPage>
           _handleDeliveryAck(message);
           break;
         case 'friendRequestUpdated':
-          if (message['action'] == 'accepted' || message['action'] == 'deleted') {
+          if (message['action'] == 'accepted' ||
+              message['action'] == 'deleted') {
             final currentUser = GlobalUtil().userName?.trim() ?? '';
             final fromUser = message['fromUserId']?.toString().trim() ?? '';
             final toUser = message['toUserId']?.toString().trim() ?? '';
             if (id != null &&
                 ((fromUser == currentUser && toUser == id) ||
                     (toUser == currentUser && fromUser == id))) {
-              setState(() => _peerNoLongerFriend = message['action'] == 'deleted');
+              setState(
+                () => _peerNoLongerFriend = message['action'] == 'deleted',
+              );
             }
           }
           break;
@@ -782,14 +641,12 @@ class _ChatDialogPageState extends State<ChatDialogPage>
       }
     } else {
       debugPrint('消息不是Map<String, dynamic>类型，类型: ${message.runtimeType}');
-      debugPrint('消息内容: $message');
     }
   }
 
   // 处理接收到的普通消息
   void _handleReceivedMessage(Map<String, dynamic> messageData) {
     // 打印接收到的消息数据，用于调试
-    debugPrint('Received messageData: $messageData');
 
     // 解析消息内容
     String content = messageData['msgContent'] ?? '';
@@ -818,10 +675,6 @@ class _ChatDialogPageState extends State<ChatDialogPage>
         : DateTime.now().millisecondsSinceEpoch;
 
     final globalUtil = GlobalUtil();
-    debugPrint('Received friendName: ${friendInfo?.userName}');
-    debugPrint('Sender: $sender, Sender type: ${sender.runtimeType}');
-    debugPrint('Current chat user: ${globalUtil.currentChatUserName}');
-    debugPrint('Is chatting: ${globalUtil.isChatting}');
 
     // 根据msgType判断消息类型：1文本 2图片
     final rawMsgType = messageData['msgType'];
@@ -850,7 +703,10 @@ class _ChatDialogPageState extends State<ChatDialogPage>
       isMe: false,
       time: time,
       isRead: false,
-      conversationId: GlobalUtil.generateSessionId(globalUtil.userName ?? '', sender),
+      conversationId: GlobalUtil.generateSessionId(
+        globalUtil.userName ?? '',
+        sender,
+      ),
       messageType: messageType,
       status: MessageStatus.sent,
       senderId: sender,
@@ -890,25 +746,18 @@ class _ChatDialogPageState extends State<ChatDialogPage>
 
     // 更新UI
     setState(() {});
-
-    // 如果是当前聊天界面，滚动到底部显示新消息
-    if (isCurrentChat) {
-      _scrollToBottom();
-    }
   }
 
   void _handleReadAck(Map<String, dynamic> data) {
     final peer = id;
     final messageId = int.tryParse(data['msgId']?.toString() ?? '');
-    if (peer == null || messageId == null || data['reader']?.toString() != peer) {
+    if (peer == null ||
+        messageId == null ||
+        data['reader']?.toString() != peer) {
       return;
     }
     if (data['type'] == 'privacyMessageRead') {
       GlobalUtil().markMessageAsRead(peer, messageId);
-    } else {
-      GlobalUtil().receivePrivateReceipt(
-        peer, messageId, data['sessionId']?.toString() ?? '',
-      );
     }
     _videoMessageProgress.remove(messageId);
     if (mounted) setState(() {});
@@ -984,10 +833,7 @@ class _ChatDialogPageState extends State<ChatDialogPage>
   void didChangeDependencies() {
     super.didChangeDependencies();
     // 从路由参数中获取userName
-    debugPrint("nulll------------chatdiag");
-    debugPrint(
-      "Route settings arguments: ${ModalRoute.of(context)?.settings.arguments}",
-    );
+    final previousPeer = id;
     id = ModalRoute.of(context)?.settings.arguments as String?;
     final route = ModalRoute.of(context);
     if (route is PageRoute<dynamic> && !identical(route, _observedRoute)) {
@@ -995,8 +841,15 @@ class _ChatDialogPageState extends State<ChatDialogPage>
       _observedRoute = route;
       appRouteObserver.subscribe(this, route);
     }
-    debugPrint("id value: $id");
-    if (id != null) {
+    final owner = GlobalUtil().userName;
+    if (id != null &&
+        owner != null &&
+        (_lan?.owner != owner || _lan?.peer != id)) {
+      final history = _lan = LanHistory(owner, id!);
+      _local.clear();
+      unawaited(_restoreLocal(history));
+    }
+    if (id != null && id != previousPeer) {
       _activateCurrentConversation();
       // 获取好友信息
       _fetchFriendInfo();
@@ -1011,8 +864,8 @@ class _ChatDialogPageState extends State<ChatDialogPage>
 
   // 初始加载聊天记录
   Future<void> _loadInitialChatRecords() async {
-    if (id == null) return;
-
+    if (id == null || _refreshingHistory) return;
+    _refreshingHistory = true;
     try {
       final globalUtil = GlobalUtil();
 
@@ -1027,12 +880,10 @@ class _ChatDialogPageState extends State<ChatDialogPage>
       _acknowledgeVisibleUnreadMessages();
 
       if (mounted) setState(() {});
-
-      // 列表采用懒布局，需要持续对齐到底部，直到消息和图片完成布局。
-      _scrollToBottom(completeInitialPositioning: true);
     } catch (e) {
-      debugPrint('初始加载聊天记录失败: $e');
-      _scrollToBottom(completeInitialPositioning: true);
+      debugPrint('初始加载聊天记录失败: ${e.runtimeType}');
+    } finally {
+      _refreshingHistory = false;
     }
   }
 
@@ -1102,6 +953,7 @@ class _ChatDialogPageState extends State<ChatDialogPage>
           timeout: _distanceAttemptTimeout,
         ),
         shouldRetry: (error) {
+          if (!mounted || id != peer) return false;
           final message = error.toString();
           // Permission/settings failures cannot be fixed by an immediate retry.
           return !message.contains('设置中开启') &&
@@ -1127,25 +979,9 @@ class _ChatDialogPageState extends State<ChatDialogPage>
     }
   }
 
-  // 滚动到底部的辅助方法
-  void _scrollToBottom({bool completeInitialPositioning = false}) {
-    if (completeInitialPositioning) {
-      _initialPositioningRequested = true;
-    }
-    final request = ++_scrollToBottomRequest;
-    ChatScrollUtil.scheduleJumpToBottom(
-      controller: _scrollController,
-      isActive: () => mounted && request == _scrollToBottomRequest,
-      reversed: true,
-      onComplete: _initialPositioningRequested
-          ? () {
-              if (mounted && request == _scrollToBottomRequest) {
-                _isInitialScrollPending = false;
-                _initialPositioningRequested = false;
-              }
-            }
-          : null,
-    );
+  // 反向列表天然停在最新消息。只有用户主动发送时才改变阅读位置。
+  void _scrollToBottom() {
+    ChatScrollUtil.showLatest(_scrollController);
   }
 
   final TextEditingController _textController = TextEditingController();
@@ -1155,31 +991,13 @@ class _ChatDialogPageState extends State<ChatDialogPage>
     if (_isMoreActionsVisible && mounted) {
       setState(() => _isMoreActionsVisible = false);
     }
-    FocusScope.of(context).unfocus();
-    final mediaType = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: context.appSurface,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.photo_outlined),
-              title: Text(source == ImageSource.gallery ? '选择图片' : '拍摄照片'),
-              onTap: () => Navigator.pop(sheetContext, 'image'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.videocam_outlined),
-              title: Text(source == ImageSource.gallery ? '选择视频' : '拍摄视频'),
-              onTap: () => Navigator.pop(sheetContext, 'video'),
-            ),
-          ],
-        ),
-      ),
+    final mediaType = await showChatMediaPicker(
+      context,
+      editor: _textFieldFocusNode,
+      capture: source == ImageSource.camera,
     );
     if (!mounted || mediaType == null) return;
-    if (mediaType == 'image') {
+    if (mediaType == ChatMediaKind.image) {
       await _pickImage(source: source);
     } else {
       await _pickVideo(source: source);
@@ -1187,7 +1005,7 @@ class _ChatDialogPageState extends State<ChatDialogPage>
   }
 
   void _toggleMoreActions() {
-    FocusScope.of(context).unfocus();
+    dismissChatKeyboard(context, _textFieldFocusNode);
     setState(() => _isMoreActionsVisible = !_isMoreActionsVisible);
   }
 
@@ -1227,11 +1045,110 @@ class _ChatDialogPageState extends State<ChatDialogPage>
     }
   }
 
+  LanHistory? _lan;
+  final _local = <LanRecord>[];
+  Future<void> _restoreLocal(LanHistory history) async {
+    try {
+      final saved = await history.load();
+      if (!mounted || _lan != history) return;
+      if (saved.isEmpty) return;
+      final paths = _local.map((r) => r.file.path).toSet();
+      setState(() => _local.addAll(saved.where((r) => paths.add(r.file.path))));
+    } on FileSystemException {
+      return;
+    }
+  }
+
+  Future<void> _transfer() async {
+    final h = _lan;
+    if (h == null || h.owner != GlobalUtil().userName || _peerNoLongerFriend)
+      return;
+    setState(() => _isMoreActionsVisible = false);
+    final record = await Navigator.push<LanRecord>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => LanPage(history: h, title: _privateChatTitle),
+      ),
+    );
+    if (!mounted || record == null || _lan != h) return;
+    setState(() => _local.add(record));
+    _scrollToBottom();
+    if (record.expires > 0) {
+      await Future.delayed(
+        DateTime.fromMillisecondsSinceEpoch(
+          record.expires,
+        ).difference(DateTime.now()),
+      );
+      if (mounted) setState(() => _local.remove(record));
+    }
+  }
+
+  Future<void> _removeTransfer(LanRecord r) async {
+    final ok = await showAppDialog<bool>(
+      context: context,
+      builder: (c) => AppDialog(
+        title: const Text('删除本机传输记录和文件？'),
+        actions: [
+          AppModalAction(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('取消'),
+          ),
+          AppModalAction(
+            destructive: true,
+            onPressed: () => Navigator.pop(c, true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await r.remove();
+    if (mounted) setState(() => _local.remove(r));
+  }
+
   Future<void> _handleMoreAction(ChatMoreActionType action) async {
     if (_isMoreActionsVisible && mounted) {
       setState(() => _isMoreActionsVisible = false);
     }
     switch (action) {
+      case ChatMoreActionType.points:
+        if (_privacy.enabled || !_canSendInCurrentMode()) return;
+        final peer = friendInfo?.userName ?? id ?? '';
+        if (peer.isEmpty) return;
+        final name = [
+          friendInfo?.remarks,
+          friendInfo?.nickName,
+          peer,
+        ].whereType<String>().firstWhere((it) => it.trim().isNotEmpty);
+        final msg = await composePoints(
+          context,
+          target: peer,
+          name: name,
+          avatar: friendInfo?.avatar ?? '',
+          group: false,
+        );
+        if (!mounted ||
+            msg == null ||
+            msg['sendUserId'] != GlobalUtil().userName)
+          return;
+        final at = msg['sendTime'] as int;
+        GlobalUtil().addMessage(
+          peer,
+          Message(
+            msgId: msg['msgId'],
+            content: msg['msgContent'],
+            isMe: true,
+            time: _formatTimestamp(at),
+            timestamp: at,
+            isRead: false,
+            conversationId: msg['sessionId'],
+            messageType: MessageType.text,
+            status: MessageStatus.sent,
+            senderId: msg['sendUserId'],
+          ),
+        );
+        setState(() {});
+        _scrollToBottom();
       case ChatMoreActionType.gallery:
         await _showMediaTypePicker(ImageSource.gallery);
       case ChatMoreActionType.capture:
@@ -1267,6 +1184,7 @@ class _ChatDialogPageState extends State<ChatDialogPage>
   }
 
   void _deleteLocalMessage(Message message) {
+    ChatImageSend.of(message)?.cancel();
     final conversation = id ?? '';
     if (conversation.isEmpty) return;
     GlobalUtil().deleteMessage(conversation, message.msgId);
@@ -1300,6 +1218,11 @@ class _ChatDialogPageState extends State<ChatDialogPage>
 
   @override
   Widget build(BuildContext context) {
+    final chat = GlobalUtil().getChatRecords(id ?? '');
+    final friendMessages = _local.isEmpty
+        ? chat
+        : (<Message>[...chat, ..._local]
+            ..sort((a, b) => a.timestamp.compareTo(b.timestamp)));
     return Scaffold(
       backgroundColor: context.appPageBackground,
       appBar: AppBar(
@@ -1402,9 +1325,10 @@ class _ChatDialogPageState extends State<ChatDialogPage>
         ],
       ),
       body: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: () {
           // 点击空白区域隐藏键盘
-          FocusScope.of(context).unfocus();
+          dismissChatKeyboard(context, _textFieldFocusNode);
           if (_isMoreActionsVisible) {
             setState(() => _isMoreActionsVisible = false);
           }
@@ -1417,12 +1341,13 @@ class _ChatDialogPageState extends State<ChatDialogPage>
                 child: TopAlignedReversedList(
                   padding: const EdgeInsets.fromLTRB(4, 12, 4, 16),
                   controller: _scrollController,
+                  onLoadOlder: _loadMoreChatRecords,
                   // 使用当前聊天好友的全局消息列表，如果不存在则使用空列表
-                  itemCount: GlobalUtil().getChatRecords(id ?? '').length,
+                  itemCount: friendMessages.length,
                   itemBuilder: (context, index) {
                     // 获取当前聊天好友的全局消息列表
                     final globalUtil = GlobalUtil();
-                    final friendMessages = globalUtil.getChatRecords(id ?? '');
+
                     final sourceIndex = friendMessages.length - 1 - index;
                     final message = friendMessages[sourceIndex];
                     final previous = sourceIndex > 0
@@ -1435,27 +1360,33 @@ class _ChatDialogPageState extends State<ChatDialogPage>
                           previous: previous,
                         ))
                           ChatTimeSeparator(label: message.time),
-                        MessageBubble(
-                          message: message,
-                          friendInfo: friendInfo,
-                          currentUserAvatar: globalUtil.userInfoModel.avatar,
-                          onProfileUpdated: () {
-                            if (mounted) _fetchFriendInfo();
-                          },
-                          localVideoPath: _localVideoPaths[message.msgId],
-                          videoUploadProgress:
-                              _videoMessageProgress[message.msgId],
-                          videoUploadFailed: _failedVideoMessageIds.contains(
-                            message.msgId,
+                        if (message is LanRecord)
+                          LanBubble(
+                            record: message,
+                            onRemove: () => _removeTransfer(message),
+                          )
+                        else
+                          MessageBubble(
+                            message: message,
+                            friendInfo: friendInfo,
+                            currentUserAvatar: globalUtil.userInfoModel.avatar,
+                            onProfileUpdated: () {
+                              if (mounted) _fetchFriendInfo();
+                            },
+                            localVideoPath: _localVideoPaths[message.msgId],
+                            videoUploadProgress:
+                                _videoMessageProgress[message.msgId],
+                            videoUploadFailed: _failedVideoMessageIds.contains(
+                              message.msgId,
+                            ),
+                            fileUploadProgress:
+                                _fileMessageProgress[message.msgId],
+                            fileUploadFailed: _failedFileMessageIds.contains(
+                              message.msgId,
+                            ),
+                            onDelete: () => _deleteLocalMessage(message),
+                            onQuote: () => _quoteMessage(message),
                           ),
-                          fileUploadProgress:
-                              _fileMessageProgress[message.msgId],
-                          fileUploadFailed: _failedFileMessageIds.contains(
-                            message.msgId,
-                          ),
-                          onDelete: () => _deleteLocalMessage(message),
-                          onQuote: () => _quoteMessage(message),
-                        ),
                         if (message.isFriendVerification)
                           const FriendVerificationDivider(),
                       ],
@@ -1469,6 +1400,10 @@ class _ChatDialogPageState extends State<ChatDialogPage>
                 composer: _buildTextComposer(),
                 moreActionsVisible: _isMoreActionsVisible,
                 moreActions: ChatMoreActionsSheet(
+                  pointsLabel: _privacy.enabled || _peerNoLongerFriend
+                      ? null
+                      : '赠送星贝',
+                  onTransfer: _peerNoLongerFriend ? null : _transfer,
                   onSelected: (action) {
                     unawaited(_handleMoreAction(action));
                   },
@@ -1546,8 +1481,8 @@ class _ChatDialogPageState extends State<ChatDialogPage>
             ),
             isComposing: _isComposing,
             isUploadingAudio: _isUploadingAudio,
-            isUploadingMedia:
-                _isUploadingVideo || _isUploadingImage || _isUploadingFile,
+            imageUploadActive: _isUploadingImage,
+            isUploadingMedia: _isUploadingVideo || _isUploadingFile,
             mediaProgress: _isUploadingVideo && _videoUploadProgress > 0
                 ? _videoUploadProgress
                 : _isUploadingFile && _fileUploadProgress > 0
@@ -1699,9 +1634,7 @@ class _ChatDialogPageState extends State<ChatDialogPage>
 
       if (!queued) newMessage.status = MessageStatus.failed;
 
-      // 更新UI并滚动到底部
       setState(() {});
-      _scrollToBottom();
     } else {
       debugPrint('WebSocket未连接,消息发送失败');
       newMessage.status = MessageStatus.failed;
@@ -1784,18 +1717,19 @@ class _ChatDialogPageState extends State<ChatDialogPage>
 
   @override
   void dispose() {
+    GlobalUtil().privacyUnlocked.removeListener(_onUnlocked);
     WidgetsBinding.instance.removeObserver(this);
     appRouteObserver.unsubscribe(this);
     CallCoordinator.instance.recordRevision.removeListener(_refreshMessages);
     GlobalUtil().privacyMessagesRevision.removeListener(_refreshMessages);
     GlobalUtil().friendshipRevision.removeListener(_handleFriendshipChanged);
-    _imageUploadCancelToken?.cancel('聊天页面已关闭');
     _videoUploadCancelToken?.cancel('聊天页面已关闭');
     _audioUploadCancelToken?.cancel('聊天页面已关闭');
     _fileUploadCancelToken?.cancel('聊天页面已关闭');
     _distanceTimer?.cancel();
     _messageSubscription?.cancel();
     _statusSubscription?.cancel();
+    _lanCleared?.cancel();
     _historySubscription?.cancel();
     _textFieldFocusNode.removeListener(_handleComposerFocusChanged);
     _textController.dispose();
@@ -1863,11 +1797,7 @@ class MessageBubble extends StatelessWidget {
     );
   }
 
-  Future<void> _showMessageActions(
-    BuildContext context,
-    Offset anchor, {
-    Rect? targetRect,
-  }) async {
+  Future<void> _showMessageActions(BuildContext context) async {
     final actions = <MessageActionItem>[
       if (message.messageType == MessageType.text)
         const MessageActionItem(
@@ -1875,9 +1805,12 @@ class MessageBubble extends StatelessWidget {
           label: '复制',
           icon: Icons.copy_rounded,
         ),
-      if (message.messageType == MessageType.image ||
+      if ((message.messageType == MessageType.image &&
+              message.status != MessageStatus.sending &&
+              message.status != MessageStatus.failed) ||
           message.messageType == MessageType.video ||
           (message.messageType == MessageType.file &&
+              !message.isPrivacy &&
               !fileUploadFailed &&
               (fileUploadProgress == null || fileUploadProgress! >= 1)))
         MessageActionItem(
@@ -1898,14 +1831,12 @@ class MessageBubble extends StatelessWidget {
     ];
     final action = await showMessageActionMenu(
       context: context,
-      anchor: anchor,
-      targetRect: targetRect,
       actions: actions,
     );
     if (!context.mounted || action == null) return;
     switch (action) {
       case MessageActionType.copy:
-        await Clipboard.setData(ClipboardData(text: message.content));
+        await Clipboard.setData(ClipboardData(text: pointPreview(message.content)));
       case MessageActionType.save:
         await _saveMedia(context);
       case MessageActionType.delete:
@@ -1935,7 +1866,7 @@ class MessageBubble extends StatelessWidget {
       const saver = ChatMediaSaver();
       if (message.messageType == MessageType.image) {
         await saver.saveImage(
-          source: _resolveImageUrl(),
+          source: ChatImageSend.of(message)?.path ?? _resolveImageUrl(),
           fileName: message.content,
         );
       } else if (message.messageType == MessageType.video) {
@@ -1968,76 +1899,27 @@ class MessageBubble extends StatelessWidget {
   // 旧版图片菜单，保留用于兼容历史页面结构。
   // ignore: unused_element
   void _showImageActions(BuildContext context) {
-    showModalBottomSheet(
+    showAppMenu<void>(
       context: context,
-      backgroundColor: Colors.transparent,
-      builder: (BuildContext context) {
-        return Container(
-          height: 200,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.only(
-              topLeft: Radius.circular(20),
-              topRight: Radius.circular(20),
-            ),
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // 保存按钮 - 最上面
-              Expanded(
-                child: GestureDetector(
-                  onTap: () {
-                    Navigator.of(context).pop();
-                    _saveImageToGallery(context);
-                  },
-                  child: Container(
-                    alignment: Alignment.center,
-                    child: Text(
-                      '保存',
-                      style: TextStyle(fontSize: 18, color: Colors.black),
-                    ),
-                  ),
-                ),
-              ),
-              Divider(height: 1),
-              // 删除按钮 - 中间
-              Expanded(
-                child: GestureDetector(
-                  onTap: () {
-                    Navigator.of(context).pop();
-                    _deleteImageMessage(context);
-                  },
-                  child: Container(
-                    alignment: Alignment.center,
-                    child: Text(
-                      '删除',
-                      style: TextStyle(fontSize: 18, color: Colors.red),
-                    ),
-                  ),
-                ),
-              ),
-              Divider(height: 1),
-              // 取消按钮 - 最下面
-              Expanded(
-                child: GestureDetector(
-                  onTap: () {
-                    Navigator.of(context).pop();
-                  },
-                  child: Container(
-                    alignment: Alignment.center,
-                    child: Text(
-                      '取消',
-                      style: TextStyle(fontSize: 18, color: Colors.black),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
+      title: '图片操作',
+      items: (sheet) => [
+        ListTile(
+          leading: const Icon(Icons.download_outlined),
+          title: const Text('保存'),
+          onTap: () {
+            Navigator.pop(sheet);
+            _saveImageToGallery(context);
+          },
+        ),
+        ListTile(
+          leading: const Icon(Icons.delete_outline, color: Colors.red),
+          title: const Text('删除', style: TextStyle(color: Colors.red)),
+          onTap: () {
+            Navigator.pop(sheet);
+            _deleteImageMessage(context);
+          },
+        ),
+      ],
     );
   }
 
@@ -2053,48 +1935,26 @@ class MessageBubble extends StatelessWidget {
   // 显示文本上下文菜单
   // ignore: unused_element
   void _showTextContextMenu(BuildContext context) async {
-    final RenderBox renderBox = context.findRenderObject() as RenderBox;
-    final Offset offset = renderBox.localToGlobal(Offset.zero);
-    final Size size = renderBox.size;
-
-    // 显示菜单
-    final String? result = await showMenu(
+    final result = await showMessageActionMenu(
       context: context,
-      position: RelativeRect.fromLTRB(
-        offset.dx + size.width / 2,
-        offset.dy,
-        offset.dx + size.width / 2,
-        offset.dy,
-      ),
-      items: [
-        PopupMenuItem(
-          value: 'copy',
-          child: Row(
-            children: const [
-              Icon(Icons.copy, size: 18),
-              SizedBox(width: 8),
-              Text('复制'),
-            ],
-          ),
+      actions: const [
+        MessageActionItem(
+          type: MessageActionType.copy,
+          label: '复制',
+          icon: Icons.copy,
         ),
-        PopupMenuItem(
-          value: 'delete',
-          child: Row(
-            children: const [
-              Icon(Icons.delete, size: 18),
-              SizedBox(width: 8),
-              Text('删除'),
-            ],
-          ),
+        MessageActionItem(
+          type: MessageActionType.delete,
+          label: '删除',
+          icon: Icons.delete_outline,
         ),
       ],
     );
-
     // 处理菜单选择
-    if (result == 'copy') {
+    if (result == MessageActionType.copy) {
       // 复制文本到剪贴板
-      Clipboard.setData(ClipboardData(text: message.content));
-    } else if (result == 'delete') {
+      Clipboard.setData(ClipboardData(text: pointPreview(message.content)));
+    } else if (result == MessageActionType.delete) {
       // 删除消息
       String receiver = message.isMe
           ? friendInfo?.userName ?? ""
@@ -2159,7 +2019,11 @@ class MessageBubble extends StatelessWidget {
       // 下载图片
       final response = await dio.get(
         imageURL,
-        options: Options(responseType: ResponseType.bytes),
+        options: Options(
+          responseType: ResponseType.bytes,
+          headers: AppConfig.mediaHeaders(imageURL),
+          followRedirects: false,
+        ),
       );
       final Uint8List imageBytes = response.data;
 
@@ -2226,25 +2090,25 @@ class MessageBubble extends StatelessWidget {
       if (context.mounted) {
         // 尝试多种方式显示提示
         try {
-          // 方式1: 直接显示AlertDialog
+          // 方式1: 直接显示AppDialog
           if (kDebugMode) {
-            debugPrint('尝试方式1: 直接显示AlertDialog');
+            debugPrint('尝试方式1: 直接显示AppDialog');
           }
-          showDialog(
+          showAppDialog(
                 context: context,
                 barrierDismissible: true,
                 builder: (BuildContext dialogContext) {
                   if (kDebugMode) {
-                    debugPrint('AlertDialog builder执行');
+                    debugPrint('AppDialog builder执行');
                   }
-                  return AlertDialog(
+                  return AppDialog(
                     title: Text(saveSuccess ? '保存成功' : '保存失败'),
                     content: Text(saveSuccess ? '图片已成功保存到相册' : '图片保存到相册失败'),
                     actions: [
-                      TextButton(
+                      AppModalAction(
                         onPressed: () {
                           if (kDebugMode) {
-                            debugPrint('AlertDialog确定按钮点击');
+                            debugPrint('AppDialog确定按钮点击');
                           }
                           Navigator.of(dialogContext).pop();
                         },
@@ -2256,14 +2120,14 @@ class MessageBubble extends StatelessWidget {
               )
               .then((_) {
                 if (kDebugMode) {
-                  debugPrint('AlertDialog显示完成');
+                  debugPrint('AppDialog显示完成');
                 }
               })
               .catchError((error) {
                 if (kDebugMode) {
-                  debugPrint('AlertDialog显示失败: $error');
+                  debugPrint('AppDialog显示失败: $error');
                 }
-                // 方式2: 如果AlertDialog失败，使用ScaffoldMessenger
+                // 方式2: 如果AppDialog失败，使用ScaffoldMessenger
                 if (context.mounted) {
                   _showSnackBar(context, saveSuccess);
                 }
@@ -2272,7 +2136,7 @@ class MessageBubble extends StatelessWidget {
           if (kDebugMode) {
             debugPrint('方式1执行出错: $e');
           }
-          // 方式2: 如果AlertDialog失败，使用ScaffoldMessenger
+          // 方式2: 如果AppDialog失败，使用ScaffoldMessenger
           if (context.mounted) {
             _showSnackBar(context, saveSuccess);
           }
@@ -2289,13 +2153,13 @@ class MessageBubble extends StatelessWidget {
       }
       // 使用BuildContext前检查它是否仍然可用
       if (context.mounted) {
-        showDialog(
+        showAppDialog(
           context: context,
-          builder: (context) => AlertDialog(
+          builder: (context) => AppDialog(
             title: Text('保存失败'),
             content: Text('图片保存到相册失败'),
             actions: [
-              TextButton(
+              AppModalAction(
                 onPressed: () => Navigator.of(context).pop(),
                 child: Text('确定'),
               ),
@@ -2428,20 +2292,9 @@ class MessageBubble extends StatelessWidget {
     );
   }
 
-  Widget _buildImageMessage() {
-    final imageURL = _resolveImageUrl();
-    return PhotoPreview(
-      image: AppImageCache.provider(imageURL),
-      placeholder: const SizedBox(width: 160, height: 120),
-      builder: (provider) => ChatImageBubble(
-        imageProvider: provider,
-        borderRadius: BorderRadius.zero,
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
+    final pointsCard = PointMessageCard.parse(message, group: false);
     final invite = GameInvite.parse(message.content);
     final normalBubbleColor = message.isMe
         ? AppColors.primary
@@ -2491,11 +2344,7 @@ class MessageBubble extends StatelessWidget {
                       message.messageType == MessageType.audio ||
                           message.messageType == MessageType.text
                       ? null
-                      : (details) => _showMessageActions(
-                          context,
-                          details.globalPosition,
-                          targetRect: messageActionTargetRect(context),
-                        ),
+                      : (_) => _showMessageActions(context),
                   child: message.videoCallRecord != null
                       ? Container(
                           constraints: BoxConstraints(
@@ -2567,26 +2416,26 @@ class MessageBubble extends StatelessWidget {
                         )
                       : message.messageType == MessageType.file
                       ? ChatFileMessage(
+                          privateMessageId: message.isPrivacy
+                              ? message.msgId
+                              : null,
+                          fallbackOwner:
+                              message.senderId ?? globalUtil.userName ?? '',
                           payload: ChatFilePayload.parse(message.content),
                           uploadProgress: fileUploadProgress,
                           uploadFailed: fileUploadFailed,
                         )
                       : message.messageType == MessageType.image
-                      ? // 图片消息：使用不同的样式，没有背景色
-                        GestureDetector(
-                          onTap: () => showFullscreenPhoto(
-                            context,
-                            _resolveImageUrl(),
-                          ),
-                          child: Container(
-                            margin: const EdgeInsets.symmetric(vertical: 2),
-                            decoration: BoxDecoration(
-                              borderRadius: borderRadius,
-                            ),
-                            clipBehavior: Clip.antiAlias,
-                            child: _buildImageMessage(),
+                      ? Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 2),
+                          child: ChatPhotoMessage(
+                            message: message,
+                            remoteUrl: _resolveImageUrl,
+                            borderRadius: borderRadius,
                           ),
                         )
+                      : pointsCard != null
+                      ? pointsCard
                       : invite != null
                       ? GameInviteCard(invite, privateInvite: message.isPrivacy)
                       : message.quote != null
@@ -2669,7 +2518,9 @@ class MessageBubble extends StatelessWidget {
                       Text(
                         message.status == MessageStatus.failed
                             ? '发送失败'
-                            : message.videoCallRecord != null &&
+                            : (message.videoCallRecord != null ||
+                                      message.messageType ==
+                                          MessageType.image) &&
                                   message.status == MessageStatus.sending &&
                                   !message.isRead
                             ? '发送中'

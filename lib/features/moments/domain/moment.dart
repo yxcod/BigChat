@@ -69,6 +69,16 @@ class Moment {
   final Map<String, String> localMediaPaths;
   final Map<String, String> localThumbnailPaths;
 
+  bool canDeleteComment(String viewer, MomentComment comment) =>
+      viewer.isNotEmpty && (viewer == authorId || viewer == comment.userId);
+
+  Moment withoutComment(String commentId) {
+    if (!comments.any((c) => c.id == commentId)) return this;
+    return copyWith(
+      comments: List.unmodifiable(comments.where((c) => c.id != commentId)),
+    );
+  }
+
   Moment copyWith({
     int? likeCount,
     bool? isLiked,

@@ -1,3 +1,6 @@
+import 'package:flutter_base/features/points/point_message.dart';
+import 'package:flutter_base/features/points/point_gift.dart';
+import '../../shared/widgets/app_modal.dart';
 import '../../features/games/game_room.dart';
 import '../../features/games/invite_card.dart';
 import 'dart:async';
@@ -9,19 +12,19 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:dio/dio.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import '../../utils/gloabl.dart';
 import '../../model/groupMemberModel.dart';
 import '../../model/groupInfoModel.dart';
 import '../../utils/WebSocketManager.dart';
 import '../../model/messageModel.dart';
-import '../../model/groupMessageModel.dart';
 import '../../features/calls/application/call_coordinator.dart';
 import '../../utils/http.dart';
 import '../../api/getGroupInfoAPI.dart';
 import '../../shared/widgets/app_back_button.dart';
 import '../../shared/widgets/chat_more_actions_sheet.dart';
 import '../../shared/widgets/chat_composer_panel.dart';
+import '../../shared/widgets/chat_keyboard.dart';
+import '../../shared/widgets/chat_media_picker.dart';
 import '../../shared/widgets/chat_composer_toolbar.dart';
 import '../../shared/widgets/chat_time_separator.dart';
 import '../../api/getGroupMemberAPI.dart';
@@ -33,10 +36,10 @@ import '../../shared/widgets/photo_preview.dart';
 import '../../shared/widgets/user_avatar.dart';
 import '../../core/config/refresh_intervals.dart';
 import '../../core/media/app_media_url.dart';
-import '../../shared/widgets/fullscreen_image_viewer.dart';
 import '../../shared/utils/chat_scroll_util.dart';
 import '../../shared/widgets/chat_background.dart';
 import '../../features/groups/presentation/group_route_registry.dart';
+import '../../features/groups/data/group_data_cache.dart';
 import '../../features/groups/application/group_membership_verifier.dart';
 import '../../features/location/data/app_location_service.dart';
 import '../../features/location/presentation/chat_location_draft.dart';
@@ -53,7 +56,7 @@ import '../../core/media/voice_media.dart';
 import '../../shared/widgets/message_action_menu.dart';
 import '../../shared/widgets/quoted_message_view.dart';
 import '../../shared/widgets/app_selectable_text.dart';
-import '../../shared/widgets/chat_image_bubble.dart';
+import '../../shared/widgets/chat_photo_message.dart';
 import '../../core/media/chat_media_saver.dart';
 import '../../shared/utils/chat_file_save_ui.dart';
 import '../../app/theme/app_colors.dart';
@@ -61,7 +64,7 @@ import '../../app/theme/app_theme_context.dart';
 import '../../features/privacy/application/privacy_settings_service.dart';
 import '../../features/privacy/domain/privacy_message_policy.dart';
 import '../../core/navigation/app_route_observer.dart';
-import '../../core/media/image_file_format.dart';
+import '../../features/chat/application/chat_image_send.dart';
 
 class GroupChatDialogPage extends StatefulWidget {
   final int groupId;
@@ -84,17 +87,14 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
       GlobalUtil.groupConversationKey(widget.groupId);
   WebSocketManager _wsManager = WebSocketManager();
   WebSocketMessageSubscription? _messageSubscription;
+  StreamSubscription<String>? _historySubscription;
   WebSocketStatusSubscription? _statusSubscription;
-  FocusNode _textFieldFocusNode = FocusNode();
-  ScrollController _scrollController = ScrollController();
-  bool _isLoadingMore = false;
-  bool _isInitialScrollPending = true;
-  bool _initialPositioningRequested = false;
-  int _scrollToBottomRequest = 0;
+  final FocusNode _textFieldFocusNode = FocusNode();
+  final _scrollController = ScrollController();
+  bool _refreshingHistory = false;
   bool _isUploadingImage = false;
   bool _isUploadingVideo = false;
   double _videoUploadProgress = 0;
-  CancelToken? _imageUploadCancelToken;
   CancelToken? _videoUploadCancelToken;
   final Map<int, String> _localVideoPaths = {};
   final Map<int, double> _videoMessageProgress = {};
@@ -110,9 +110,13 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
   bool _isMoreActionsVisible = false;
   MessageQuote? _pendingQuote;
   final Map<String, MessageMention> _pendingMentions = {};
-  List<Map<String, dynamic>> _messageReadStatus = []; // 存储每条消息的已读状态
+  int get _recipientCount {
+    final count = _currentMemberCount ?? 0;
+    return count > 0 ? count - 1 : 0;
+  }
+
+  int _lastReadThrough = 0;
   final Set<int> _sentReadAckMessageIds = {};
-  int _loadedMessageLimit = 100;
   late Timer _groupInfoTimer; // 定时器，用于定期获取群信息
   late Timer _groupMembersTimer; // 定时器，用于定期检查群成员列表
   String _currentGroupName = ''; // 当前显示的群名称
@@ -127,6 +131,12 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
       _routeDependenciesReady &&
       ModalRoute.of(context)?.isCurrent == true &&
       GlobalUtil().isConversationVisible(_conversationKey);
+
+  void _onUnlocked() {
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    _activateCurrentConversation();
+    unawaited(_loadGroupChatRecords());
+  }
 
   void _activateCurrentConversation() {
     if (!mounted ||
@@ -161,10 +171,14 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
   @override
   void initState() {
     super.initState();
+    GlobalUtil().privacyUnlocked.addListener(_onUnlocked);
     WidgetsBinding.instance.addObserver(this);
     GlobalUtil().privacyMessagesRevision.addListener(_refreshPrivacyMessages);
     _textFieldFocusNode.addListener(_handleComposerFocusChanged);
     GroupRouteRegistry.enter(widget.groupId);
+    _historySubscription = GlobalUtil().historyChanges.listen((key) {
+      if (mounted && key == _conversationKey) setState(() {});
+    });
     final globalUtil = GlobalUtil();
     // isMe 属于当前账号的视图状态，不能直接信任上一个登录账号留下的缓存。
     unawaited(_normalizeCachedMessageOwnership());
@@ -175,17 +189,6 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
     if (cachedMembers.isNotEmpty) {
       _currentMemberCount = cachedMembers.length;
     }
-
-    // 为滚动控制器添加监听器，实现向上滑动加载更多
-    _scrollController.addListener(() {
-      final atTop =
-          _scrollController.position.pixels >=
-          _scrollController.position.maxScrollExtent - 5.0;
-
-      if (atTop && !_isInitialScrollPending) {
-        _loadMoreChatRecords();
-      }
-    });
 
     // 初始化WebSocket连接
     _ensureWebSocketConnected();
@@ -210,7 +213,7 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
     if (state == AppLifecycleState.resumed) {
       _activateCurrentConversation();
       if (_isConversationActuallyVisible) {
-        unawaited(_loadGroupChatRecords(limit: _loadedMessageLimit));
+        unawaited(_loadGroupChatRecords());
       }
     }
   }
@@ -244,20 +247,14 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
       await _normalizeCachedMessageOwnership();
       if (mounted) {
         setState(() {});
-        _scrollToBottom();
       }
     }
+    if (!mounted) return;
     await _checkGroupMembership();
     if (!mounted) {
       return;
     }
-    await _loadGroupChatRecords(
-      limit: _loadedMessageLimit,
-      scrollToBottom: false,
-    );
-    if (mounted) {
-      _scrollToBottom(completeInitialPositioning: true);
-    }
+    await _loadGroupChatRecords();
   }
 
   int _parseInt(dynamic value, {int fallback = 0}) {
@@ -270,22 +267,28 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
     return int.tryParse(value?.toString() ?? '') ?? fallback;
   }
 
-  Future<void> _loadGroupChatRecords({
-    required int limit,
-    bool scrollToBottom = true,
-  }) async {
+  Future<void> _loadGroupChatRecords({bool older = false}) async {
+    if (_refreshingHistory || _isHandlingHistoryDeletion) return;
+    _refreshingHistory = true;
     try {
       final globalUtil = GlobalUtil();
       final currentUserId = globalUtil.userName ?? '';
-      final groupRecord = await getGroupChatRecord(widget.groupId, limit);
-      if (!mounted || currentUserId != globalUtil.userName) return;
-      final existingMessages = List<Message>.from(
-        globalUtil.getChatRecords(_conversationKey),
+      final pager = globalUtil.historyPager(_conversationKey);
+      if (older && !pager.hasOlder) return;
+      final previousRows = older
+          ? const <Message>{}
+          : globalUtil.getChatRecords(_conversationKey).toSet();
+      final groupRecord = await getGroupChatRecord(
+        widget.groupId,
+        pager.limit(older: older),
+        pager: pager,
+        older: older,
       );
-      final existingById = {
-        for (final message in existingMessages) message.msgId: message,
-      };
-
+      if (_isHandlingHistoryDeletion ||
+          currentUserId != globalUtil.userName ||
+          !globalUtil.isCurrentHistory(_conversationKey, pager)) {
+        return;
+      }
       final messages = groupRecord.messages
           .map(
             (record) => ChatMessageMapper.fromGroupRecord(
@@ -296,39 +299,35 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
           )
           .toList();
 
-      final loadedMessageIds = messages.map((message) => message.msgId).toSet();
-      // 普通历史记录以服务端为准；隐私消息从不入库，只存在内存中，
-      // 即使服务端返回空列表也必须保留，否则进入群聊时会提前消失。
-      for (final entry in existingById.entries) {
-        if (!loadedMessageIds.contains(entry.key) &&
-            (entry.value.isPrivacy || groupRecord.messages.isNotEmpty)) {
-          messages.add(
-            ChatMessageMapper.rebindOwnership(
-              entry.value,
-              currentUserId: currentUserId,
-            ),
-          );
+      // 仅首页的成功空响应表示群记录已被清空，翻到末页不能清空本地消息。
+      if (messages.isNotEmpty) {
+        await globalUtil.mergeChatRecords(_conversationKey, messages);
+      } else if (!older) {
+        final local = globalUtil.getChatRecords(_conversationKey);
+        final retained = local
+            .where(
+              (m) =>
+                  m.isPrivacy ||
+                  m.status == MessageStatus.sending ||
+                  m.status == MessageStatus.failed ||
+                  !previousRows.contains(m),
+            )
+            .toList();
+        if (retained.length != local.length) {
+          await globalUtil.replaceChatRecords(_conversationKey, retained);
         }
       }
-      messages.sort((left, right) {
-        final byTime = left.timestamp.compareTo(right.timestamp);
-        return byTime != 0 ? byTime : left.msgId.compareTo(right.msgId);
-      });
-
-      await globalUtil.replaceChatRecords(_conversationKey, messages);
-
-      _replaceReadStatuses(groupRecord.messages);
-      _loadedMessageLimit = limit;
-
-      if (mounted) {
-        setState(() {});
-        if (scrollToBottom) {
-          _scrollToBottom();
-        }
+      if (!mounted ||
+          _isHandlingHistoryDeletion ||
+          currentUserId != globalUtil.userName) {
+        return;
       }
+      setState(() {});
       _sendReadAcksForLoadedMessages();
     } catch (e) {
-      debugPrint('加载群聊记录及已读状态失败: $e');
+      debugPrint('加载群聊记录及已读状态失败: ${e.runtimeType}');
+    } finally {
+      _refreshingHistory = false;
     }
   }
 
@@ -336,144 +335,12 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
     final globalUtil = GlobalUtil();
     final currentUserId = globalUtil.userName ?? '';
     if (currentUserId.isEmpty) return;
-    final messages =
-        globalUtil
-            .getChatRecords(_conversationKey)
-            .map(
-              (message) => ChatMessageMapper.rebindOwnership(
-                message,
-                currentUserId: currentUserId,
-              ),
-            )
-            .toList()
-          ..sort((left, right) {
-            final byTime = left.timestamp.compareTo(right.timestamp);
-            return byTime != 0 ? byTime : left.msgId.compareTo(right.msgId);
-          });
-    if (messages.isNotEmpty) {
-      await globalUtil.replaceChatRecords(_conversationKey, messages);
-    }
-  }
-
-  void _replaceReadStatuses(List<MessageDetailModel> records) {
-    final members = GlobalUtil().getGroupMembers(widget.groupId);
-    final previousStatuses = {
-      for (final status in _messageReadStatus) status['msgId'] as int: status,
-    };
-    final newStatuses = <Map<String, dynamic>>[];
-
-    for (final record in records) {
-      final readUserIds = record.readers
-          .map((reader) => reader.userId)
-          .where((userId) => userId.isNotEmpty)
-          .toSet();
-      final readTimes = <String, int>{
-        for (final reader in record.readers)
-          if (reader.userId.isNotEmpty) reader.userId: reader.readTime,
-      };
-      final backendUnreadUserIds = record.unreaders
-          .map((reader) => reader.userId)
-          .where((userId) => userId.isNotEmpty)
-          .toSet();
-      final eligibleMemberIds = members
-          .where(
-            (member) =>
-                member.userId.isNotEmpty && member.userId != record.senderId,
-          )
-          .map((member) => member.userId)
-          .toSet();
-      final backendStatusUserIds = <String>{
-        ...readUserIds,
-        ...backendUnreadUserIds,
-      };
-      final hasCompleteServerReadState =
-          record.hasUnreadersField &&
-          eligibleMemberIds.difference(backendStatusUserIds).isEmpty;
-
-      // 老消息可能没有初始化阅读记录，此时按当前群成员补算，避免显示虚假的 0 人未读。
-      final unreadUserIds = hasCompleteServerReadState
-          ? backendUnreadUserIds
-          : eligibleMemberIds.difference(readUserIds);
-
-      newStatuses.add({
-        'msgId': record.msgId,
-        'readCount': readUserIds.length,
-        'unreadCount': unreadUserIds.length,
-        'readMembers': readUserIds.toList(),
-        'unreadMembers': unreadUserIds.toList(),
-        'readTimes': readTimes,
-        'hasCompleteServerReadState': hasCompleteServerReadState,
-      });
-      previousStatuses.remove(record.msgId);
-    }
-
-    newStatuses.addAll(previousStatuses.values);
-    _messageReadStatus = newStatuses;
-  }
-
-  void _initializeOutgoingReadStatus(int msgId) {
-    final privacyMessage = GlobalUtil()
-        .getChatRecords(_conversationKey)
-        .any((message) => message.msgId == msgId && message.isPrivacy);
-    if (privacyMessage) return;
-    final currentUserId = GlobalUtil().userName;
-    final unreadUserIds = GlobalUtil()
-        .getGroupMembers(widget.groupId)
-        .where(
-          (member) =>
-              member.userId.isNotEmpty && member.userId != currentUserId,
-        )
-        .map((member) => member.userId)
-        .toSet()
-        .toList();
-
-    _messageReadStatus.removeWhere((status) => status['msgId'] == msgId);
-    _messageReadStatus.add({
-      'msgId': msgId,
-      'readCount': 0,
-      'unreadCount': unreadUserIds.length,
-      'readMembers': <String>[],
-      'unreadMembers': unreadUserIds,
-      'readTimes': <String, int>{},
-      'hasCompleteServerReadState': false,
-    });
-  }
-
-  void _reconcileIncompleteReadStatuses() {
-    final globalUtil = GlobalUtil();
-    final currentUserId = globalUtil.userName;
-    final eligibleMemberIds = globalUtil
-        .getGroupMembers(widget.groupId)
-        .where(
-          (member) =>
-              member.userId.isNotEmpty && member.userId != currentUserId,
-        )
-        .map((member) => member.userId)
-        .toSet();
-    final ownMessageIds = globalUtil
-        .getChatRecords(_conversationKey)
-        .where((message) => message.isMe)
-        .map((message) => message.msgId)
-        .toSet();
-
-    for (var index = 0; index < _messageReadStatus.length; index++) {
-      final status = _messageReadStatus[index];
-      final msgId = _parseInt(status['msgId']);
-      if (!ownMessageIds.contains(msgId) ||
-          status['hasCompleteServerReadState'] == true) {
-        continue;
-      }
-      final readMembers = List<String>.from(
-        status['readMembers'] ?? const [],
-      ).toSet();
-      final unreadMembers = eligibleMemberIds.difference(readMembers).toList();
-      _messageReadStatus[index] = {
-        ...status,
-        'readCount': readMembers.length,
-        'unreadCount': unreadMembers.length,
-        'readMembers': readMembers.toList(),
-        'unreadMembers': unreadMembers,
-      };
+    final repaired = ChatMessageMapper.repairGroupCache(
+      globalUtil.getChatRecords(_conversationKey),
+      currentUserId,
+    );
+    if (repaired != null) {
+      await globalUtil.replaceChatRecords(_conversationKey, repaired);
     }
   }
 
@@ -512,13 +379,15 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
     final readThroughMsgId = normalMessageIds.reduce(
       (current, next) => next > current ? next : current,
     );
-    _wsManager.send({
+    if (readThroughMsgId <= _lastReadThrough) return;
+    final queued = _wsManager.send({
       'type': 'groupChatRead',
       'reader': currentUserId,
       'groupId': widget.groupId,
       'sessionId': widget.groupId,
       'readThroughMsgId': readThroughMsgId,
     });
+    if (queued) _lastReadThrough = readThroughMsgId;
   }
 
   // 获取群信息
@@ -552,156 +421,60 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
 
   // 加载更多聊天记录
   Future<void> _loadMoreChatRecords() async {
-    if (_isLoadingMore) {
-      return;
-    }
-
-    try {
-      _isLoadingMore = true;
-      final globalUtil = GlobalUtil();
-
-      final currentMessages = List<Message>.from(
-        globalUtil.getChatRecords(_conversationKey),
-      );
-
-      // 群聊必须使用群聊记录接口，不能复用单聊记录接口。
-      await _loadGroupChatRecords(
-        limit: currentMessages.length + 100,
-        scrollToBottom: false,
-      );
-
-      if (mounted) setState(() {});
-    } catch (e) {
-      debugPrint('加载更多聊天记录失败: $e');
-    } finally {
-      _isLoadingMore = false;
-    }
+    await _loadGroupChatRecords(older: true);
   }
 
-  // 发送图片消息
-  Future<void> _sendImageMessage(
-    XFile imageFile,
-    CancelToken cancelToken,
-  ) async {
-    try {
-      final globalUtil = GlobalUtil();
-      if (!_wsManager.isConnected) {
-        throw Exception('当前网络未连接，请稍后重试');
-      }
-
-      // 获取当前时间和消息ID
-      String time = _getTime();
-      int msgId = DateTime.now().millisecondsSinceEpoch;
-      String conversationId = widget.groupId.toString();
-
-      // 生成图片文件名
-      final extension = await supportedImageExtension(imageFile.path);
-      String imageName =
-          '${globalUtil.userName}_${widget.groupId}_$msgId.$extension';
-      // 上传图片到服务器
-      await _uploadImage(imageFile, imageName, cancelToken);
-      // 创建消息对象
-      Message newMessage = Message(
-        msgId: msgId,
-        content: imageName,
-        isMe: true,
-        time: time,
-        isRead: false,
-        conversationId: conversationId,
-        messageType: MessageType.image,
-        status: MessageStatus.sending,
-        senderId: globalUtil.userName,
-        isPrivacy: _privacy.enabled,
-        privacyReadDelaySeconds: _privacy.settings.readDestroySeconds,
-        privacyUnreadDelaySeconds: _privacy.settings.unreadDestroySeconds,
-      );
-
-      // 添加消息到全局聊天记录
-      globalUtil.addMessage(_conversationKey, newMessage);
-      _initializeOutgoingReadStatus(msgId);
-
-      // 更新UI并滚动到底部
-      setState(() {});
-      _scrollToBottom();
-
-      // 使用WebSocket发送消息
-      if (_wsManager.isConnected) {
-        // 构建并发送WebSocket消息
-        final queued = _sendWebSocketMessage(
-          msgId: msgId,
-          content: imageName,
-          receiver: widget.groupId,
-          conversationId: conversationId,
-          messageType: MessageType.image,
-        );
-
-        if (!queued) newMessage.status = MessageStatus.failed;
-
-        // 更新UI并滚动到底部
-        setState(() {});
-        _scrollToBottom();
-      }
-    } catch (e) {
-      debugPrint('发送图片消息失败: $e');
-      rethrow;
-    }
-  }
-
-  // 上传图片到服务器
-  Future<void> _uploadImage(
-    XFile imageFile,
-    String imageName,
-    CancelToken cancelToken,
-  ) async {
-    try {
-      if (await imageFile.length() > 5 * 1024 * 1024) {
-        throw Exception('图片压缩后仍超过5MB，请选择较小的图片');
-      }
-      await HttpUtil().uploadImageFile(
-        imageName,
-        imageFile.path,
-        cachePhoto: true,
-        queryParameters: _privacy.enabled ? {'privacy': '1'} : null,
-        cancelToken: cancelToken,
-      );
-
-      debugPrint('Image uploaded successfully');
-    } catch (e) {
-      debugPrint('Error uploading image: $e');
-      rethrow;
-    }
-  }
-
-  // 选择图片
   Future<void> _pickImage({ImageSource source = ImageSource.gallery}) async {
-    if (_isUploadingImage) return;
+    if (_isUploadingImage || _isUploadingVideo || _isUploadingFile) return;
+    final owner = GlobalUtil().userName;
     try {
-      final pickedFile = await ImagePicker().pickImage(
+      final image = await ImagePicker().pickImage(
         source: source,
         imageQuality: 82,
         maxWidth: 1600,
         maxHeight: 1600,
       );
-
-      if (pickedFile != null) {
-        if (mounted) setState(() => _isUploadingImage = true);
-        final cancelToken = CancelToken();
-        _imageUploadCancelToken = cancelToken;
-        await _sendImageMessage(pickedFile, cancelToken);
-      }
-    } catch (e) {
-      debugPrint('选择图片失败: $e');
-      if (mounted) {
+      if (!mounted || image == null || GlobalUtil().userName != owner) return;
+      if (_isCurrentUserMuted) return;
+      final receiver = widget.groupId;
+      setState(() => _isUploadingImage = true);
+      await ChatImageSend.send(
+        path: image.path,
+        peer: receiver.toString(),
+        group: true,
+        recipientCount: _recipientCount,
+        privacy: _privacy.settings,
+        connected: () => _wsManager.isConnected,
+        onInserted: () {
+          if (!mounted) return;
+          setState(() {});
+          _scrollToBottom();
+        },
+        enqueue: (message) {
+          if (message.isPrivacy != _privacy.enabled) return false;
+          return _sendWebSocketMessage(
+            msgId: message.msgId,
+            content: message.content,
+            receiver: receiver,
+            conversationId: message.conversationId,
+            messageType: MessageType.image,
+          );
+        },
+      );
+    } catch (error) {
+      if (mounted && GlobalUtil().userName == owner) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('图片发送失败：$e'),
+            content: Text(
+              error is FormatException ? error.message : '图片发送失败，请检查网络或图片大小后重试',
+            ),
             duration: const Duration(seconds: 2),
           ),
         );
       }
     } finally {
-      _imageUploadCancelToken = null;
-      if (mounted) setState(() => _isUploadingImage = false);
+      if (mounted && _isUploadingImage)
+        setState(() => _isUploadingImage = false);
     }
   }
 
@@ -723,6 +496,8 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
         msgId: msgId,
         content: videoName,
         isMe: true,
+        groupReadTimes: _privacy.enabled ? null : {},
+        groupRecipientCount: _recipientCount,
         time: _getTime(),
         isRead: false,
         conversationId: widget.groupId.toString(),
@@ -734,7 +509,6 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
         privacyUnreadDelaySeconds: _privacy.settings.unreadDestroySeconds,
       );
       global.addMessage(_conversationKey, pendingMessage);
-      _initializeOutgoingReadStatus(msgId);
       if (mounted) {
         setState(() {
           _isUploadingVideo = true;
@@ -796,7 +570,6 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
       if (!queued) {
         throw Exception('消息发送失败，请检查网络连接');
       }
-      _scrollToBottom();
     } catch (error) {
       if (pendingMessage != null) pendingMessage.status = MessageStatus.failed;
       if (mounted) {
@@ -816,7 +589,7 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
     } finally {
       if (privacyCoverPath != null) {
         try {
-          await File(privacyCoverPath!).delete();
+          await File(privacyCoverPath).delete();
         } catch (_) {}
       }
       _videoUploadCancelToken = null;
@@ -863,6 +636,8 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
         msgId: msgId,
         content: payload.encode(),
         isMe: true,
+        groupReadTimes: _privacy.enabled ? null : {},
+        groupRecipientCount: _recipientCount,
         time: _getTime(),
         isRead: false,
         conversationId: widget.groupId.toString(),
@@ -874,7 +649,6 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
         privacyUnreadDelaySeconds: _privacy.settings.unreadDestroySeconds,
       );
       global.addMessage(_conversationKey, pendingMessage);
-      _initializeOutgoingReadStatus(msgId);
       if (mounted) {
         setState(() {
           _isUploadingFile = true;
@@ -911,7 +685,6 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
         messageType: MessageType.file,
       );
       if (!queued) throw Exception('消息发送失败，请检查网络连接');
-      _scrollToBottom();
     } catch (error) {
       if (pendingMessage != null) pendingMessage.status = MessageStatus.failed;
       if (mounted) {
@@ -941,34 +714,15 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
 
   // 处理WebSocket消息
   void _handleWebSocketMessage(dynamic message) {
-    debugPrint('=== 收到WebSocket消息 ===');
-    debugPrint('原始消息: $message');
-    debugPrint('消息运行时类型: ${message.runtimeType}');
-
-    // 处理不同类型的消息格式
     dynamic parsedMessage;
-    if (message is String) {
-      debugPrint('消息是字符串类型，尝试解析为JSON');
-      try {
-        parsedMessage = json.decode(message);
-        debugPrint('JSON解析成功: $parsedMessage');
-      } catch (e) {
-        debugPrint('JSON解析失败: $e');
-        return;
-      }
-    } else if (message is Map) {
-      debugPrint('消息是Map类型');
-      parsedMessage = message;
-    } else {
-      debugPrint('未知消息类型: ${message.runtimeType}');
+    try {
+      parsedMessage = message is String ? json.decode(message) : message;
+    } on FormatException {
+      debugPrint('群聊事件格式错误');
       return;
     }
-
-    // 确保消息是Map<String, dynamic>类型
     if (parsedMessage is Map<String, dynamic>) {
-      String messageType = parsedMessage['type'] ?? '';
-      debugPrint('消息类型: $messageType');
-
+      final messageType = parsedMessage['type'];
       switch (messageType) {
         case 'groupChat':
           debugPrint('处理群聊消息...');
@@ -991,16 +745,7 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
           }
           break;
         case 'privacyMessageRead':
-          final msgId = _parseInt(parsedMessage['msgId']);
-          final reader = parsedMessage['reader']?.toString() ?? '';
-          if (msgId > 0 && reader.isNotEmpty) {
-            _updateMessageReadStatus(
-              msgId,
-              reader,
-              DateTime.now().millisecondsSinceEpoch,
-            );
-          }
-          if (mounted) setState(() {});
+          // 隐私消息只走销毁流程，不保存群已读名单。
           break;
         case 'privacyMessageDestroy':
           final msgId = _parseInt(parsedMessage['msgId']);
@@ -1038,20 +783,19 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
     }
     _isHandlingHistoryDeletion = true;
     await GlobalUtil().deleteChatRecords(_conversationKey);
-    _messageReadStatus.clear();
     _sentReadAckMessageIds.clear();
     if (!mounted) return;
 
     final notification =
         messageData['message']?.toString() ?? '群主或管理员已删除当前群聊的全部聊天记录';
-    await showDialog<void>(
+    await showAppDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => AppDialog(
         title: const Text('群聊通知'),
         content: Text(notification),
         actions: [
-          TextButton(
+          AppModalAction(
             onPressed: () => Navigator.pop(dialogContext),
             child: const Text('知道了'),
           ),
@@ -1066,19 +810,12 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
   void _handleChatMessage(Map<String, dynamic> messageData) {
     final globalUtil = GlobalUtil();
 
-    // 添加调试日志，打印接收到的完整消息数据
-    debugPrint('=== 收到群聊消息 ===');
-    debugPrint('消息数据: $messageData');
-    debugPrint('当前群ID: ${widget.groupId}');
-    debugPrint('当前用户: ${globalUtil.userName}');
-
     String sender = messageData['sendUserId']?.toString() ?? '';
     String content = messageData['msgContent']?.toString() ?? '';
     int msgId = _parseInt(messageData['msgId']);
     final clientMsgId = _parseInt(messageData['clientMsgId']);
     int msgType = _parseInt(messageData['msgType'], fallback: 1);
     int receiveId = _parseInt(messageData['receiveId']);
-    int receiveType = _parseInt(messageData['receiveType'], fallback: 2);
 
     // 处理时间戳，支持多种格式
     var rawSendTime = messageData['sendTime'];
@@ -1095,17 +832,8 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
         : timestamp;
     String sendTime = _formatTimestamp(normalizedTimestamp);
 
-    debugPrint('解析后的数据:');
-    debugPrint('  发送者: $sender');
-    debugPrint('  内容: $content');
-    debugPrint('  消息ID: $msgId');
-    debugPrint('  接收者ID: $receiveId');
-    debugPrint('  接收类型: $receiveType');
-    debugPrint('  时间戳: $timestamp');
-
     // 检查消息是否属于当前群聊
     if (receiveId != widget.groupId) {
-      debugPrint('消息不属于当前群聊，忽略。消息接收者: $receiveId, 当前群ID: ${widget.groupId}');
       return;
     }
 
@@ -1115,9 +843,6 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
         _conversationKey,
       );
       bool messageExists = existingMessages.any((msg) => msg.msgId == msgId);
-
-      debugPrint('消息是否已存在: $messageExists');
-      debugPrint('现有消息数量: ${existingMessages.length}');
 
       if (!messageExists) {
         // 创建新消息
@@ -1156,21 +881,10 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
           ),
         );
 
-        debugPrint(
-          '创建新消息: msgId=$msgId, isMe=${sender == globalUtil.userName}, sender=$sender',
-        );
-
         // 添加消息到全局聊天记录
         globalUtil.addMessage(_conversationKey, newMessage);
 
-        debugPrint('消息已添加到聊天记录');
-
-        // 更新UI并滚动到底部
-        if (mounted) {
-          setState(() {});
-          _scrollToBottom();
-          debugPrint('UI已更新');
-        }
+        if (mounted) setState(() {});
 
         // 发送已读确认（只发送给发送者，不发送给自己发的消息）
         if (sender != globalUtil.userName && _isConversationActuallyVisible) {
@@ -1178,32 +892,22 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
           _sendReadAck(msgId, sender, clientMsgId: clientMsgId);
         }
       }
-    } else {
-      debugPrint('消息数据无效: sender=$sender, content=$content');
     }
   }
 
   void _handleGroupReadCallback(Map<String, dynamic> messageData) {
-    if (_parseInt(messageData['code']) != 100 ||
-        _parseInt(messageData['groupId']) != widget.groupId) {
+    if (_parseInt(messageData['groupId']) != widget.groupId) return;
+    if (_parseInt(messageData['code']) != 100) {
+      if (messageData['reader'] == GlobalUtil().userName) _lastReadThrough = 0;
       return;
     }
     final reader = messageData['reader']?.toString() ?? '';
     final readThroughMsgId = _parseInt(messageData['readThroughMsgId']);
-    final readTime = _parseInt(messageData['readTime']);
     if (reader.isEmpty || readThroughMsgId <= 0) return;
 
     final currentUserId = GlobalUtil().userName;
     if (reader == currentUserId) {
       GlobalUtil().clearUnreadMessages(_conversationKey);
-    }
-    if (reader != currentUserId) {
-      for (final message in GlobalUtil().getChatRecords(_conversationKey)) {
-        if (message.isMe && message.msgId <= readThroughMsgId) {
-          message.isRead = true;
-          _updateMessageReadStatus(message.msgId, reader, readTime);
-        }
-      }
     }
     if (mounted) setState(() {});
   }
@@ -1216,6 +920,10 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
     if (sessionId != widget.groupId.toString()) {
       return;
     }
+    if (messageData['status'] == 'read') {
+      if (mounted) setState(() {});
+      return;
+    }
     final clientMsgId = _parseInt(messageData['clientMsgId']);
     if (clientMsgId > 0) {
       globalUtil.reconcileOutgoingMessageId(clientMsgId, msgId);
@@ -1226,10 +934,6 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
       if (_failedVideoMessageIds.remove(clientMsgId)) {
         _failedVideoMessageIds.add(msgId);
       }
-      final statusIndex = _messageReadStatus.indexWhere(
-        (status) => _parseInt(status['msgId']) == clientMsgId,
-      );
-      if (statusIndex != -1) _messageReadStatus[statusIndex]['msgId'] = msgId;
       globalUtil.updateOutgoingMessageStatus(
         msgId,
         _parseInt(messageData['code']) == 100
@@ -1246,11 +950,6 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
       }
     }
     String status = messageData['status']?.toString() ?? '';
-    String sender = messageData['sender']?.toString() ?? '';
-    int readTime = _parseInt(
-      messageData['readTime'],
-      fallback: DateTime.now().millisecondsSinceEpoch,
-    );
     // 更新消息状态
     List<Message> groupMessages = globalUtil.getChatRecords(_conversationKey);
     for (var message in groupMessages) {
@@ -1264,11 +963,6 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
           if (message.messageType == MessageType.video) {
             _failedVideoMessageIds.add(msgId);
           }
-        } else if (status == 'read' && message.isMe) {
-          // 更新消息已读状态
-          message.isRead = true;
-          // 更新消息的已读人数
-          _updateMessageReadStatus(msgId, sender, readTime);
         }
         break;
       }
@@ -1278,45 +972,6 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
     if (mounted) {
       setState(() {});
     }
-  }
-
-  // 更新消息的已读状态
-  void _updateMessageReadStatus(int msgId, String reader, int readTime) {
-    var msgStatusIndex = _messageReadStatus.indexWhere(
-      (status) => status['msgId'] == msgId,
-    );
-    if (msgStatusIndex == -1) {
-      _initializeOutgoingReadStatus(msgId);
-      msgStatusIndex = _messageReadStatus.indexWhere(
-        (status) => status['msgId'] == msgId,
-      );
-    }
-    if (msgStatusIndex == -1 || reader.isEmpty) {
-      return;
-    }
-
-    final msgStatus = _messageReadStatus[msgStatusIndex];
-    final readMembers = List<String>.from(msgStatus['readMembers'] ?? const []);
-    final unreadMembers = List<String>.from(
-      msgStatus['unreadMembers'] ?? const [],
-    );
-    final readTimes = Map<String, int>.from(
-      msgStatus['readTimes'] ?? const <String, int>{},
-    );
-
-    if (!readMembers.contains(reader)) {
-      readMembers.add(reader);
-      unreadMembers.remove(reader);
-    }
-    readTimes[reader] = readTime;
-    _messageReadStatus[msgStatusIndex] = {
-      ...msgStatus,
-      'readMembers': readMembers,
-      'unreadMembers': unreadMembers,
-      'readTimes': readTimes,
-      'readCount': readMembers.length,
-      'unreadCount': unreadMembers.length,
-    };
   }
 
   // 处理视频通话邀请
@@ -1356,7 +1011,7 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
         .getChatRecords(_conversationKey)
         .any((message) => message.msgId == msgId && message.isPrivacy);
     if (_wsManager.isConnected) {
-      _wsManager.send({
+      final queued = _wsManager.send({
         'type': 'groupChatCallback',
         'msgId': msgId,
         'receiveId': receiveId,
@@ -1367,6 +1022,11 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
         if (clientMsgId > 0) 'clientMsgId': clientMsgId,
         if (isPrivacy) 'privacyMode': true,
       });
+      if (!queued) {
+        _sentReadAckMessageIds.remove(msgId);
+      } else if (isPrivacy) {
+        GlobalUtil().startLocalPrivacyRead(_conversationKey, msgId);
+      }
     }
   }
 
@@ -1380,9 +1040,10 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
     _statusSubscription = _wsManager.addStatusListener((status) {
       debugPrint('WebSocket状态: $status');
       if (status == WebSocketStatus.connected) {
+        _lastReadThrough = 0;
         _scheduleReadAcksForLoadedMessages();
         if (_isConversationActuallyVisible) {
-          unawaited(_loadGroupChatRecords(limit: _loadedMessageLimit));
+          unawaited(_loadGroupChatRecords());
         }
       }
     });
@@ -1406,25 +1067,9 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
     });
   }
 
-  // 滚动到底部的辅助方法
-  void _scrollToBottom({bool completeInitialPositioning = false}) {
-    if (completeInitialPositioning) {
-      _initialPositioningRequested = true;
-    }
-    final request = ++_scrollToBottomRequest;
-    ChatScrollUtil.scheduleJumpToBottom(
-      controller: _scrollController,
-      isActive: () => mounted && request == _scrollToBottomRequest,
-      reversed: true,
-      onComplete: _initialPositioningRequested
-          ? () {
-              if (mounted && request == _scrollToBottomRequest) {
-                _isInitialScrollPending = false;
-                _initialPositioningRequested = false;
-              }
-            }
-          : null,
-    );
+  // 反向列表天然停在最新消息。只有用户主动发送时才改变阅读位置。
+  void _scrollToBottom() {
+    ChatScrollUtil.showLatest(_scrollController);
   }
 
   // 检查用户是否在群成员列表中
@@ -1449,7 +1094,6 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
       // 缓存与人数，否则标题会短暂或永久显示为 0 人。
       if (members.isNotEmpty) {
         globalUtil.addGroupMembers(widget.groupId, members);
-        _reconcileIncompleteReadStatuses();
         if (mounted) {
           setState(() => _currentMemberCount = members.length);
         }
@@ -1475,11 +1119,10 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
         _groupMembersTimer.cancel();
         // 用户不在群成员列表中，说明已被移除出群聊
         if (mounted) {
-          // 导航到主界面并传递被移除群聊的信号，同时清除导航栈
+          // 返回主界面，通过系统通知查看移群原因
           Navigator.of(context).pushNamedAndRemoveUntil(
             '/mainWidget',
             (route) => false, // 清除所有路由，使mainWidget成为根页面
-            arguments: {'isRemovedFromGroup': true},
           );
         }
       }
@@ -1490,14 +1133,15 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
 
   @override
   void dispose() {
+    GlobalUtil().privacyUnlocked.removeListener(_onUnlocked);
     _routeDependenciesReady = false;
     WidgetsBinding.instance.removeObserver(this);
     appRouteObserver.unsubscribe(this);
     GlobalUtil().privacyMessagesRevision.removeListener(
       _refreshPrivacyMessages,
     );
+    _historySubscription?.cancel();
     GroupRouteRegistry.leave(widget.groupId);
-    _imageUploadCancelToken?.cancel('群聊页面已关闭');
     _videoUploadCancelToken?.cancel('群聊页面已关闭');
     _audioUploadCancelToken?.cancel('群聊页面已关闭');
     _fileUploadCancelToken?.cancel('群聊页面已关闭');
@@ -1528,31 +1172,13 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
     if (_isMoreActionsVisible && mounted) {
       setState(() => _isMoreActionsVisible = false);
     }
-    FocusScope.of(context).unfocus();
-    final mediaType = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: context.appSurface,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.photo_outlined),
-              title: Text(source == ImageSource.gallery ? '选择图片' : '拍摄照片'),
-              onTap: () => Navigator.pop(sheetContext, 'image'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.videocam_outlined),
-              title: Text(source == ImageSource.gallery ? '选择视频' : '拍摄视频'),
-              onTap: () => Navigator.pop(sheetContext, 'video'),
-            ),
-          ],
-        ),
-      ),
+    final mediaType = await showChatMediaPicker(
+      context,
+      editor: _textFieldFocusNode,
+      capture: source == ImageSource.camera,
     );
     if (!mounted || mediaType == null) return;
-    if (mediaType == 'image') {
+    if (mediaType == ChatMediaKind.image) {
       await _pickImage(source: source);
     } else {
       await _pickVideo(source: source);
@@ -1560,7 +1186,7 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
   }
 
   void _toggleMoreActions() {
-    FocusScope.of(context).unfocus();
+    dismissChatKeyboard(context, _textFieldFocusNode);
     setState(() => _isMoreActionsVisible = !_isMoreActionsVisible);
   }
 
@@ -1605,6 +1231,25 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
       setState(() => _isMoreActionsVisible = false);
     }
     switch (action) {
+      case ChatMoreActionType.points:
+        if (_privacy.enabled || _isCurrentUserMuted) return;
+        final msg = await composePoints(
+          context,
+          target: widget.groupId.toString(),
+          name: _currentGroupName,
+          avatar: GroupDataCache()
+              .loadGroups(GlobalUtil().userName ?? '')
+              .where((g) => g.groupId == widget.groupId)
+              .firstOrNull
+              ?.groupAvatar ?? '',
+          group: true,
+        );
+        if (!mounted ||
+            msg == null ||
+            msg['sendUserId'] != GlobalUtil().userName)
+          return;
+        _handleChatMessage(msg);
+        _scrollToBottom();
       case ChatMoreActionType.gallery:
         await _showMediaTypePicker(ImageSource.gallery);
       case ChatMoreActionType.capture:
@@ -1682,6 +1327,7 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
   }
 
   void _deleteLocalMessage(Message message) {
+    ChatImageSend.of(message)?.cancel();
     GlobalUtil().deleteMessage(_conversationKey, message.msgId);
     setState(() {
       if (_pendingQuote?.messageId == message.msgId) _pendingQuote = null;
@@ -1788,9 +1434,10 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
         ],
       ),
       body: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: () {
           // 点击空白区域隐藏键盘
-          FocusScope.of(context).unfocus();
+          dismissChatKeyboard(context, _textFieldFocusNode);
           if (_isMoreActionsVisible) {
             setState(() => _isMoreActionsVisible = false);
           }
@@ -1803,6 +1450,7 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
                 child: TopAlignedReversedList(
                   padding: const EdgeInsets.fromLTRB(4, 12, 4, 16),
                   controller: _scrollController,
+                  onLoadOlder: _loadMoreChatRecords,
                   // 使用当前聊天群的全局消息列表，如果不存在则使用空列表
                   itemCount: GlobalUtil()
                       .getChatRecords(_conversationKey)
@@ -1818,17 +1466,10 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
                     final previous = sourceIndex > 0
                         ? groupMessages[sourceIndex - 1]
                         : null;
-                    // 获取消息的未读人数
-                    int unreadCount = 0; // 默认值
-                    final msgStatusIndex = _messageReadStatus.indexWhere(
-                      (status) => status['msgId'] == message.msgId,
+                    final members = globalUtil.getGroupMembers(widget.groupId);
+                    final unreadCount = message.groupUnreadCount(
+                      members.length,
                     );
-                    if (msgStatusIndex != -1) {
-                      unreadCount =
-                          _messageReadStatus[msgStatusIndex]['unreadCount'] ??
-                          unreadCount;
-                    }
-
                     return Column(
                       children: [
                         if (shouldShowChatTimeSeparator(
@@ -1855,12 +1496,10 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
                             message: message,
                             currentUserAvatar: globalUtil.userInfoModel.avatar,
                             onReadStatusTap: () {
-                              _showReadStatusList(message.msgId);
+                              _showReadStatusList(message);
                             },
                             unreadCount: unreadCount,
-                            groupMembers: globalUtil.getGroupMembers(
-                              widget.groupId,
-                            ),
+                            groupMembers: members,
                             localVideoPath: _localVideoPaths[message.msgId],
                             videoUploadProgress:
                                 _videoMessageProgress[message.msgId],
@@ -1889,6 +1528,7 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
                   composer: _buildTextComposer(),
                   moreActionsVisible: _isMoreActionsVisible,
                   moreActions: ChatMoreActionsSheet(
+                    pointsLabel: _privacy.enabled ? null : '星贝福袋',
                     onSelected: (action) {
                       unawaited(_handleMoreAction(action));
                     },
@@ -1927,8 +1567,8 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
             ),
             isComposing: _isComposing,
             isUploadingAudio: _isUploadingAudio,
-            isUploadingMedia:
-                _isUploadingVideo || _isUploadingImage || _isUploadingFile,
+            imageUploadActive: _isUploadingImage,
+            isUploadingMedia: _isUploadingVideo || _isUploadingFile,
             mediaProgress: _isUploadingVideo && _videoUploadProgress > 0
                 ? _videoUploadProgress
                 : _isUploadingFile && _fileUploadProgress > 0
@@ -2008,6 +1648,8 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
         msgId: msgId,
         content: payload,
         isMe: true,
+        groupReadTimes: _privacy.enabled ? null : {},
+        groupRecipientCount: _recipientCount,
         time: _getTime(),
         isRead: false,
         conversationId: widget.groupId.toString(),
@@ -2019,7 +1661,6 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
         privacyUnreadDelaySeconds: _privacy.settings.unreadDestroySeconds,
       );
       global.addMessage(_conversationKey, message);
-      _initializeOutgoingReadStatus(msgId);
       final queued = _sendWebSocketMessage(
         msgId: msgId,
         content: payload,
@@ -2068,6 +1709,8 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
       msgId: msgId,
       content: text,
       isMe: true,
+      groupReadTimes: _privacy.enabled ? null : {},
+      groupRecipientCount: _recipientCount,
       time: time,
       isRead: false,
       conversationId: conversationId,
@@ -2083,9 +1726,6 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
 
     // 添加消息到全局聊天记录
     globalUtil.addMessage(_conversationKey, newMessage);
-
-    // 新消息默认由除发送者外的当前群成员组成未读名单。
-    _initializeOutgoingReadStatus(msgId);
 
     // 更新UI并滚动到底部
     setState(() {});
@@ -2108,9 +1748,7 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
 
       if (!queued) newMessage.status = MessageStatus.failed;
 
-      // 更新UI并滚动到底部
       setState(() {});
-      _scrollToBottom();
     } else {
       debugPrint('WebSocket未连接,消息发送失败');
       newMessage.status = MessageStatus.failed;
@@ -2158,15 +1796,7 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
       },
     };
 
-    // 添加调试日志
-    debugPrint('=== 发送群聊消息 ===');
-    debugPrint('消息数据: $messageData');
-    debugPrint('WebSocket连接状态: ${_wsManager.isConnected}');
-
-    // 发送WebSocket消息
-    final queued = _wsManager.send(messageData);
-    debugPrint('消息已发送');
-    return queued;
+    return _wsManager.send(messageData);
   }
 
   String _getTime() {
@@ -2194,142 +1824,88 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
   }
 
   // 显示已读状态列表
-  void _showReadStatusList(int msgId) {
-    final msgStatus = _messageReadStatus.firstWhere(
-      (status) => status['msgId'] == msgId,
-      orElse: () => {
-        'msgId': msgId,
-        'readCount': 0,
-        'unreadCount': 0,
-        'readMembers': <String>[],
-        'unreadMembers': <String>[],
-        'readTimes': <String, int>{},
-      },
-    );
-    final readUserIds = List<String>.from(msgStatus['readMembers'] ?? const []);
-    final unreadCount = _parseInt(msgStatus['unreadCount']);
-    final readTimes = Map<String, int>.from(
-      msgStatus['readTimes'] ?? const <String, int>{},
+  void _showReadStatusList(Message message) {
+    final readTimes = message.groupReadTimes;
+    if (readTimes == null) return;
+    final readUserIds = readTimes.keys.toList();
+    final unreadCount = message.groupUnreadCount(
+      GlobalUtil().getGroupMembers(widget.groupId).length,
     );
     final membersById = {
       for (final member in GlobalUtil().getGroupMembers(widget.groupId))
         member.userId: member,
     };
 
-    showModalBottomSheet(
+    showAppSheet<void>(
       context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (context) {
-        return SafeArea(
-          child: SizedBox(
-            height: MediaQuery.of(context).size.height * 0.55,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '消息阅读情况',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    '${readUserIds.length}人已读 · $unreadCount人未读',
-                    style: TextStyle(color: Colors.grey[600], fontSize: 13),
-                  ),
-                  const SizedBox(height: 12),
-                  const Divider(height: 1),
-                  const SizedBox(height: 12),
-                  Text(
-                    '已读人员',
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Expanded(
-                    child: readUserIds.isEmpty
-                        ? Center(
-                            child: Text(
-                              '暂时还没有人已读',
-                              style: TextStyle(color: Colors.grey[500]),
+      builder: (context) => AppSheet(
+        title: const Text('消息阅读情况'),
+        content: Text('${readUserIds.length}人已读 · $unreadCount人未读'),
+        list: readUserIds.isEmpty
+            ? SliverList.list(children: const [Text('暂时还没有人已读')])
+            : SliverList.separated(
+                itemCount: readUserIds.length,
+                separatorBuilder: (_, _) =>
+                    const Divider(height: 1, indent: 52),
+                itemBuilder: (context, index) {
+                  final userId = readUserIds[index];
+                  final member = membersById[userId];
+                  final displayName =
+                      member?.groupNickName.trim().isNotEmpty == true
+                      ? member!.groupNickName.trim()
+                      : userId;
+                  final initial = displayName.isEmpty
+                      ? '?'
+                      : displayName.characters.first;
+                  String? avatarUrl;
+                  if (member != null) {
+                    try {
+                      avatarUrl = GlobalUtil().getImageURL(
+                        userId,
+                        member.avatar.trim().isEmpty
+                            ? 'head.jpg'
+                            : member.avatar.trim(),
+                      );
+                    } catch (error) {
+                      debugPrint('生成已读成员头像地址失败: $error');
+                    }
+                  }
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: CircleAvatar(
+                      backgroundColor: Colors.grey[200],
+                      child: avatarUrl == null
+                          ? Text(initial)
+                          : ClipOval(
+                              child: PhotoPreview(
+                                image: AppImageCache.provider(avatarUrl),
+                                thumbnailSide: 128,
+                                maxDecodeSide: 256,
+                                width: 40,
+                                height: 40,
+                                errorBuilder: (_, _, _) =>
+                                    Center(child: Text(initial)),
+                              ),
                             ),
-                          )
-                        : ListView.separated(
-                            itemCount: readUserIds.length,
-                            separatorBuilder: (_, _) =>
-                                const Divider(height: 1, indent: 52),
-                            itemBuilder: (context, index) {
-                              final userId = readUserIds[index];
-                              final member = membersById[userId];
-                              final displayName =
-                                  member?.groupNickName.trim().isNotEmpty ==
-                                      true
-                                  ? member!.groupNickName.trim()
-                                  : userId;
-                              final initial = displayName.isEmpty
-                                  ? '?'
-                                  : displayName.characters.first;
-                              String? avatarUrl;
-                              if (member != null) {
-                                try {
-                                  avatarUrl = GlobalUtil().getImageURL(
-                                    userId,
-                                    member.avatar.trim().isEmpty
-                                        ? 'head.jpg'
-                                        : member.avatar.trim(),
-                                  );
-                                } catch (error) {
-                                  debugPrint('生成已读成员头像地址失败: $error');
-                                }
-                              }
-                              return ListTile(
-                                contentPadding: EdgeInsets.zero,
-                                leading: CircleAvatar(
-                                  backgroundColor: Colors.grey[200],
-                                  child: avatarUrl == null
-                                      ? Text(initial)
-                                      : ClipOval(
-                                          child: CachedNetworkImage(
-                                            cacheManager: AppImageCache.manager,
-                                            imageUrl: avatarUrl,
-                                            cacheKey: AppImageCache.cacheKey(
-                                              avatarUrl,
-                                            ),
-                                            width: 40,
-                                            height: 40,
-                                            fit: BoxFit.cover,
-                                            errorWidget:
-                                                (context, url, error) => Center(
-                                                  child: Text(initial),
-                                                ),
-                                          ),
-                                        ),
-                                ),
-                                title: Text(displayName),
-                                subtitle: displayName == userId
-                                    ? null
-                                    : Text(userId),
-                                trailing: Text(
-                                  _formatReadTime(readTimes[userId] ?? 0),
-                                  style: TextStyle(
-                                    color: Colors.grey[600],
-                                    fontSize: 13,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                  ),
-                ],
+                    ),
+                    title: Text(displayName),
+                    subtitle: Text(
+                      [
+                        if (displayName != userId) userId,
+                        _formatReadTime(readTimes[userId] ?? 0),
+                      ].join(' · '),
+                    ),
+                  );
+                },
               ),
-            ),
+        actions: [
+          AppModalAction(
+            secondary: true,
+            onPressed: () => Navigator.pop(context),
+            child: const Text('关闭'),
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 }
@@ -2436,11 +2012,7 @@ class GroupMessageBubble extends StatelessWidget {
     required this.onMention,
   });
 
-  Future<void> _showMessageActions(
-    BuildContext context,
-    Offset anchor, {
-    Rect? targetRect,
-  }) async {
+  Future<void> _showMessageActions(BuildContext context) async {
     final actions = <MessageActionItem>[
       if (message.messageType == MessageType.text)
         const MessageActionItem(
@@ -2448,9 +2020,12 @@ class GroupMessageBubble extends StatelessWidget {
           label: '复制',
           icon: Icons.copy_rounded,
         ),
-      if (message.messageType == MessageType.image ||
+      if ((message.messageType == MessageType.image &&
+              message.status != MessageStatus.sending &&
+              message.status != MessageStatus.failed) ||
           message.messageType == MessageType.video ||
           (message.messageType == MessageType.file &&
+              !message.isPrivacy &&
               !fileUploadFailed &&
               (fileUploadProgress == null || fileUploadProgress! >= 1)))
         MessageActionItem(
@@ -2471,14 +2046,12 @@ class GroupMessageBubble extends StatelessWidget {
     ];
     final action = await showMessageActionMenu(
       context: context,
-      anchor: anchor,
-      targetRect: targetRect,
       actions: actions,
     );
     if (!context.mounted || action == null) return;
     switch (action) {
       case MessageActionType.copy:
-        await Clipboard.setData(ClipboardData(text: message.content));
+        await Clipboard.setData(ClipboardData(text: pointPreview(message.content)));
       case MessageActionType.save:
         await _saveMedia(context);
       case MessageActionType.delete:
@@ -2508,7 +2081,7 @@ class GroupMessageBubble extends StatelessWidget {
       const saver = ChatMediaSaver();
       if (message.messageType == MessageType.image) {
         await saver.saveImage(
-          source: _resolveImageUrl(),
+          source: ChatImageSend.of(message)?.path ?? _resolveImageUrl(),
           fileName: message.content,
         );
       } else if (message.messageType == MessageType.video) {
@@ -2545,92 +2118,30 @@ class GroupMessageBubble extends StatelessWidget {
     }
   }
 
-  // 获取未读人数
-  int _getUnreadCount() {
-    return unreadCount;
-  }
-
-  int _getReadCount() {
-    final recipientCount = groupMembers.isEmpty
-        ? unreadCount
-        : groupMembers.length - 1;
-    final readCount = recipientCount - unreadCount;
-    return readCount < 0 ? 0 : readCount;
-  }
-
   // 旧版图片菜单，保留用于兼容历史页面结构。
   // ignore: unused_element
   void _showImageActions(BuildContext context) {
-    showModalBottomSheet(
+    showAppMenu<void>(
       context: context,
-      backgroundColor: Colors.transparent,
-      builder: (BuildContext context) {
-        return Container(
-          height: 200,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.only(
-              topLeft: Radius.circular(20),
-              topRight: Radius.circular(20),
-            ),
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // 保存按钮 - 最上面
-              Expanded(
-                child: GestureDetector(
-                  onTap: () {
-                    Navigator.of(context).pop();
-                    _saveImageToGallery(context);
-                  },
-                  child: Container(
-                    alignment: Alignment.center,
-                    child: Text(
-                      '保存',
-                      style: TextStyle(fontSize: 18, color: Colors.black),
-                    ),
-                  ),
-                ),
-              ),
-              Divider(height: 1),
-              // 删除按钮 - 中间
-              Expanded(
-                child: GestureDetector(
-                  onTap: () {
-                    Navigator.of(context).pop();
-                    _deleteImageMessage(context);
-                  },
-                  child: Container(
-                    alignment: Alignment.center,
-                    child: Text(
-                      '删除',
-                      style: TextStyle(fontSize: 18, color: Colors.red),
-                    ),
-                  ),
-                ),
-              ),
-              Divider(height: 1),
-              // 取消按钮 - 最下面
-              Expanded(
-                child: GestureDetector(
-                  onTap: () {
-                    Navigator.of(context).pop();
-                  },
-                  child: Container(
-                    alignment: Alignment.center,
-                    child: Text(
-                      '取消',
-                      style: TextStyle(fontSize: 18, color: Colors.black),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
+      title: '图片操作',
+      items: (sheet) => [
+        ListTile(
+          leading: const Icon(Icons.download_outlined),
+          title: const Text('保存'),
+          onTap: () {
+            Navigator.pop(sheet);
+            _saveImageToGallery(context);
+          },
+        ),
+        ListTile(
+          leading: const Icon(Icons.delete_outline, color: Colors.red),
+          title: const Text('删除', style: TextStyle(color: Colors.red)),
+          onTap: () {
+            Navigator.pop(sheet);
+            _deleteImageMessage(context);
+          },
+        ),
+      ],
     );
   }
 
@@ -2654,48 +2165,26 @@ class GroupMessageBubble extends StatelessWidget {
   // 显示文本上下文菜单
   // ignore: unused_element
   void _showTextContextMenu(BuildContext context) async {
-    final RenderBox renderBox = context.findRenderObject() as RenderBox;
-    final Offset offset = renderBox.localToGlobal(Offset.zero);
-    final Size size = renderBox.size;
-
-    // 显示菜单
-    final String? result = await showMenu(
+    final result = await showMessageActionMenu(
       context: context,
-      position: RelativeRect.fromLTRB(
-        offset.dx + size.width / 2,
-        offset.dy,
-        offset.dx + size.width / 2,
-        offset.dy,
-      ),
-      items: [
-        PopupMenuItem(
-          value: 'copy',
-          child: Row(
-            children: const [
-              Icon(Icons.copy, size: 18),
-              SizedBox(width: 8),
-              Text('复制'),
-            ],
-          ),
+      actions: const [
+        MessageActionItem(
+          type: MessageActionType.copy,
+          label: '复制',
+          icon: Icons.copy,
         ),
-        PopupMenuItem(
-          value: 'delete',
-          child: Row(
-            children: const [
-              Icon(Icons.delete, size: 18),
-              SizedBox(width: 8),
-              Text('删除'),
-            ],
-          ),
+        MessageActionItem(
+          type: MessageActionType.delete,
+          label: '删除',
+          icon: Icons.delete_outline,
         ),
       ],
     );
-
     // 处理菜单选择
-    if (result == 'copy') {
+    if (result == MessageActionType.copy) {
       // 复制文本到剪贴板
-      Clipboard.setData(ClipboardData(text: message.content));
-    } else if (result == 'delete') {
+      Clipboard.setData(ClipboardData(text: pointPreview(message.content)));
+    } else if (result == MessageActionType.delete) {
       // 删除消息
       // String receiver = message.isMe
       //     ? '' // 群聊消息不需要指定接收者
@@ -2778,11 +2267,7 @@ class GroupMessageBubble extends StatelessWidget {
                         message.messageType == MessageType.audio ||
                             message.messageType == MessageType.text
                         ? null
-                        : (details) => _showMessageActions(
-                            context,
-                            details.globalPosition,
-                            targetRect: messageActionTargetRect(context),
-                          ),
+                        : (_) => _showMessageActions(context),
                     child: switch (message.messageType) {
                       MessageType.text => _buildTextBubble(context),
                       MessageType.video => AppVideoPreview(
@@ -2818,6 +2303,11 @@ class GroupMessageBubble extends StatelessWidget {
                         onQuote: onQuote,
                       ),
                       MessageType.file => ChatFileMessage(
+                        privateMessageId: message.isPrivacy
+                            ? message.msgId
+                            : null,
+                        fallbackOwner:
+                            message.senderId ?? globalUtil.userName ?? '',
                         payload: ChatFilePayload.parse(message.content),
                         uploadProgress: fileUploadProgress,
                         uploadFailed: fileUploadFailed,
@@ -2866,13 +2356,18 @@ class GroupMessageBubble extends StatelessWidget {
               child: _buildMessageStatus(),
             ),
           // 未读消息提示
-          if (message.isMe && !message.isPrivacy) ...[
+          if (message.isMe &&
+              !message.isPrivacy &&
+              (message.messageType != MessageType.image ||
+                  (message.status != MessageStatus.sending &&
+                      message.status != MessageStatus.failed)) &&
+              message.groupReadTimes != null) ...[
             GestureDetector(
               onTap: onReadStatusTap,
               child: Padding(
                 padding: const EdgeInsets.only(top: 4, right: 50),
                 child: Text(
-                  '${_getReadCount()}人已读 · ${_getUnreadCount()}人未读',
+                  '${message.groupReadTimes!.length}人已读 · $unreadCount人未读',
                   style: const TextStyle(
                     fontSize: 10.5,
                     color: AppColors.primary,
@@ -2900,6 +2395,8 @@ class GroupMessageBubble extends StatelessWidget {
 
   // 构建文本气泡
   Widget _buildTextBubble(BuildContext context) {
+    final pointsCard = PointMessageCard.parse(message, group: true);
+    if (pointsCard != null) return pointsCard;
     final invite = GameInvite.parse(message.content);
     if (invite != null) {
       return GameInviteCard(invite, privateInvite: message.isPrivacy);
@@ -2957,26 +2454,15 @@ class GroupMessageBubble extends StatelessWidget {
 
   // 构建图片气泡
   Widget _buildImageBubble(BuildContext context) {
-    final imageUrl = _resolveImageUrl();
-    return GestureDetector(
-      onTap: () => showFullscreenPhoto(context, imageUrl),
-      child: PhotoPreview(
-        image: AppImageCache.provider(imageUrl),
-        placeholder: const SizedBox(width: 160, height: 120),
-        builder: (provider) => ChatImageBubble(
-          imageProvider: provider,
-          borderRadius: BorderRadius.only(
-            topLeft: const Radius.circular(16),
-            topRight: const Radius.circular(16),
-            bottomLeft: message.isMe
-                ? const Radius.circular(16)
-                : const Radius.circular(4),
-            bottomRight: message.isMe
-                ? const Radius.circular(4)
-                : const Radius.circular(16),
-          ),
-          maxWidth: MediaQuery.of(context).size.width * 0.6,
-        ),
+    return ChatPhotoMessage(
+      message: message,
+      remoteUrl: _resolveImageUrl,
+      maxWidth: MediaQuery.sizeOf(context).width * 0.6,
+      borderRadius: BorderRadius.only(
+        topLeft: const Radius.circular(16),
+        topRight: const Radius.circular(16),
+        bottomLeft: Radius.circular(message.isMe ? 16 : 4),
+        bottomRight: Radius.circular(message.isMe ? 4 : 16),
       ),
     );
   }
@@ -3011,6 +2497,13 @@ class GroupMessageBubble extends StatelessWidget {
 
   // 构建消息状态
   Widget _buildMessageStatus() {
+    if (message.messageType == MessageType.image &&
+        message.status == MessageStatus.sending) {
+      return const Text(
+        '发送中',
+        style: TextStyle(fontSize: 10, color: Colors.grey),
+      );
+    }
     switch (message.status) {
       case MessageStatus.sent:
         return Text('已发送', style: TextStyle(fontSize: 10, color: Colors.grey));

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter_base/core/config/app_config.dart';
 import 'package:dio/dio.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/material.dart';
@@ -206,7 +207,10 @@ class _AppVoiceMessageState extends State<AppVoiceMessage> {
 
   Future<void> _loadSource() async {
     if (!widget.cacheEnabled) {
-      await _player.setUrl(widget.source);
+      await _player.setUrl(
+        AppConfig.resourceUrl(widget.source),
+        headers: AppConfig.mediaHeaders(widget.source),
+      );
       _loadedSource = widget.source;
       return;
     }
@@ -308,11 +312,9 @@ class _AppVoiceMessageState extends State<AppVoiceMessage> {
     }
   }
 
-  Future<void> _showVoiceActions(Offset anchor, {Rect? targetRect}) async {
+  Future<void> _showVoiceActions() async {
     final action = await showMessageActionMenu(
       context: context,
-      anchor: anchor,
-      targetRect: targetRect,
       actions: [
         const MessageActionItem(
           type: MessageActionType.speaker,
@@ -390,10 +392,7 @@ class _AppVoiceMessageState extends State<AppVoiceMessage> {
     final foregroundColor = widget.isMe ? Colors.white : context.appTextPrimary;
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
-      onLongPressStart: (details) => _showVoiceActions(
-        details.globalPosition,
-        targetRect: messageActionTargetRect(context),
-      ),
+      onLongPressStart: (_) => _showVoiceActions(),
       child: Column(
         crossAxisAlignment: widget.isMe
             ? CrossAxisAlignment.end

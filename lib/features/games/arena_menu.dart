@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../../shared/widgets/app_modal.dart';
 
 enum _Action { settings, history, chat, leave }
 
@@ -23,25 +24,22 @@ class ArenaMenu extends StatelessWidget {
 
   static const _gold = Color(0xffffda92);
 
-  PopupMenuItem<_Action> _item(_Action action, IconData icon, String title) {
-    final color = action == _Action.leave ? const Color(0xffffb49f) : _gold;
-    return PopupMenuItem(
-      value: action,
-      height: 46,
-      child: Row(
-        children: [
-          Badge(
-            isLabelVisible: action == _Action.chat && unread,
-            backgroundColor: const Color(0xffff4545),
-            child: Icon(icon, size: 21, color: color),
-          ),
-          const SizedBox(width: 12),
-          Text(
-            title,
-            style: TextStyle(color: color, fontWeight: FontWeight.w600),
-          ),
-        ],
+  Widget _item(
+    BuildContext sheet,
+    _Action action,
+    IconData icon,
+    String title,
+  ) {
+    final color = action == _Action.leave
+        ? Theme.of(sheet).colorScheme.error
+        : null;
+    return ListTile(
+      leading: Badge(
+        isLabelVisible: action == _Action.chat && unread,
+        child: Icon(icon, color: color),
       ),
+      title: Text(title, style: TextStyle(color: color)),
+      onTap: () => Navigator.pop(sheet, action),
     );
   }
 
@@ -58,21 +56,11 @@ class ArenaMenu extends StatelessWidget {
             // Keep the hit area clear of the layout editor toolbar on short phones.
             top: math.max(50.0, h * .014 + portrait),
             left: edge,
-            child: PopupMenuButton<_Action>(
+            child: AppMenuButton<_Action>(
               tooltip: '对战菜单',
-              position: PopupMenuPosition.under,
-              color: const Color(0xfa121e37),
-              surfaceTintColor: Colors.transparent,
-              elevation: 8,
-              constraints: const BoxConstraints(minWidth: 128, maxWidth: 180),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-                side: const BorderSide(color: Color(0xffb79761)),
-              ),
-              onOpened: onOpen,
-              onCanceled: onClose,
+              onOpen: onOpen,
+              onClose: onClose,
               onSelected: (action) {
-                onClose();
                 switch (action) {
                   case _Action.settings:
                     onSettings();
@@ -84,13 +72,13 @@ class ArenaMenu extends StatelessWidget {
                     onLeave();
                 }
               },
-              itemBuilder: (_) => [
-                _item(_Action.settings, Icons.tune_rounded, '设置'),
-                _item(_Action.history, Icons.history_rounded, '对战记录'),
+              items: (sheet) => [
+                _item(sheet, _Action.settings, Icons.tune_rounded, '设置'),
+                _item(sheet, _Action.history, Icons.history_rounded, '对战记录'),
                 if (onChat != null)
-                  _item(_Action.chat, Icons.forum_outlined, '聊天'),
-                const PopupMenuDivider(height: 5),
-                _item(_Action.leave, Icons.logout_rounded, '离场'),
+                  _item(sheet, _Action.chat, Icons.forum_outlined, '聊天'),
+
+                _item(sheet, _Action.leave, Icons.logout_rounded, '离场'),
               ],
               child: SizedBox.square(
                 dimension: 44,

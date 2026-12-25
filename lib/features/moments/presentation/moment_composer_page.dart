@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../shared/widgets/app_modal.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_theme_context.dart';
 import '../data/moment_media_uploader.dart';
@@ -92,28 +93,23 @@ class _MomentComposerPageState extends State<MomentComposerPage> {
   }
 
   Future<void> _chooseMedia() async {
-    final choice = await showModalBottomSheet<String>(
+    final choice = await showAppMenu<String>(
       context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
-              title: const Text('选择图片'),
-              subtitle: const Text('最多9张'),
-              onTap: () => Navigator.pop(context, 'image'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.video_library_outlined),
-              title: const Text('选择视频'),
-              subtitle: const Text('单个视频不超过300MB'),
-              onTap: () => Navigator.pop(context, 'video'),
-            ),
-          ],
+      title: '添加到动态',
+      items: (context) => [
+        ListTile(
+          leading: const Icon(Icons.photo_library_outlined),
+          title: const Text('选择图片'),
+          subtitle: const Text('最多9张'),
+          onTap: () => Navigator.pop(context, 'image'),
         ),
-      ),
+        ListTile(
+          leading: const Icon(Icons.video_library_outlined),
+          title: const Text('选择视频'),
+          subtitle: const Text('单个视频不超过300MB'),
+          onTap: () => Navigator.pop(context, 'video'),
+        ),
+      ],
     );
     if (choice == 'image') await _pickImages();
     if (choice == 'video') await _pickVideo();
@@ -193,29 +189,20 @@ class _MomentComposerPageState extends State<MomentComposerPage> {
   }
 
   Future<void> _chooseVisibility() async {
-    final selected = await showModalBottomSheet<MomentVisibility>(
+    final selected = await showAppMenu<MomentVisibility>(
       context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const ListTile(
-              title: Text('谁可以看'),
-              subtitle: Text('后续接入后端时直接传递该可见范围'),
-            ),
-            ...MomentVisibility.values.map(
-              (visibility) => ListTile(
-                title: Text(_visibilityLabel(visibility)),
-                trailing: visibility == _visibility
-                    ? const Icon(Icons.check, color: AppColors.primary)
-                    : null,
-                onTap: () => Navigator.pop(context, visibility),
-              ),
-            ),
-          ],
+      title: '谁可以看',
+      items: (context) => [
+        ...MomentVisibility.values.map(
+          (visibility) => ListTile(
+            title: Text(_visibilityLabel(visibility)),
+            trailing: visibility == _visibility
+                ? const Icon(Icons.check, color: AppColors.primary)
+                : null,
+            onTap: () => Navigator.pop(context, visibility),
+          ),
         ),
-      ),
+      ],
     );
     if (selected != null && mounted) {
       setState(() => _visibility = selected);

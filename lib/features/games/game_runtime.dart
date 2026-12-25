@@ -110,6 +110,7 @@ class GameRuntime {
     'ling-steps.webp': 'image/webp',
     'ling-fx.webp': 'image/webp',
     'shen.js': 'application/javascript',
+    'shen.webp': 'image/webp',
     'shen-forms.webp': 'image/webp',
     'shen-walk.webp': 'image/webp',
     'shen-arts.webp': 'image/webp',
@@ -185,6 +186,7 @@ class GameRuntime {
     'tiles.js': 'application/javascript',
     'table.js': 'application/javascript',
     'table.css': 'text/css',
+    'app-modal.css': 'text/css',
     'moon.webp': 'image/webp',
     'players.webp': 'image/webp',
   };
@@ -206,6 +208,7 @@ class GameRuntime {
     'peer_link.js': 'application/javascript',
     'live_stream.js': 'application/javascript',
     'result.css': 'text/css',
+    'app-modal.css': 'text/css',
   };
   static const _files = {
     'game.html': 'text/html; charset=utf-8',

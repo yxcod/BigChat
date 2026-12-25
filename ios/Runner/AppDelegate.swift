@@ -1,3 +1,5 @@
+import QuickLook
+import CoreGraphics
 import Flutter
 import AVFoundation
 import MapKit
@@ -21,6 +23,24 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    engineBridge.applicationRegistrar.register(DocumentFactory(), withId: "com.yxcod.bigchat/document")
+    let preview = FlutterMethodChannel(name: "com.yxcod.bigchat/preview",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    preview.setMethodCallHandler { call, result in
+      guard let path = call.arguments as? String else { result(false); return }
+      let url = URL(fileURLWithPath: path)
+      result(QLPreviewController.canPreview(url as NSURL))
+    }
+    let pdfReader = FlutterMethodChannel(name: "com.yxcod.bigchat/pdf",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    pdfReader.setMethodCallHandler { call, result in
+      guard let args = call.arguments as? [String: Any], let path = args["path"] as? String
+      else { result(nil); return }
+      DispatchQueue.global(qos: .userInitiated).async {
+        let output = DocumentSurface.pdfPage(path, args["index"] as? Int)
+        DispatchQueue.main.async { result(output) }
+      }
+    }
     let channel = FlutterMethodChannel(
       name: "com.yxcod.bigchat/nearby_places",
       binaryMessenger: engineBridge.applicationRegistrar.messenger()
@@ -245,5 +265,79 @@ import UIKit
       if parts.last != value { parts.append(value) }
     }
     return parts.joined()
+  }
+}
+
+private final class DocumentFactory: NSObject, FlutterPlatformViewFactory {
+  func createArgsCodec() -> FlutterMessageCodec & NSObjectProtocol {
+    FlutterStandardMessageCodec.sharedInstance()
+  }
+
+  func create(withFrame frame: CGRect, viewIdentifier viewId: Int64,
+              arguments args: Any?) -> FlutterPlatformView {
+    DocumentSurface(frame: frame, path: args as? String ?? "")
+  }
+}
+
+// Embed the reader under Flutter's privacy gate, without a presentation or edit toolbar.
+private final class DocumentSurface: NSObject, FlutterPlatformView, QLPreviewControllerDataSource {
+  private let url: NSURL
+  private let reader = QLPreviewController()
+  private let surface = ReaderContainer()
+
+  init(frame: CGRect, path: String) {
+    url = URL(fileURLWithPath: path) as NSURL
+    super.init()
+    reader.dataSource = self
+    surface.frame = frame
+    surface.controller = reader
+  }
+
+  func view() -> UIView { surface }
+  func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+  func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem { url }
+
+  static func pdfPage(_ path: String, _ index: Int?) -> Any? {
+    guard let pdf = CGPDFDocument(URL(fileURLWithPath: path) as CFURL),
+          pdf.isUnlocked else { return nil }
+    guard let index = index else { return pdf.numberOfPages }
+    guard let page = pdf.page(at: index + 1) else { return nil }
+    var size = page.getBoxRect(.cropBox).size
+    if page.rotationAngle % 180 != 0 { size = CGSize(width: size.height, height: size.width) }
+    guard size.width > 0, size.height > 0 else { return nil }
+    let scale = min(1600 / size.width, 2300 / size.height)
+    let bounds = CGRect(x: 0, y: 0, width: max(1, size.width * scale), height: max(1, size.height * scale))
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    format.opaque = true
+    let data = UIGraphicsImageRenderer(bounds: bounds, format: format).pngData { renderer in
+      let ctx = renderer.cgContext
+      ctx.setFillColor(UIColor.white.cgColor)
+      ctx.fill(bounds)
+      ctx.translateBy(x: 0, y: bounds.height)
+      ctx.scaleBy(x: 1, y: -1)
+      ctx.concatenate(page.getDrawingTransform(.cropBox, rect: bounds, rotate: 0, preserveAspectRatio: true))
+      ctx.drawPDFPage(page)
+    }
+    return FlutterStandardTypedData(bytes: data)
+  }
+}
+
+private final class ReaderContainer: UIView {
+  weak var controller: UIViewController?
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    guard let child = controller else { return }
+    if window == nil {
+      child.willMove(toParent: nil)
+      child.view.removeFromSuperview()
+      child.removeFromParent()
+    } else if child.parent == nil, let parent = window?.rootViewController {
+      parent.addChild(child)
+      child.view.frame = bounds
+      child.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      addSubview(child.view)
+      child.didMove(toParent: parent)
+    }
   }
 }

@@ -56,7 +56,7 @@ tabs.forEach((tab,i)=>tab.onclick=()=>{
 });
 const sides=[$('one'),$('two')];
 const vitals=sides.map(el=>({
-  avatar:el.querySelector('i'),label:el.querySelector('b'),hp:el.querySelector('span'),
+  avatar:el.querySelector('i'),label:el.querySelector('b'),
   bar:el.querySelector('em'),rage:el.querySelector('s'),energy:el.querySelector('output'),
   cells:el.querySelector('.cells'),status:el.querySelector('.status'),wins:el.querySelectorAll('u')
 }));
@@ -214,7 +214,7 @@ function settings(){
     '<b>双铃牵月</b>　冷却 7 秒。甩辫拉近，束缚 1.2 秒，仍可格挡反击。↓＋牵月改为绊倒。满铃破普通格挡。<br>'+
     '<b>惊鸿连环腿</b>　冷却 5.5 秒。地面突进五踢，空中斜落重踏。对束缚目标和满铃时各加两踢。<br>'+
     '<b>绝技 · 万铃葬花</b>　首击抓住可控目标，腾空八踢后下砸，满铃追加落梅爆破。第四击命中可立即接绝技。':
-    hero.file==='pick_shen'?
+    hero.file==='shen'?
     '<b>沈行舟 · 四式</b>　第二剑选路。直接普攻长刺退敌，↑＋攻击挑空后可接踏风。微醺后＋攻击，第三剑命中穿身，第四剑回斩。<br>'+
     '<b>踏风</b>　清醒时使出醉影留痕，命中穿身，0.45 秒内再按回斩。饮酒后改为沧浪四剑，每剑 7 点伤害，四剑全部命中且未被格挡时，末剑追加 12 点。共用 4 秒冷却。<br>'+
     '<b>举杯邀月</b>　饮酒需 0.55 秒。首饮微醺 8 秒，间隔 2.5 秒可续饮。第二口进入酣醉后，饮酒冷却 15 秒。酣醉持续 5 秒，随后微醺 4 秒。<br>'+
@@ -374,7 +374,6 @@ function hud(t,display){
         v.avatar.style.backgroundColor=hero.color+'44';
       }
       text(v.label,(i===seat?'我 · ':'')+hero.name+(names[i]?'  '+names[i]:''));
-      text(v.hp,String(p.hp));
       const percent=(100*p.hp/(legacy?100:p.maxHp)).toFixed(2)+'%';
       if(v.bar.style.width!==percent)v.bar.style.width=percent;
       if(!legacy){
@@ -549,4 +548,10 @@ ArenaArt.loaded.then(()=>{
   host({type:'ready'});
   if(online&&!view?.closed&&(!view||view.winnerSeat===-2))live.start();
   if(visible)raf=requestAnimationFrame(loop);
-}).catch(()=>show('error','角色资源加载失败，请重新进入游戏'));
+},error=>{
+  console.error('Arena image load failed',error);
+  show('error','角色资源加载失败，请检查游戏安装包');
+}).catch(error=>{
+  console.error('Arena initialization failed',error);
+  show('error','擂台初始化失败');
+});

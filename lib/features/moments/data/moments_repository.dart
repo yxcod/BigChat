@@ -17,6 +17,12 @@ abstract class MomentsRepository {
     required String content,
   });
 
+  Future<void> deleteComment({
+    required String momentId,
+    required String commentId,
+    required String userId,
+  });
+
   Future<void> deleteMoment({required String momentId, required String userId});
 }
 
@@ -142,6 +148,25 @@ class LocalMomentsRepository implements MomentsRepository {
     );
     await _storage.save(_moments);
     return updated;
+  }
+
+  @override
+  Future<void> deleteComment({
+    required String momentId,
+    required String commentId,
+    required String userId,
+  }) async {
+    await _ensureLoaded();
+    _update(momentId, (moment) {
+      final comment = moment.comments.firstWhere(
+        (item) => item.id == commentId,
+      );
+      if (!moment.canDeleteComment(userId, comment)) {
+        throw StateError('无权删除这条评论');
+      }
+      return moment.withoutComment(commentId);
+    });
+    await _storage.save(_moments);
   }
 
   @override

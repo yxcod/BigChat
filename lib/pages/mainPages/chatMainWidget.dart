@@ -10,8 +10,7 @@ import '../../utils/WebSocketManager.dart';
 import '../../features/games/game_history.dart';
 import '../../features/chat/domain/chat_message_mapper.dart';
 import '../../model/messageModel.dart';
-import '../../app/theme/app_colors.dart';
-import '../../app/theme/app_theme_context.dart';
+import 'main_glass_navigation.dart';
 import '../../features/moments/application/moment_notification_center.dart';
 
 class BigchatMainPage extends StatefulWidget {
@@ -70,17 +69,6 @@ class _BigchatMainPageState extends State<BigchatMainPage>
           }
         });
       }
-
-      // 检查是否有被移除群聊的信号
-      final ModalRoute<dynamic>? route = ModalRoute.of(context);
-      if (route != null && route.settings.arguments != null) {
-        final arguments = route.settings.arguments as Map<String, dynamic>;
-        if (arguments.containsKey('isRemovedFromGroup') &&
-            arguments['isRemovedFromGroup'] == true) {
-          // 显示被移除群聊的弹窗提示
-          _showRemovedFromGroupDialog();
-        }
-      }
     });
   }
 
@@ -110,33 +98,6 @@ class _BigchatMainPageState extends State<BigchatMainPage>
         unawaited(GameHistory.instance.syncAll(pendingOnly: true));
       }
     }
-  }
-
-  // 显示被移除群聊的弹窗提示
-  void _showRemovedFromGroupDialog() {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) {
-        return AlertDialog(
-          title: Text('提示'),
-          content: Text(
-            (ModalRoute.of(context)?.settings.arguments
-                        as Map<String, dynamic>?)?['message']
-                    ?.toString() ??
-                '您已被移出该群聊',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.of(context).pop();
-              },
-              child: Text('确定'),
-            ),
-          ],
-        );
-      },
-    );
   }
 
   // 不再在chatMainWidget中直接加载聊天记录，而是由chatPage在获取会话列表后负责加载
@@ -199,135 +160,20 @@ class _BigchatMainPageState extends State<BigchatMainPage>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      extendBody: true,
       body: IndexedStack(index: _currentIndex, children: _pages),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: _currentIndex,
-        onTap: (int index) {
-          FocusManager.instance.primaryFocus?.unfocus();
-          GlobalUtil().isOnChatTab = (index == 0);
-          setState(() {
-            _currentIndex = index;
-          });
-        },
-        type: BottomNavigationBarType.fixed,
-        backgroundColor: context.appSurface,
-        elevation: 0,
-        selectedItemColor: AppColors.primary,
-        unselectedItemColor: context.appTextSecondary,
-        selectedFontSize: 12,
-        unselectedFontSize: 12,
-        selectedLabelStyle: const TextStyle(fontWeight: FontWeight.w600),
-        items: [
-          BottomNavigationBarItem(
-            icon: _buildNavigationIcon(
-              icon: Icons.chat_bubble_outline_rounded,
-              selected: false,
-              unreadCount: _totalUnreadCount,
-            ),
-            activeIcon: _buildNavigationIcon(
-              icon: Icons.chat_bubble_rounded,
-              selected: true,
-              unreadCount: _totalUnreadCount,
-            ),
-            label: '聊天',
-          ),
-          BottomNavigationBarItem(
-            icon: _buildNavigationIcon(
-              icon: Icons.person_outline_rounded,
-              selected: false,
-            ),
-            activeIcon: _buildNavigationIcon(
-              icon: Icons.person_rounded,
-              selected: true,
-            ),
-            label: '好友',
-          ),
-          BottomNavigationBarItem(
-            icon: _buildNavigationIcon(
-              icon: Icons.account_circle_outlined,
-              selected: false,
-              showDot: _momentNotificationCenter.hasUnread,
-            ),
-            activeIcon: _buildNavigationIcon(
-              icon: Icons.account_circle_rounded,
-              selected: true,
-              showDot: _momentNotificationCenter.hasUnread,
-            ),
-            label: '我的',
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildNavigationIcon({
-    required IconData icon,
-    required bool selected,
-    int unreadCount = 0,
-    bool showDot = false,
-  }) {
-    return SizedBox(
-      width: 52,
-      height: 34,
-      child: Stack(
-        clipBehavior: Clip.none,
-        alignment: Alignment.center,
-        children: [
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            width: 48,
-            height: 32,
-            decoration: BoxDecoration(
-              color: selected ? const Color(0xFFEAF8F0) : Colors.transparent,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(
-              icon,
-              size: 23,
-              color: selected ? AppColors.primary : context.appTextSecondary,
-            ),
-          ),
-          if (unreadCount > 0)
-            Positioned(
-              top: -1,
-              right: -1,
-              child: Container(
-                key: const ValueKey('main_chat_unread_badge'),
-                constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
-                padding: const EdgeInsets.symmetric(horizontal: 5),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: AppColors.danger,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: context.appSurface, width: 1.5),
-                ),
-                child: Text(
-                  unreadCount > 99 ? '99+' : unreadCount.toString(),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
-                    height: 1,
-                  ),
-                ),
-              ),
-            )
-          else if (showDot)
-            Positioned(
-              top: 1,
-              right: 2,
-              child: Container(
-                key: const ValueKey('main_moment_unread_dot'),
-                width: 10,
-                height: 10,
-                decoration: BoxDecoration(
-                  color: AppColors.danger,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: context.appSurface, width: 1.5),
-                ),
-              ),
-            ),
-        ],
+      bottomNavigationBar: Offstage(
+        offstage: MediaQuery.viewInsetsOf(context).bottom > 0,
+        child: MainGlassNavigation(
+          currentIndex: _currentIndex,
+          unreadCount: _totalUnreadCount,
+          hasNewMoments: _momentNotificationCenter.hasUnread,
+          onSelected: (index) {
+            FocusManager.instance.primaryFocus?.unfocus();
+            GlobalUtil().isOnChatTab = index == 0;
+            if (_currentIndex != index) setState(() => _currentIndex = index);
+          },
+        ),
       ),
     );
   }

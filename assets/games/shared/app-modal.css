@@ -1,0 +1,54 @@
+/* Match the two Flutter modal layouts inside the local game WebViews.
+   The full-screen hero picker and the battle HUD are deliberately excluded. */
+dialog#panel, #shade article, #overlay:not(.select) #panel, .round-result .plaque {
+  box-sizing:border-box; color-scheme:dark;
+  --paper:#f4f7f6; --cream:#f4f7f6; --muted:#b7c3c3; --line:#3b4748;
+  background:#20282b; color:var(--paper); border:0; border-radius:20px;
+  width:min(352px,calc(100vw - 44px)); max-height:92vh; overflow:auto;
+  padding:22px; font:400 15px/1.62 system-ui,sans-serif;
+  box-shadow:0 12px 46px #0004; overscroll-behavior:contain; overflow-wrap:anywhere;
+}
+dialog#panel::backdrop, #shade, #overlay:not(.select), .round-result {background:#080e128a}
+dialog#panel h2, #shade article h1, #overlay:not(.select) #panel h1, .round-result .plaque strong {
+  margin:0 0 14px; text-align:center; font:600 19px/1.42 system-ui,sans-serif;
+  color:var(--paper); text-shadow:none; letter-spacing:normal;
+}
+dialog#panel p, #shade article p, #overlay:not(.select) #panel p, .round-result .plaque p {
+  font-size:15px; line-height:1.62; color:#d6dade; margin:10px 0;
+}
+.round-result .plaque::before {display:none}
+dialog#panel #actions {display:flex; flex-wrap:wrap; gap:10px; margin-top:18px}
+dialog#panel #actions button {flex:1 1 96px}
+dialog#panel :is(button,select), #shade #panel button,
+#overlay:not(.select) #panel button, .round-result .plaque button {
+  min-height:44px; padding:9px 13px; background:#343e42; color:#f4f7f6;
+  font:500 15px/1.4 system-ui,sans-serif; border:0; border-radius:11px; box-shadow:none;
+}
+dialog#panel #actions :is(.accent,.primary,button:only-child), #shade #panel .gold,
+#overlay:not(.select) #panel :is(button.primary,[aria-pressed=true]), .round-result .plaque button {
+  background:#04804a; color:white; font-weight:600;
+}
+#shade #panel .gold[data-new]:only-of-type {margin-inline:4px}
+#shade[data-sheet] {align-items:flex-end; padding:0}
+#overlay.settings {align-items:end; padding:0}
+dialog#panel[data-sheet], #shade[data-sheet] article, #overlay.settings #panel {
+  width:min(100vw,600px); max-width:100%; margin:auto auto 0;
+  border-radius:24px 24px 0 0; padding:10px 22px max(16px,env(safe-area-inset-bottom));
+}
+dialog#panel[data-sheet]::before, #shade[data-sheet] article::before, #overlay.settings #panel::before {
+  content:""; display:block; width:36px; height:4px; border-radius:4px;
+  margin:0 auto 14px; background:#50595c;
+}
+dialog#panel[data-sheet] h2, #shade[data-sheet] article h1, #overlay.settings #panel h1 {
+  text-align:left; font-size:20px;
+}
+#overlay.settings #panel .moves b, #shade article .positive {color:#72e4ad}
+#shade article .negative {color:#ff9b9b}
+#overlay.settings #panel .routes button {font-size:13px; padding:6px 2px; margin:0; white-space:normal}
+#shade[data-sheet] #panel button[data-close], #overlay.settings #panel button[data-back] {
+  display:block; margin:14px auto 0; width:100%;
+}
+@media(max-height:400px) {
+  dialog#panel, #shade article, #overlay:not(.select) #panel {padding-block:12px}
+  #overlay.settings #panel button, #shade #panel button {padding:6px 10px; min-height:40px}
+}

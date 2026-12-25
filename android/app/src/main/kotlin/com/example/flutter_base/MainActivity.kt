@@ -25,8 +25,86 @@ class MainActivity : FlutterActivity() {
     private var pendingFileExportSource: File? = null
     private val fileExportExecutor = Executors.newSingleThreadExecutor()
 
+    private var pushClicks: MethodChannel? = null
+    private var pendingChat: Map<String, String>? = null
+
+    private fun captureChat(source: Intent?) {
+        if (source?.action != "com.yxcod.bigchat.OPEN_CHAT") return
+        if (source.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        // Only forward typed chat identifiers. Never accept routes, links or commands.
+        val owner = source.getStringExtra("bcOwner")
+        val peer = source.getStringExtra("bcPeer")
+        val group = source.getStringExtra("bcGroup")?.toLongOrNull()
+        pendingChat = when {
+            group != null && group > 0 -> mapOf("eventType" to "groupMessage", "groupId" to group.toString())
+            !owner.isNullOrEmpty() && peer != null && peer.matches(Regex("[A-Za-z0-9_.-]{1,128}")) ->
+                mapOf("eventType" to "privateMessage", "senderId" to peer, "recipientId" to owner)
+            else -> null
+        }
+        source.removeExtra("bcOwner")
+        source.removeExtra("bcPeer")
+        source.removeExtra("bcGroup")
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        captureChat(intent)
+        if (pendingChat != null) pushClicks?.invokeMethod("available", null)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        captureChat(intent)
+        pushClicks = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.yxcod.bigchat/push_click")
+        pushClicks?.setMethodCallHandler { call, result ->
+            if (call.method == "take") {
+                val chat = pendingChat
+                pendingChat = null
+                result.success(chat)
+            } else result.notImplemented()
+        }
+        AndroidUpdate.attach(this, MethodChannel(flutterEngine.dartExecutor.binaryMessenger, AndroidUpdate.CHANNEL))
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.yxcod.bigchat/sdk")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "pushKey") result.success(getString(R.string.bigchat_push_key))
+                else result.notImplemented()
+            }
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+        MethodChannel(messenger, "com.yxcod.bigchat/pdf", io.flutter.plugin.common.StandardMethodCodec.INSTANCE,
+            messenger.makeBackgroundTaskQueue()).setMethodCallHandler { call, result ->
+            try {
+                val path = requireNotNull(call.argument<String>("path"))
+                val index = call.argument<Int>("index")
+                android.os.ParcelFileDescriptor.open(File(path),
+                    android.os.ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+                    android.graphics.pdf.PdfRenderer(descriptor).use { pdf ->
+                        if (index == null) {
+                            result.success(pdf.pageCount)
+                        } else {
+                            pdf.openPage(index).use { page ->
+                                val scale = minOf(1600.0 / page.width, 2300.0 / page.height)
+                                val bitmap = android.graphics.Bitmap.createBitmap(
+                                    (page.width * scale).toInt().coerceAtLeast(1),
+                                    (page.height * scale).toInt().coerceAtLeast(1),
+                                    android.graphics.Bitmap.Config.ARGB_8888)
+                                try {
+                                    bitmap.eraseColor(android.graphics.Color.WHITE)
+                                    page.render(bitmap, null, null,
+                                        android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                    val bytes = java.io.ByteArrayOutputStream()
+                                    bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bytes)
+                                    result.success(bytes.toByteArray())
+                                } finally {
+                                    bitmap.recycle()
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                result.error("pdf", "无法读取 PDF 页面", null)
+            }
+        }
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "com.yxcod.bigchat/baidu_lbs_setup",
@@ -212,6 +290,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        pushClicks?.setMethodCallHandler(null)
+        pushClicks = null
         pendingFileExportResult?.error("activity_destroyed", "文件保存已中断", null)
         clearPendingFileExport()
         fileExportExecutor.shutdownNow()

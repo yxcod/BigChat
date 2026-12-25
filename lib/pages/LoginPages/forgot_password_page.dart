@@ -6,21 +6,21 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_theme_context.dart';
 
 typedef PasswordResetter =
-    Future<int> Function(String userName, String newPassword);
-
-String passwordSecurityCodeForDate(DateTime date) {
-  final value =
-      '${date.year.toString().padLeft(4, '0')}'
-      '${date.month.toString().padLeft(2, '0')}'
-      '${date.day.toString().padLeft(2, '0')}';
-  return value.split('').reversed.join();
-}
+    Future<int> Function(
+      String userName,
+      String newPassword,
+      String securityCode,
+    );
 
 class ForgotPasswordPage extends StatefulWidget {
-  const ForgotPasswordPage({super.key, this.passwordResetter, this.now});
+  const ForgotPasswordPage({
+    super.key,
+    this.passwordResetter,
+    this.requestCode,
+  });
 
   final PasswordResetter? passwordResetter;
-  final DateTime Function()? now;
+  final Future<int> Function(String account)? requestCode;
 
   @override
   State<ForgotPasswordPage> createState() => _ForgotPasswordPageState();
@@ -35,7 +35,40 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
   bool _passwordVisible = false;
   bool _submitting = false;
 
-  DateTime get _currentDate => (widget.now ?? DateTime.now).call();
+  bool _requesting = false;
+  bool _requested = false;
+
+  Future<void> _getCode() async {
+    if (_requesting || _submitting) return;
+    final account = _accountController.text.trim();
+    if (account.isEmpty) {
+      _showMessage('请先输入账号');
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    setState(() => _requesting = true);
+    try {
+      final status = await (widget.requestCode ?? requestRecoveryCodeApi)(
+        account,
+      );
+      if (!mounted || account != _accountController.text.trim()) return;
+      setState(() => _requested = status == 100);
+      if (status != 100) _showMessage(_errorMessage(status));
+    } catch (_) {
+      if (mounted) _showMessage('申请失败，请检查网络连接');
+    } finally {
+      if (mounted) setState(() => _requesting = false);
+    }
+  }
+
+  String _errorMessage(int status) => switch (status) {
+    102 => '账号不存在或不可用，请检查后重试',
+    103 => '安全码错误，请核对后重试',
+    104 => '安全码已过期或未申请，请重新获取',
+    105 => '安全码错误次数过多，请在本次申请满15分钟后重新获取',
+    106 => '请求过于频繁，请稍后再试',
+    _ => '操作失败，请重新获取安全码后重试',
+  };
 
   @override
   void dispose() {
@@ -53,9 +86,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
   String? _validateSecurityCode(String? value) {
     final input = (value ?? '').trim();
     if (input.isEmpty) return '请输入安全码';
-    if (input != passwordSecurityCodeForDate(_currentDate)) {
-      return '安全码错误 请联系管理员';
-    }
+    if (input.length != 4) return '请输入4位安全码';
     return null;
   }
 
@@ -67,7 +98,11 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
 
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
-    if (_submitting || !(_formKey.currentState?.validate() ?? false)) return;
+    if (_requesting ||
+        _submitting ||
+        !(_formKey.currentState?.validate() ?? false)) {
+      return;
+    }
 
     setState(() => _submitting = true);
     try {
@@ -75,18 +110,20 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
       final code = await resetter(
         _accountController.text.trim(),
         _newPasswordController.text,
+        _securityCodeController.text,
       );
       if (!mounted) return;
 
       if (code == 100) {
         Navigator.pop(context, true);
-      } else if (code == 102) {
-        _showMessage('账号不存在，请检查后重试');
       } else {
-        _showMessage('密码修改失败，请稍后重试');
+        if (code == 104 || code == 105 || code == 101) {
+          setState(() => _requested = false);
+          _securityCodeController.clear();
+        }
+        _showMessage(_errorMessage(code));
       }
-    } catch (error) {
-      debugPrint('找回密码失败：$error');
+    } catch (_) {
       if (mounted) _showMessage('密码修改失败，请检查网络连接');
     } finally {
       if (mounted) setState(() => _submitting = false);
@@ -173,12 +210,26 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                       ),
                       const SizedBox(height: 34),
                       _buildFormCard(),
+                      const SizedBox(height: 12),
+                      Text(
+                        _requested
+                            ? '申请已提交，请联系管理员获取安全码。自首次申请起 15 分钟内有效，重复申请不会延长有效期。'
+                            : '请先申请，再联系管理员获取 4 位安全码。安全码有效期为 15 分钟。',
+                        style: TextStyle(
+                          height: 1.5,
+                          color: _requested
+                              ? AppColors.primary
+                              : context.appTextSecondary,
+                        ),
+                      ),
                       const SizedBox(height: 30),
                       SizedBox(
                         height: 52,
                         child: ElevatedButton(
                           key: const Key('forgot_password_submit_button'),
-                          onPressed: _submitting ? null : _submit,
+                          onPressed: _submitting || _requesting
+                              ? null
+                              : _submit,
                           style: ElevatedButton.styleFrom(
                             elevation: 0,
                             shape: RoundedRectangleBorder(
@@ -271,6 +322,10 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
             hint: '请输入账号',
             icon: Icons.person_outline_rounded,
             validator: _validateAccount,
+            onChanged: (_) {
+              _securityCodeController.clear();
+              if (_requested) setState(() => _requested = false);
+            },
             textInputAction: TextInputAction.next,
             autofillHints: const [AutofillHints.username],
           ),
@@ -279,14 +334,25 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
             key: const Key('forgot_password_security_code_field'),
             controller: _securityCodeController,
             label: '安全码',
-            hint: '请输入8位安全码',
+            hint: '4位数字',
+            suffix: TextButton(
+              key: const Key('request_recovery_code'),
+              onPressed: _requesting || _submitting ? null : _getCode,
+              child: Text(
+                _requesting
+                    ? '申请中…'
+                    : _requested
+                    ? '重新获取'
+                    : '获取安全码',
+              ),
+            ),
             icon: Icons.verified_user_outlined,
             validator: _validateSecurityCode,
             keyboardType: TextInputType.number,
             textInputAction: TextInputAction.next,
             inputFormatters: [
               FilteringTextInputFormatter.digitsOnly,
-              LengthLimitingTextInputFormatter(8),
+              LengthLimitingTextInputFormatter(4),
             ],
           ),
           _RecoveryDivider(color: context.appDivider),
@@ -363,6 +429,7 @@ class _RecoveryField extends StatelessWidget {
     this.obscureText = false,
     this.suffix,
     this.onFieldSubmitted,
+    this.onChanged,
   });
 
   final TextEditingController controller;
@@ -377,6 +444,7 @@ class _RecoveryField extends StatelessWidget {
   final bool obscureText;
   final Widget? suffix;
   final ValueChanged<String>? onFieldSubmitted;
+  final ValueChanged<String>? onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -389,6 +457,7 @@ class _RecoveryField extends StatelessWidget {
       obscureText: obscureText,
       validator: validator,
       onFieldSubmitted: onFieldSubmitted,
+      onChanged: onChanged,
       style: TextStyle(color: context.appTextPrimary, fontSize: 16),
       decoration: InputDecoration(
         labelText: label,

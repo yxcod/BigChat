@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../shared/widgets/app_modal.dart';
 import '../../api/delete_chat_history_api.dart';
 import '../../api/getFriendRequestsAPI.dart';
 import '../../app/theme/app_colors.dart';
@@ -107,23 +108,23 @@ class _FriendSettingsPageState extends State<FriendSettingsPage> {
   }
 
   Future<void> _deleteChatHistory() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppSheet<bool>(
+      useRootNavigator: true,
       context: context,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => AppSheet(
         title: const Text('删除聊天记录'),
-        content: const Text(
-          '删除后你将无法再查看当前历史记录，但不会影响对方保存的聊天记录。双方都删除后，服务器才会永久清理对应记录。确定继续吗？',
-        ),
+        content: const AppGuide([
+          (Icons.chat_bubble_outline_rounded, '我的记录', '删除后，你将无法再查看这些聊天记录。'),
+          (Icons.person_outline_rounded, '对方的记录', '这不会影响对方保存的聊天记录。'),
+          (Icons.cloud_outlined, '服务器上的记录', '双方都删除后，服务器才会永久清理对应记录。'),
+        ]),
         actions: [
-          TextButton(
+          AppModalAction(
             onPressed: () => Navigator.pop(dialogContext, false),
             child: const Text('取消'),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
-            ),
+          AppModalAction(
+            destructive: true,
             onPressed: () => Navigator.pop(dialogContext, true),
             child: const Text('删除'),
           ),
@@ -162,21 +163,18 @@ class _FriendSettingsPageState extends State<FriendSettingsPage> {
   }
 
   Future<void> _deleteFriend() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => AppDialog(
         title: const Text('删除好友'),
         content: const Text('确定要删除该好友吗？'),
         actions: [
-          TextButton(
+          AppModalAction(
             onPressed: () => Navigator.pop(dialogContext, false),
             child: const Text('取消'),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
-            ),
+          AppModalAction(
+            destructive: true,
             onPressed: () => Navigator.pop(dialogContext, true),
             child: const Text('确认'),
           ),
@@ -219,24 +217,25 @@ class _FriendSettingsPageState extends State<FriendSettingsPage> {
   }
 
   Future<void> _blockFriend() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppSheet<bool>(
+      useRootNavigator: true,
       context: context,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => AppSheet(
         title: const Text('加入黑名单'),
-        content: const Text(
-          '加入后将解除好友关系，双方不能私聊、发起好友申请、查看对方动态、空间和点评内容。共同群聊不受影响。确定继续吗？',
-        ),
+        content: const AppGuide([
+          (Icons.person_remove_outlined, '解除好友关系', '双方将无法私聊，也不能向对方发起好友申请。'),
+          (Icons.visibility_off_outlined, '限制互相访问', '双方将无法查看对方的动态、空间和点评内容。'),
+          (Icons.groups_outlined, '共同群聊不受影响', '你们仍可在共同加入的群里聊天。'),
+        ]),
         actions: [
-          TextButton(
+          AppModalAction(
             onPressed: () => Navigator.pop(dialogContext, false),
             child: const Text('取消'),
           ),
-          TextButton(
+          AppModalAction(
+            destructive: true,
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text(
-              '加入黑名单',
-              style: TextStyle(color: AppColors.danger),
-            ),
+            child: const Text('加入黑名单'),
           ),
         ],
       ),

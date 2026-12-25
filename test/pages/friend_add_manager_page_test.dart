@@ -5,6 +5,66 @@ import 'package:flutter_base/pages/friendManage/friendAddManagerPage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('最近消息优先使用添加时间，忽略无效、未来及满72小时的记录', () {
+    const now = 1797600000000;
+    const window = 72 * 3600000;
+    RecentFriendModel read(Object? time) =>
+        RecentFriendModel.fromJSON({'status': 1, 'addTime': time});
+    expect(read(null).isRecentAt(now), isFalse);
+    expect(
+      RecentFriendModel.fromJSON({'addTime': now}).isRecentAt(now),
+      isTrue,
+    );
+    expect(
+      RecentFriendModel.fromJSON({
+        'status': 1,
+        'createTime': now - window - 1,
+        'updateTime': now,
+      }).isRecentAt(now),
+      isFalse,
+    );
+    expect(read('bad').isRecentAt(now), isFalse);
+    expect(read(now + 1).isRecentAt(now), isFalse);
+    expect(read(now - window).isRecentAt(now), isFalse);
+    expect(read(now - window + 1).isRecentAt(now), isTrue);
+    expect(
+      RecentFriendModel.fromJSON({
+        'status': 1,
+        'addTime': (now - window) ~/ 1000,
+        'updateTime': now,
+      }).isRecentAt(now),
+      isFalse,
+    );
+  });
+
+  testWidgets('最近消息仅展示三天内的处理结果，点击不弹窗', (tester) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FriendAddManagerPage(
+          autoLoad: false,
+          initialRecentFriends: [
+            RecentFriendModel(
+              userName: 'a',
+              nickName: '已过期',
+              addTime: now - 72 * 3600000,
+            ),
+            RecentFriendModel(
+              userName: 'b',
+              nickName: '新朋友',
+              addTime: now - 49 * 3600000,
+            ),
+          ],
+        ),
+      ),
+    );
+    expect(find.text('已过期'), findsNothing);
+    expect(find.textContaining('2天前'), findsOneWidget);
+    await tester.tap(find.text('新朋友'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
   test('最近消息可以解析申请方收到的拒绝状态', () {
     final message = RecentFriendModel.fromJSON({
       'id': 88,
@@ -101,7 +161,8 @@ void main() {
     );
 
     expect(find.text('最近消息'), findsOneWidget);
-    expect(find.text('对方拒绝了你的好友申请 · 刚刚'), findsOneWidget);
+    expect(find.text('对方拒绝了你的好友申请'), findsOneWidget);
+    expect(find.text('刚刚'), findsOneWidget);
     expect(find.text('已拒绝'), findsOneWidget);
   });
 
@@ -134,6 +195,10 @@ void main() {
 
     expect(find.text('已拒绝'), findsOneWidget);
     expect(find.textContaining('你已拒绝对方的好友申请'), findsOneWidget);
+    expect(
+      tester.getCenter(find.text('16小时前')).dx,
+      closeTo(tester.getCenter(find.text('已拒绝')).dx, 1),
+    );
     expect(tester.takeException(), isNull);
   });
 

@@ -1,3 +1,4 @@
+import '../features/chat/domain/history_pager.dart';
 import '../model/messageModel.dart';
 import '../utils/http.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +9,8 @@ Future<List<MessageModel>> getChatMessagesApi({
   required String conversationId,
   required String userName,
   int? count,
+  HistoryPager? pager,
+  bool older = false,
 }) async {
   try {
     Response response = await HttpUtil().post(
@@ -16,6 +19,7 @@ Future<List<MessageModel>> getChatMessagesApi({
         'conversationId': conversationId,
         'userName': userName,
         'limit': count,
+        ...?pager?.cursor(older: older),
       },
     );
     final mapData = response.data as Map<String, dynamic>;
@@ -34,6 +38,11 @@ Future<List<MessageModel>> getChatMessagesApi({
       return timeA.compareTo(timeB);
     });
 
+    pager?.accept(
+      mapData,
+      messages.map((m) => m.msgId ?? 0).toList(),
+      older: older,
+    );
     return messages;
   } on DioException catch (e) {
     debugPrint('获取最近聊天记录POST失败：${e.error}');

@@ -72,4 +72,50 @@ void main() {
     expect(find.text('输入栏'), findsOneWidget);
     expect(find.text('照片/视频'), findsOneWidget);
   });
+
+  testWidgets('私聊六个入口对齐，星贝和快传各自回调', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    ChatMoreActionType? result;
+    var transfers = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ChatMoreActionsSheet(
+            pointsLabel: '赠送星贝',
+            onSelected: (type) => result = type,
+            onTransfer: () => transfers++,
+          ),
+        ),
+      ),
+    );
+    Offset center(String label) => tester.getCenter(find.text(label));
+    expect(center('赠送星贝').dx, center('拍摄').dx);
+    expect(center('快速传输').dx, center('位置').dx);
+    expect(center('赠送星贝').dy, center('文件').dy);
+    expect(center('快速传输').dy, center('文件').dy);
+    expect(find.byType(ListTile), findsNothing);
+    await tester.tap(find.text('赠送星贝'));
+    expect(result, ChatMoreActionType.points);
+    await tester.tap(find.text('快速传输'));
+    expect(transfers, 1);
+  });
+
+  testWidgets('群聊第二行居中且没有快传入口', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: Scaffold(
+          body: ChatMoreActionsSheet(pointsLabel: '星贝福袋', onSelected: (_) {}),
+        ),
+      ),
+    );
+    expect(find.text('快速传输'), findsNothing);
+    expect(
+      tester.getCenter(find.text('星贝福袋')).dx +
+          tester.getCenter(find.text('文件')).dx,
+      800,
+    );
+  });
 }

@@ -1,3 +1,5 @@
+import 'package:flutter_base/core/config/app_config.dart';
+
 class AppMediaUrl {
   const AppMediaUrl._();
 
@@ -10,7 +12,7 @@ class AppMediaUrl {
   }) {
     final uri = Uri.tryParse(content);
     if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https')) {
-      return content;
+      return AppConfig.resourceUrl(content);
     }
 
     final normalizedSender = senderId?.trim() ?? '';
@@ -23,9 +25,10 @@ class AppMediaUrl {
 }
 
 String privacyAwareMediaUrl(String url, {required bool privacy}) {
+  url = AppConfig.resourceUrl(url);
   if (!privacy || url.isEmpty) return url;
   final uri = Uri.parse(url);
   return uri
-      .replace(queryParameters: {...uri.queryParameters, 'privacy': '1'})
+      .replace(queryParameters: {...uri.queryParametersAll, 'privacy': '1'})
       .toString();
 }

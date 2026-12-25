@@ -18,7 +18,6 @@ Future<UserInfoModel> getUserInfoApi(String userName) async {
       '/api/user/userInfo',
       data: {'userName': userName},
     );
-    //debugPrint('POST请求成功：${response.data}');
     final mapData = response.data as Map<String, dynamic>;
 
     // 检查后端返回的code值
@@ -65,7 +64,6 @@ Future<int> updateUserInfoApi(UserInfoModel userInfo) async {
       data: requestData,
     );
 
-    debugPrint('更新用户信息请求成功：${response.data}');
     final mapData = response.data as Map<String, dynamic>;
     // 解析并返回code值，默认为-1表示解析失败
     return JsonValueParser.intValue(mapData['code'], fallback: -1);
@@ -95,7 +93,6 @@ Future<int> changePasswordApi(
       data: requestData,
     );
 
-    debugPrint('更改密码请求成功：${response.data}');
     final mapData = response.data as Map<String, dynamic>;
     // 解析并返回code值，默认为-1表示解析失败
     return JsonValueParser.intValue(mapData['code'], fallback: -1);
@@ -106,17 +103,26 @@ Future<int> changePasswordApi(
   }
 }
 
-// 忘记密码页面使用的密码重置接口。安全码由前端页面校验，接口只接收账号和新密码。
-Future<int> resetPasswordApi(String userName, String newPassword) async {
-  try {
-    final response = await HttpUtil().post(
-      '/api/user/passwordReset',
-      data: {'userName': userName, 'newPassword': newPassword},
-    );
-    final mapData = response.data as Map<String, dynamic>;
-    return JsonValueParser.intValue(mapData['code'], fallback: -1);
-  } on DioException catch (error) {
-    debugPrint('重置密码请求失败：${error.error}');
-    throw Exception(error.error);
-  }
+Future<int> requestRecoveryCodeApi(String userName) async {
+  final response = await HttpUtil().post(
+    '/api/user/requestRecoveryCode',
+    data: {'userName': userName},
+  );
+  return JsonValueParser.intValue(response.data['code'], fallback: -1);
+}
+
+Future<int> resetPasswordApi(
+  String userName,
+  String newPassword,
+  String securityCode,
+) async {
+  final response = await HttpUtil().post(
+    '/api/user/recoverPassword',
+    data: {
+      'userName': userName,
+      'newPassword': newPassword,
+      'securityCode': securityCode,
+    },
+  );
+  return JsonValueParser.intValue(response.data['code'], fallback: -1);
 }

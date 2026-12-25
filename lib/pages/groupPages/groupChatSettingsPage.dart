@@ -1,8 +1,9 @@
+import '../../shared/widgets/app_modal.dart';
+import '../../shared/widgets/user_avatar.dart';
 import 'dart:io';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:dio/dio.dart';
 import 'groupMembersPage.dart';
 import '../../model/groupMemberModel.dart';
@@ -164,14 +165,14 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
                 }
 
                 // 显示成功提示
-                showDialog(
+                showAppDialog(
                   context: context,
                   builder: (context) {
-                    return AlertDialog(
+                    return AppDialog(
                       title: Text('提示'),
                       content: Text('群头像已更新'),
                       actions: [
-                        TextButton(
+                        AppModalAction(
                           onPressed: () => Navigator.pop(context),
                           child: Text('确定'),
                         ),
@@ -185,14 +186,14 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
             } catch (e) {
               print('更新群头像失败: $e');
               // 显示错误提示
-              showDialog(
+              showAppDialog(
                 context: context,
                 builder: (context) {
-                  return AlertDialog(
+                  return AppDialog(
                     title: Text('提示'),
                     content: Text('更新群头像失败: $e'),
                     actions: [
-                      TextButton(
+                      AppModalAction(
                         onPressed: () => Navigator.pop(context),
                         child: Text('确定'),
                       ),
@@ -203,14 +204,14 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
             }
           } else {
             // 显示失败提示
-            showDialog(
+            showAppDialog(
               context: context,
               builder: (context) {
-                return AlertDialog(
+                return AppDialog(
                   title: Text('提示'),
                   content: Text('群头像上传失败'),
                   actions: [
-                    TextButton(
+                    AppModalAction(
                       onPressed: () => Navigator.pop(context),
                       child: Text('确定'),
                     ),
@@ -223,14 +224,14 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
       } catch (e) {
         if (mounted) {
           // 显示错误提示
-          showDialog(
+          showAppDialog(
             context: context,
             builder: (context) {
-              return AlertDialog(
+              return AppDialog(
                 title: Text('提示'),
                 content: Text('上传失败: $e'),
                 actions: [
-                  TextButton(
+                  AppModalAction(
                     onPressed: () => Navigator.pop(context),
                     child: Text('确定'),
                   ),
@@ -415,11 +416,10 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
         _groupInfoTimer?.cancel();
         // 用户不在群成员列表中，说明已被移除出群聊
         if (mounted) {
-          // 导航到主界面并传递被移除群聊的信号，同时清除导航栈
+          // 返回主界面，通过系统通知查看移群原因
           Navigator.of(context).pushNamedAndRemoveUntil(
             '/mainWidget',
             (route) => false, // 清除所有路由，使mainWidget成为根页面
-            arguments: {'isRemovedFromGroup': true},
           );
         }
         return;
@@ -643,18 +643,19 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
 
   void _exitGroup() {
     // 实现退出群聊功能
-    showDialog(
+    showAppDialog(
       context: context,
       builder: (context) {
-        return AlertDialog(
+        return AppDialog(
           title: Text('退出群聊'),
           content: Text('确定要退出该群聊吗？退出后将不再接收群消息。'),
           actions: [
-            TextButton(
+            AppModalAction(
               onPressed: () => Navigator.pop(context),
               child: Text('取消'),
             ),
-            TextButton(
+            AppModalAction(
+              destructive: true,
               onPressed: () async {
                 Navigator.pop(context);
 
@@ -689,14 +690,14 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
                 } catch (e) {
                   print('退出群聊失败: $e');
                   // 显示错误提示
-                  showDialog(
+                  showAppDialog(
                     context: context,
                     builder: (context) {
-                      return AlertDialog(
+                      return AppDialog(
                         title: Text('提示'),
                         content: Text('退出群聊失败: $e'),
                         actions: [
-                          TextButton(
+                          AppModalAction(
                             onPressed: () => Navigator.pop(context),
                             child: Text('确定'),
                           ),
@@ -706,7 +707,7 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
                   );
                 }
               },
-              child: Text('确定', style: TextStyle(color: Colors.red)),
+              child: Text('确定'),
             ),
           ],
         );
@@ -715,21 +716,18 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
   }
 
   void _showDeleteChatHistoryDialog() {
-    showDialog(
+    showAppDialog(
       context: context,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => AppDialog(
         title: Text('删除群聊记录'),
         content: Text('将永久删除该群在服务器和本机保存的全部聊天记录，所有群成员均无法再查看。确定继续吗？'),
         actions: [
-          TextButton(
+          AppModalAction(
             onPressed: () => Navigator.pop(dialogContext),
             child: Text('取消'),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
-            ),
+          AppModalAction(
+            destructive: true,
             onPressed: () async {
               Navigator.pop(dialogContext);
               final currentUserName = globalUtil.userName ?? '';
@@ -905,37 +903,10 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
               children: [
                 Container(
                   margin: EdgeInsets.only(right: 12.0),
-                  child: CachedNetworkImage(
-                    cacheManager: AppImageCache.manager,
-                    width: 60.0,
-                    height: 60.0,
+                  child: UserAvatar(
                     imageUrl: _groupAvatar,
-                    cacheKey: AppImageCache.cacheKey(_groupAvatar),
-                    imageBuilder: (context, imageProvider) => Container(
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        image: DecorationImage(
-                          image: imageProvider,
-                          fit: BoxFit.cover,
-                        ),
-                      ),
-                    ),
-                    placeholder: (context, url) => Container(
-                      width: 60.0,
-                      height: 60.0,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Colors.grey[200],
-                      ),
-                    ),
-                    errorWidget: (context, url, error) => Container(
-                      width: 60.0,
-                      height: 60.0,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Colors.grey[200],
-                      ),
-                    ),
+                    radius: 30,
+                    isGroup: true,
                   ),
                 ),
                 Expanded(
@@ -1042,62 +1013,12 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
                           margin: EdgeInsets.only(right: 16.0),
                           child: Column(
                             children: [
-                              CachedNetworkImage(
-                                cacheManager: AppImageCache.manager,
-                                width: 40.0,
-                                height: 40.0,
-                                imageUrl: _avatarCache.containsKey(member['id'])
-                                    ? _avatarCache[member['id']]!
-                                    : member['avatar'],
-                                cacheKey: AppImageCache.cacheKey(
-                                  _avatarCache.containsKey(member['id'])
-                                      ? _avatarCache[member['id']]!
-                                      : member['avatar'],
-                                ),
-                                imageBuilder: (context, imageProvider) =>
-                                    Container(
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        image: DecorationImage(
-                                          image: imageProvider,
-                                          fit: BoxFit.cover,
-                                        ),
-                                      ),
-                                    ),
-                                placeholder: (context, url) => Container(
-                                  width: 40.0,
-                                  height: 40.0,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    image:
-                                        _avatarCache.containsKey(member['id'])
-                                        ? DecorationImage(
-                                            image: AppImageCache.provider(
-                                              _avatarCache[member['id']]!,
-                                            ),
-                                            fit: BoxFit.cover,
-                                          )
-                                        : null,
-                                    color: Colors.grey[200],
-                                  ),
-                                ),
-                                errorWidget: (context, url, error) => Container(
-                                  width: 40.0,
-                                  height: 40.0,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    image:
-                                        _avatarCache.containsKey(member['id'])
-                                        ? DecorationImage(
-                                            image: AppImageCache.provider(
-                                              _avatarCache[member['id']]!,
-                                            ),
-                                            fit: BoxFit.cover,
-                                          )
-                                        : null,
-                                    color: Colors.grey[200],
-                                  ),
-                                ),
+                              UserAvatar(
+                                imageUrl:
+                                    _avatarCache[member['id']] ??
+                                    member['avatar'] ??
+                                    '',
+                                radius: 20,
                               ),
                               SizedBox(height: 4.0),
                               Text(

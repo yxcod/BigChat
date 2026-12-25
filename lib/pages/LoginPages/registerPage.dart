@@ -28,6 +28,8 @@ class _RegisterPageState extends State<RegisterPage> {
   bool _isPasswordVisible = false;
   bool _isConfirmPasswordVisible = false;
   bool _isRegistering = false;
+  bool _agreementAccepted = false;
+  bool _showConsentError = false;
 
   @override
   void dispose() {
@@ -73,6 +75,10 @@ class _RegisterPageState extends State<RegisterPage> {
     FocusScope.of(context).unfocus();
     if (!(_formKey.currentState?.validate() ?? false) || _isRegistering) return;
 
+    if (!_agreementAccepted) {
+      setState(() => _showConsentError = true);
+      return;
+    }
     setState(() => _isRegistering = true);
     try {
       final handler = widget.registerHandler ?? _requestRegister;
@@ -187,7 +193,17 @@ class _RegisterPageState extends State<RegisterPage> {
                         ),
                         const SizedBox(height: 34),
                         _buildFormCard(),
-                        const SizedBox(height: 30),
+                        const SizedBox(height: 12),
+                        AgreementConsent(
+                          prefix: 'register',
+                          accepted: _agreementAccepted,
+                          showError: _showConsentError,
+                          onChanged: (value) => setState(() {
+                            _agreementAccepted = value;
+                            _showConsentError = false;
+                          }),
+                        ),
+                        const SizedBox(height: 12),
                         SizedBox(
                           height: 52,
                           child: ElevatedButton(
@@ -242,36 +258,6 @@ class _RegisterPageState extends State<RegisterPage> {
                                 style: TextStyle(
                                   color: AppColors.primary,
                                   fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 26),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              '注册即表示你同意',
-                              style: TextStyle(
-                                color: context.appTextSecondary,
-                                fontSize: 12,
-                              ),
-                            ),
-                            TextButton(
-                              key: const Key('register_user_agreement_link'),
-                              onPressed: () => showUserAgreementDialog(context),
-                              style: TextButton.styleFrom(
-                                minimumSize: const Size(0, 40),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 2,
-                                ),
-                              ),
-                              child: const Text(
-                                '《用户协议》',
-                                style: TextStyle(
-                                  fontSize: 12,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),

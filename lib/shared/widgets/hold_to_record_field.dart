@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/media/voice_message.dart';
 import '../../app/theme/app_theme_context.dart';
+import 'chat_keyboard.dart';
 
 class HoldToRecordField extends StatefulWidget {
   const HoldToRecordField({
@@ -232,7 +233,8 @@ class _HoldToRecordFieldState extends State<HoldToRecordField> {
                       enabled: widget.enabled && !_starting && !_recording,
                       onChanged: widget.onChanged,
                       onSubmitted: widget.onSubmitted,
-                      onTap: widget.focusNode.requestFocus,
+                      onTapOutside: (_) =>
+                          dismissChatKeyboard(context, widget.focusNode),
                       enableInteractiveSelection: true,
                       enableSuggestions: true,
                       autocorrect: true,

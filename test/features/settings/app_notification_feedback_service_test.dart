@@ -10,6 +10,32 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   SharedPreferences.setMockInitialValues({});
 
+  test('游戏邀请私聊和群聊只预览名称，保留原始入房链接', () async {
+    final service = AppNotificationFeedbackService(
+      loadSettings: () async => const AppSettings(
+        vibrationEnabled: false,
+        bannerEnabled: true,
+        messageSoundEnabled: false,
+      ),
+      isGroupMuted: (_) async => false,
+    );
+    const content =
+        '[游戏邀请] 全信对决\nbigchat://game/arena/c88a0d98-b66f-4fc5-8201-6a9b64b9e2b0?players=1&capacity=2';
+    for (final group in [false, true]) {
+      final event = ChatRealtimeEvent.parse({
+        'type': group ? 'groupChat' : 'message',
+        'sendUserId': 'inviter',
+        'senderName': '小明',
+        if (group) 'groupId': 123456,
+        'msgContent': content,
+        'msgType': 1,
+      });
+      final notice = await service.handle(event, appIsForeground: true);
+      expect(notice?.body, group ? '小明：[游戏邀请] 全信对决' : '[游戏邀请] 全信对决');
+      expect(event.content, content);
+    }
+  });
+
   test(
     'incoming message follows vibration sound and banner settings',
     () async {

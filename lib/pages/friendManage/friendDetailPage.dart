@@ -55,6 +55,7 @@ class _FriendDetailPageState extends State<FriendDetailPage>
   bool _isLoadingMoments = true;
   bool _momentLoadFailed = false;
   UserSpaceData? _space;
+  bool _loadingCover = true;
   late String _signature;
   late String _remark;
   late String _avatar;
@@ -127,8 +128,8 @@ class _FriendDetailPageState extends State<FriendDetailPage>
   }
 
   Future<void> _loadSpaceProfile() async {
-    if (_targetUserName.isEmpty) return;
     try {
+      if (_targetUserName.isEmpty) return;
       if (widget.spaceLoader == null && (_globalUtil.token ?? '').isEmpty) {
         return;
       }
@@ -141,6 +142,8 @@ class _FriendDetailPageState extends State<FriendDetailPage>
       }
     } catch (_) {
       // A missing space or old server must not hide the base profile.
+    } finally {
+      if (mounted) setState(() => _loadingCover = false);
     }
   }
 
@@ -284,7 +287,7 @@ class _FriendDetailPageState extends State<FriendDetailPage>
               left: 0,
               right: 0,
               height: header + 24,
-              child: SpaceCover(imageUrl: customCover),
+              child: SpaceCover(imageUrl: customCover, loading: _loadingCover),
             ),
             if (customCover.isNotEmpty || context.isDarkMode)
               Positioned(
@@ -662,15 +665,17 @@ class _FriendDetailPageState extends State<FriendDetailPage>
                         height: double.infinity,
                       )
                     : GestureDetector(
-                        onTap: () =>
-                            showFullscreenPhoto(context, previewImages[index]),
+                        onTap: () => showFullscreenPhoto(
+                          context,
+                          previewImages[index],
+                          thumbnailSide: 320,
+                        ),
                         child: ClipRRect(
                           key: ValueKey('friend_moment_preview_image_$index'),
                           borderRadius: BorderRadius.circular(10),
                           child: PhotoPreview(
-                            image: AppImageCache.provider(
-                              previewImages[index],
-                            ),
+                            thumbnailSide: 320,
+                            image: AppImageCache.provider(previewImages[index]),
                             fit: BoxFit.cover,
                             errorBuilder: (_, _, _) => ColoredBox(
                               color: Colors.grey[200]!,

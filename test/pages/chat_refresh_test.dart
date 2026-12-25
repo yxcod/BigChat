@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_base/api/groupChatRecordAPI.dart';
 import 'package:flutter_base/features/chat/data/conversation_snapshot_store.dart';
+import 'package:flutter_base/features/lan/lan_history.dart';
+import 'package:flutter_base/features/lan/lan_transfer.dart';
 import 'package:flutter_base/model/conversationModel.dart';
 import 'package:flutter_base/model/groupConversationModel.dart';
 import 'package:flutter_base/pages/mainPages/chatPage.dart';
@@ -41,7 +43,9 @@ void main() {
     cache = Directory.systemTemp.createTempSync('conversation_refresh_');
     binding.defaultBinaryMessenger.setMockMethodCallHandler(
       channel,
-      (call) async => call.method == 'getApplicationDocumentsDirectory'
+      (call) async =>
+          call.method == 'getApplicationDocumentsDirectory' ||
+              call.method == 'getApplicationSupportDirectory'
           ? cache.path
           : Completer<String>().future,
     );
@@ -96,6 +100,12 @@ void main() {
       MaterialApp(
         home: Chatpage(
           chatList: cached,
+          loadNotices: (_) async => {
+            'code': 100,
+            'latest': 0,
+            'read': 0,
+            'rows': [],
+          },
           loadPrivate: private,
           loadGroupChats:
               groups ?? (_) async => parseGroupConversations({'code': 101}),
@@ -255,7 +265,19 @@ void main() {
       });
       await tester.pump();
       expect(find.text('old chat'), findsOneWidget);
-      await tester.runAsync(() => global.removeFriendAndChat('bob'));
+      await tester.runAsync(() async {
+        final history = LanHistory('alice', 'bob');
+        final source = await File('${cache.path}/sample').writeAsString('abc');
+        final local = await history.save(
+          source,
+          const Offer('sample', 3, 0),
+          true,
+        );
+        expect(await local.file.exists(), true);
+        await global.removeFriendAndChat('bob');
+        expect(await local.file.exists(), false);
+        expect(await source.exists(), true);
+      });
       slow.complete([privateRow]);
       await tester.pump();
       await tester.pump();

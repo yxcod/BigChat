@@ -107,7 +107,7 @@ const Arena = (() => {
       moves:[moveSpec('弦音护心',Wave,12,155,0,240),moveSpec('春江花月',Wave,0,155,0,480),
              moveSpec('离魂曲',Wave,5,155,0),moveSpec('九霄凤鸣',Storm,8,240,0)],
       ultimate:'悬空 4 秒 · 长按攻击连奏，↓＋攻击蓄力凤凰绝响'},
-    {file:'pick_shen',name:'沈行舟',role:'醉剑',style:'举杯入醉，剑影穿身',color:'#72f9e1',hp:235,speed:6,punch:10,tempo:17,
+    {file:'shen',name:'沈行舟',role:'醉剑',style:'举杯入醉，剑影穿身',color:'#72f9e1',hp:235,speed:6,punch:10,tempo:17,
       moves:[moveSpec('踏风',Wave,16,0,0,240),moveSpec('饮酒',Wave,0,0,0,150),
              moveSpec('醉卧流云',Wave,26,182,0,150),moveSpec('一剑横江',Wave,52,500,0)],
       ultimate:'酣醉满怒时↓＋大招，首刺命中断月'},

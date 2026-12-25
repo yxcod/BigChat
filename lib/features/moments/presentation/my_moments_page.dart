@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
+import '../../../shared/widgets/app_modal.dart';
 import '../../../app/theme/app_colors.dart';
 import '../../../app/theme/app_theme_context.dart';
 import '../../../core/cache/app_image_cache.dart';
@@ -25,6 +26,7 @@ import '../../user_space/data/space_cover_uploader.dart';
 import '../../user_space/data/user_space_repository.dart';
 import '../../user_space/domain/user_space.dart';
 import '../../user_space/presentation/space_message_management_page.dart';
+import '../../user_space/presentation/space_content_actions.dart';
 import '../data/moments_repository.dart';
 import '../data/server_moments_repository.dart';
 import '../domain/moment.dart';
@@ -82,6 +84,13 @@ class _MyMomentsPageState extends State<MyMomentsPage> {
   List<Moment> _moments = const [];
   UserSpaceData? _space;
   final Set<String> _deletingMomentIds = {};
+  final _deletingComments = <String>{};
+  StreamSubscription<(String, String)>? _commentRemovals;
+  late final String _viewerId;
+  int _spaceRequest = 0;
+  int _momentsRequest = 0;
+  String? _olderCursor;
+  bool _loadingOlder = false;
   bool _isLoading = true;
   bool _isLoadingSpace = true;
   bool _isUpdatingCover = false;
@@ -102,20 +111,38 @@ class _MyMomentsPageState extends State<MyMomentsPage> {
         widget.spaceRepository ??
         (_repository is LocalMomentsRepository
             ? InMemoryUserSpaceRepository(
-                currentUserName: _isOwner ? _userId : 'viewer',
+                currentUserName: _isOwner
+                    ? _userId
+                    : (global.userName ?? 'viewer'),
                 initialData: UserSpaceData(
                   ownerUserName: _userId,
                   isOwner: _isOwner,
                 ),
               )
             : ServerUserSpaceRepository());
+    _viewerId = _spaceRepository.currentUserName;
+    if (_repository is ServerMomentsRepository) {
+      _commentRemovals = _repository.commentRemovals.listen(
+        (ids) => _removeComment(ids.$1, ids.$2),
+      );
+    }
+    if (_isOwner && _spaceRepository is ServerUserSpaceRepository) {
+      final cover = _spaceRepository.cachedOwnCover(_userId);
+      if (cover.isNotEmpty) {
+        _space = UserSpaceData(
+          ownerUserName: _userId,
+          isOwner: true,
+          coverImageUrl: cover,
+        );
+      }
+    }
     _coverUploader = widget.coverUploader ?? ServerSpaceCoverUploader();
     _notificationCenter =
         widget.notificationCenter ?? MomentNotificationCenter.instance;
     _notificationCenter.addListener(_handleNotificationChanged);
     if (_isOwner) unawaited(_notificationCenter.initialize());
-    _loadMoments();
     _loadSpace();
+    _loadMoments();
   }
 
   void _handleNotificationChanged() {
@@ -161,27 +188,48 @@ class _MyMomentsPageState extends State<MyMomentsPage> {
   }
 
   Future<void> _loadMoments() async {
-    if (_repository case final CachedMomentsReader cachedRepository) {
-      final cached = await cachedRepository.loadCachedMoments(_userId);
-      if (mounted && cached.isNotEmpty) {
-        setState(() {
-          _moments = _filterMoments(cached);
-          _isLoading = false;
-        });
-      }
+    final request = ++_momentsRequest;
+    var received = false;
+    if (_moments.isEmpty && _repository is CachedMomentsReader) {
+      // A slow local snapshot must not delay the network request or replace
+      // fresher results if it finishes last.
+      unawaited(() async {
+        try {
+          final cached = await (_repository as CachedMomentsReader)
+              .loadCachedMoments(_userId);
+          if (!mounted ||
+              received ||
+              request != _momentsRequest ||
+              cached.isEmpty) {
+            return;
+          }
+          setState(() {
+            _moments = _filterMoments(cached);
+            _isLoading = false;
+          });
+        } catch (_) {
+          // Cache is optional. The request below reports any network error.
+        }
+      }());
     }
     try {
       final loadedMoments = widget.allowPublishing
           ? await _repository.fetchOwnMoments(_userId)
           : await _repository.fetchUserMoments(_userId);
-      final moments = _filterMoments(loadedMoments);
-      if (!mounted) return;
+      if (!mounted || request != _momentsRequest) return;
+      received = true;
       setState(() {
-        _moments = moments;
+        _olderCursor =
+            _isOwner &&
+                _repository is ServerMomentsRepository &&
+                loadedMoments.length >= 50
+            ? loadedMoments.last.id
+            : null;
+        _moments = _filterMoments(loadedMoments);
         _isLoading = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || request != _momentsRequest) return;
       setState(() => _isLoading = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -189,6 +237,37 @@ class _MyMomentsPageState extends State<MyMomentsPage> {
           duration: const Duration(seconds: 2),
         ),
       );
+    }
+  }
+
+  Future<void> _loadOlder() async {
+    final before = _olderCursor;
+    final revision = _momentsRequest;
+    if (before == null ||
+        _loadingOlder ||
+        _repository is! ServerMomentsRepository) {
+      return;
+    }
+    setState(() => _loadingOlder = true);
+    try {
+      final items = await _repository.earlierOwnMoments(_userId, before);
+      if (!mounted || revision != _momentsRequest) return;
+      final seen = _moments.map((m) => m.id).toSet();
+      _moments = [
+        ..._moments,
+        ..._filterMoments(items).where((m) => seen.add(m.id)),
+      ];
+      _olderCursor = items.length == 50 && items.last.id != before
+          ? items.last.id
+          : null;
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('加载动态失败，请重试')));
+      }
+    } finally {
+      if (mounted) setState(() => _loadingOlder = false);
     }
   }
 
@@ -201,17 +280,18 @@ class _MyMomentsPageState extends State<MyMomentsPage> {
   }
 
   Future<void> _loadSpace() async {
+    final request = ++_spaceRequest;
     try {
       final space = await _spaceRepository.fetchSpace(_userId);
-      if (!mounted) return;
+      if (!mounted || request != _spaceRequest) return;
       setState(() {
         _space = space;
         _isLoadingSpace = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || request != _spaceRequest) return;
       setState(() {
-        _space = UserSpaceData(ownerUserName: _userId, isOwner: _isOwner);
+        _space ??= UserSpaceData(ownerUserName: _userId, isOwner: _isOwner);
         _isLoadingSpace = false;
       });
     }
@@ -291,17 +371,26 @@ class _MyMomentsPageState extends State<MyMomentsPage> {
   }
 
   Future<void> _manageMessages() async {
-    if (!_isOwner) return;
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => SpaceMessageManagementPage(
           repository: _spaceRepository,
           ownerUserName: _userId,
           initialMessages: _space?.messages ?? const [],
+          onDeleted: (id) {
+            if (!mounted || _space == null) return;
+            _spaceRequest++;
+            setState(
+              () => _space = _space!.copyWith(
+                messages: _space!.messages
+                    .where((item) => item.id != id)
+                    .toList(),
+              ),
+            );
+          },
         ),
       ),
     );
-    await _loadSpace();
   }
 
   void _openReviews() {
@@ -328,6 +417,7 @@ class _MyMomentsPageState extends State<MyMomentsPage> {
   @override
   void dispose() {
     _notificationCenter.removeListener(_handleNotificationChanged);
+    _commentRemovals?.cancel();
     _scrollController.dispose();
     super.dispose();
   }
@@ -350,7 +440,7 @@ class _MyMomentsPageState extends State<MyMomentsPage> {
     try {
       final updated = await _repository.toggleLike(
         momentId: moment.id,
-        userId: _userId,
+        userId: _viewerId,
       );
       _replaceMoment(updated);
     } catch (error) {
@@ -366,58 +456,47 @@ class _MyMomentsPageState extends State<MyMomentsPage> {
 
   Future<void> _openCommentComposer(Moment moment) async {
     var commentDraft = '';
-    final content = await showModalBottomSheet<String>(
+    final content = await showAppSheet<String>(
       context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (context) => Padding(
-        padding: EdgeInsets.fromLTRB(
-          16,
-          0,
-          16,
-          MediaQuery.viewInsetsOf(context).bottom + 16,
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(
-              child: TextFormField(
-                key: const Key('moment_comment_field'),
-                autofocus: true,
-                minLines: 1,
-                maxLines: 4,
-                maxLength: 200,
-                onChanged: (value) => commentDraft = value,
-                decoration: InputDecoration(
-                  hintText: '评论这条动态……',
-                  filled: true,
-                  fillColor: context.appSearchBackground,
-                  counterText: '',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(20),
-                    borderSide: BorderSide.none,
-                  ),
-                ),
-              ),
+      builder: (context) => AppSheet(
+        title: const Text('发表评论'),
+        content: TextFormField(
+          key: const Key('moment_comment_field'),
+          autofocus: true,
+          minLines: 1,
+          maxLines: 4,
+          maxLength: 200,
+          onChanged: (value) => commentDraft = value,
+          decoration: InputDecoration(
+            hintText: '评论这条动态……',
+            filled: true,
+            fillColor: context.appSearchBackground,
+            counterText: '',
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(20),
+              borderSide: BorderSide.none,
             ),
-            const SizedBox(width: 10),
-            FilledButton(
-              onPressed: () {
-                final value = commentDraft.trim();
-                if (value.isNotEmpty) Navigator.pop(context, value);
-              },
-              child: const Text('发送'),
-            ),
-          ],
+          ),
         ),
+        actions: [
+          AppModalAction(
+            onPressed: () {
+              final value = commentDraft.trim();
+              if (value.isNotEmpty) Navigator.pop(context, value);
+            },
+            child: const Text('发送'),
+          ),
+        ],
       ),
     );
     if (content == null || content.isEmpty) return;
     try {
       final updated = await _repository.addComment(
         momentId: moment.id,
-        userId: _userId,
-        displayName: _displayName,
+        userId: _viewerId,
+        displayName: _viewerId == _userId
+            ? _displayName
+            : (GlobalUtil().userInfoModel.nickName ?? _viewerId),
         content: content,
       );
       _replaceMoment(updated);
@@ -441,22 +520,73 @@ class _MyMomentsPageState extends State<MyMomentsPage> {
     });
   }
 
+  void _removeComment(String momentId, String commentId) {
+    if (!mounted) return;
+    final index = _moments.indexWhere((m) => m.id == momentId);
+    if (index < 0) return;
+    final current = _moments[index];
+    final next = current.withoutComment(commentId);
+    if (!identical(next, current)) _replaceMoment(next);
+  }
+
+  Future<void> _deleteComment(Moment moment, MomentComment comment) async {
+    if (!moment.canDeleteComment(_viewerId, comment) ||
+        !_deletingComments.add(comment.id)) {
+      return;
+    }
+    try {
+      final confirmed = await confirmSpaceDeletion(
+        context,
+        kind: '评论',
+        author: comment.displayName,
+        content: comment.content,
+      );
+      if (!mounted ||
+          !confirmed ||
+          _spaceRepository.currentUserName != _viewerId) {
+        return;
+      }
+      await _repository.deleteComment(
+        momentId: moment.id,
+        commentId: comment.id,
+        userId: _viewerId,
+      );
+      _removeComment(moment.id, comment.id);
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('评论已删除')));
+      }
+    } catch (error) {
+      if (!mounted) return;
+      final unavailable = error is MomentsApiException && error.code == 103;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(unavailable ? '评论已不存在或无权删除，请刷新后重试' : '评论删除失败，请稍后重试'),
+        ),
+      );
+    } finally {
+      _deletingComments.remove(comment.id);
+    }
+  }
+
   Future<void> _deleteMoment(Moment moment) async {
     if (_deletingMomentIds.contains(moment.id)) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => AppDialog(
         title: const Text('删除这条动态？'),
         content: const Text('动态、点赞、评论和媒体记录都会被删除，此操作无法撤销。'),
         actions: [
-          TextButton(
+          AppModalAction(
             onPressed: () => Navigator.pop(dialogContext, false),
             child: const Text('取消'),
           ),
-          FilledButton(
+          AppModalAction(
+            destructive: true,
             key: const Key('confirm_delete_moment_button'),
             onPressed: () => Navigator.pop(dialogContext, true),
-            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+
             child: const Text('删除'),
           ),
         ],
@@ -509,7 +639,9 @@ class _MyMomentsPageState extends State<MyMomentsPage> {
             )
           : null,
       body: RefreshIndicator(
-        onRefresh: _loadMoments,
+        onRefresh: () async {
+          await Future.wait([_loadMoments(), _loadSpace()]);
+        },
         child: CustomScrollView(
           controller: _scrollController,
           physics: const AlwaysScrollableScrollPhysics(),
@@ -572,7 +704,7 @@ class _MyMomentsPageState extends State<MyMomentsPage> {
                 hasScrollBody: false,
                 child: Center(child: CircularProgressIndicator()),
               )
-            else if (_moments.isEmpty)
+            else if (_moments.isEmpty && _olderCursor == null)
               SliverFillRemaining(
                 hasScrollBody: false,
                 child: _EmptyMoments(
@@ -584,12 +716,22 @@ class _MyMomentsPageState extends State<MyMomentsPage> {
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
                 sliver: SliverList.separated(
-                  itemCount: _moments.length,
+                  itemCount: _moments.length + (_olderCursor == null ? 0 : 1),
                   separatorBuilder: (_, _) => const SizedBox(height: 10),
                   itemBuilder: (context, index) {
+                    if (index == _moments.length) {
+                      return TextButton(
+                        onPressed: _loadingOlder ? null : _loadOlder,
+                        child: Text(_loadingOlder ? '加载中…' : '查看更早动态'),
+                      );
+                    }
                     final moment = _moments[index];
                     return _MomentCard(
+                      key: ValueKey('moment-card-${moment.id}'),
                       moment: moment,
+                      viewer: _viewerId,
+                      onDeleteComment: (comment) =>
+                          _deleteComment(moment, comment),
                       onLike: () => _toggleLike(moment),
                       onComment: () => _openCommentComposer(moment),
                       onDelete: widget.allowPublishing
@@ -661,7 +803,7 @@ class _SpaceProfileHeader extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                SpaceCover(imageUrl: coverImageUrl),
+                SpaceCover(imageUrl: coverImageUrl, loading: loadingSpace),
                 const DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
@@ -676,7 +818,22 @@ class _SpaceProfileHeader extends StatelessWidget {
                 if (coverImageUrl.trim().isNotEmpty)
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
-                    onTap: () => showFullscreenPhoto(context, coverImageUrl),
+                    onTap: () => showFullscreenPhoto(
+                      context,
+                      coverImageUrl,
+                      thumbnailSide: 960,
+                    ),
+                  ),
+                if (!isOwner && messages.isNotEmpty)
+                  Positioned(
+                    right: 14,
+                    top: 12,
+                    child: _CoverActionButton(
+                      key: const Key('view_space_messages_button'),
+                      icon: Icons.forum_outlined,
+                      label: '留言板',
+                      onTap: onManageMessages,
+                    ),
                   ),
                 if (isOwner)
                   Positioned(
@@ -1068,7 +1225,12 @@ class _EmptyMoments extends StatelessWidget {
 }
 
 class _MomentCard extends StatelessWidget {
+  final String viewer;
+  final ValueChanged<MomentComment> onDeleteComment;
   const _MomentCard({
+    super.key,
+    required this.viewer,
+    required this.onDeleteComment,
     required this.moment,
     required this.onLike,
     required this.onComment,
@@ -1122,32 +1284,39 @@ class _MomentCard extends StatelessWidget {
                 ),
                 _VisibilityBadge(visibility: moment.visibility),
                 if (onDelete != null)
-                  PopupMenuButton<String>(
+                  AppMenuButton<String>(
                     key: ValueKey('moment-menu-${moment.id}'),
                     enabled: !isDeleting,
                     tooltip: '动态操作',
-                    icon: isDeleting
-                        ? const SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.more_horiz, size: 21),
+                    child: SizedBox.square(
+                      dimension: 48,
+                      child: Center(
+                        child: isDeleting
+                            ? const SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.more_horiz, size: 21),
+                      ),
+                    ),
                     onSelected: (value) {
                       if (value == 'delete') onDelete?.call();
                     },
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(
-                        value: 'delete',
-                        child: Row(
-                          children: [
-                            Icon(Icons.delete_outline, color: Colors.redAccent),
-                            SizedBox(width: 10),
-                            Text(
-                              '删除动态',
-                              style: TextStyle(color: Colors.redAccent),
-                            ),
-                          ],
+                    items: (sheet) => [
+                      ListTile(
+                        leading: Icon(
+                          Icons.delete_outline,
+                          color: Theme.of(sheet).colorScheme.error,
                         ),
+                        title: Text(
+                          '删除动态',
+                          style: TextStyle(
+                            color: Theme.of(sheet).colorScheme.error,
+                          ),
+                        ),
+                        onTap: () => Navigator.pop(sheet, 'delete'),
                       ),
                     ],
                   ),
@@ -1223,7 +1392,11 @@ class _MomentCard extends StatelessWidget {
               ],
             ),
             if (moment.comments.isNotEmpty)
-              _CommentsPreview(comments: moment.comments),
+              _CommentsPreview(
+                moment: moment,
+                viewer: viewer,
+                onDelete: onDeleteComment,
+              ),
           ],
         ),
       ),
@@ -1327,23 +1500,17 @@ class _MomentMediaGrid extends StatelessWidget {
   }
 
   Future<void> _showSaveMenu(BuildContext context, String path) async {
-    final save = await showModalBottomSheet<bool>(
+    final save = await showAppMenu<bool>(
       context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              key: const Key('save_moment_media'),
-              leading: const Icon(Icons.download_rounded),
-              title: const Text('保存到本地'),
-              onTap: () => Navigator.pop(context, true),
-            ),
-            const SizedBox(height: 8),
-          ],
+      title: '媒体操作',
+      items: (context) => [
+        ListTile(
+          key: const Key('save_moment_media'),
+          leading: const Icon(Icons.download_rounded),
+          title: const Text('保存到本地'),
+          onTap: () => Navigator.pop(context, true),
         ),
-      ),
+      ],
     );
     if (save == true && context.mounted) await _save(context, path);
   }
@@ -1403,6 +1570,7 @@ class _MomentMediaGrid extends StatelessWidget {
                       ? showFullscreenPhoto(
                           context,
                           path,
+                          thumbnailSide: 320,
                           onSave: () => _save(context, path),
                         )
                       : showFullscreenImage(
@@ -1415,6 +1583,12 @@ class _MomentMediaGrid extends StatelessWidget {
                     borderRadius: BorderRadius.circular(7),
                     child: PhotoPreview(
                       image: original,
+                      thumbnailSide: 320,
+                      maxDecodeSide: columns == 3
+                          ? 512
+                          : columns == 2
+                          ? 768
+                          : 1280,
                       fit: BoxFit.cover,
                       errorBuilder: (_, _, _) => ColoredBox(
                         color: context.appSearchBackground,
@@ -1462,47 +1636,102 @@ class _VisibilityBadge extends StatelessWidget {
   }
 }
 
-class _CommentsPreview extends StatelessWidget {
-  const _CommentsPreview({required this.comments});
+class _CommentsPreview extends StatefulWidget {
+  const _CommentsPreview({
+    required this.moment,
+    required this.viewer,
+    required this.onDelete,
+  });
+  final Moment moment;
+  final String viewer;
+  final ValueChanged<MomentComment> onDelete;
+  @override
+  State<_CommentsPreview> createState() => _CommentsPreviewState();
+}
 
-  final List<MomentComment> comments;
-
+class _CommentsPreviewState extends State<_CommentsPreview> {
+  int _limit = 3;
   @override
   Widget build(BuildContext context) {
-    final preview = comments.take(3).toList();
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: context.appSearchBackground,
-        borderRadius: BorderRadius.circular(9),
+    final comments = widget.moment.comments;
+    return Material(
+      color: context.appSearchBackground,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final comment in comments.take(_limit)) _row(context, comment),
+            if (comments.length > 3)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  key: ValueKey('expand-comments-${widget.moment.id}'),
+                  onPressed: () => setState(
+                    () => _limit = _limit >= comments.length ? 3 : _limit + 20,
+                  ),
+                  child: Text(
+                    _limit >= comments.length
+                        ? '收起评论'
+                        : comments.length <= 23
+                        ? '查看全部 ${comments.length} 条评论'
+                        : '查看更多评论（共 ${comments.length} 条）',
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
-      child: Column(
+    );
+  }
+
+  Widget _row(BuildContext context, MomentComment comment) {
+    final canDelete = widget.moment.canDeleteComment(widget.viewer, comment);
+    final span = TextSpan(
+      style: TextStyle(
+        fontSize: 14,
+        height: 1.5,
+        color: context.appTextPrimary,
+      ),
+      children: [
+        TextSpan(
+          text: '${comment.displayName}：',
+          style: TextStyle(
+            fontWeight: FontWeight.w600,
+            color: context.isDarkMode
+                ? const Color(0xff8ddbb5)
+                : const Color(0xff34694f),
+          ),
+        ),
+        TextSpan(text: comment.content),
+      ],
+    );
+    return InkWell(
+      key: ValueKey('moment-comment-${comment.id}'),
+      borderRadius: BorderRadius.circular(8),
+      onLongPress: canDelete ? () => widget.onDelete(comment) : null,
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (final comment in preview)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: SelectableText.rich(
-                TextSpan(
-                  children: [
-                    TextSpan(
-                      text: '${comment.displayName}：',
-                      style: const TextStyle(
-                        color: Color(0xFF3A6652),
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    TextSpan(text: comment.content),
-                  ],
-                ),
-                style: const TextStyle(fontSize: 13, height: 1.35),
-              ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: canDelete ? Text.rich(span) : SelectableText.rich(span),
             ),
-          if (comments.length > preview.length)
-            Text(
-              '查看全部 ${comments.length} 条评论',
-              style: const TextStyle(color: Color(0xFF3A6652), fontSize: 12),
+          ),
+          if (canDelete)
+            IconButton(
+              key: ValueKey('comment-actions-${comment.id}'),
+              tooltip: '评论操作',
+              constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+              padding: EdgeInsets.zero,
+              icon: Icon(
+                Icons.more_horiz_rounded,
+                size: 19,
+                color: context.appTextSecondary,
+              ),
+              onPressed: () => widget.onDelete(comment),
             ),
         ],
       ),

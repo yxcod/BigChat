@@ -1,3 +1,4 @@
+import '../../features/account/application/safety_mode.dart';
 import 'dart:async';
 
 import 'package:dio/dio.dart';
@@ -39,6 +40,7 @@ class _BigchatLoginPageState extends State<BigchatLoginPage> {
   bool _isPasswordVisible = false;
   bool _isLoading = false;
   bool _agreementAccepted = false;
+  bool _showConsentError = false;
 
   @override
   void dispose() {
@@ -88,7 +90,7 @@ class _BigchatLoginPageState extends State<BigchatLoginPage> {
       return;
     }
     if (!_agreementAccepted) {
-      _showMessage('请先阅读并同意用户协议');
+      setState(() => _showConsentError = true);
       return;
     }
 
@@ -102,6 +104,16 @@ class _BigchatLoginPageState extends State<BigchatLoginPage> {
       final code = loginData is Map ? loginData['code'] as int? : null;
       debugPrint('状态码：$code');
 
+      if (loginData is Map && (loginData['safety'] is Map || code == 107)) {
+        await SafetyMode.apply(
+          code == 107 ? loginData : loginData['safety'] as Map,
+        );
+        if (!mounted) return;
+      }
+      if (code == 107) {
+        _showMessage('安全模式已开启，暂时无法登录');
+        return;
+      }
       if (code == 100) {
         if (token == null || token.trim().isEmpty) {
           throw Exception('服务器未返回有效登录令牌');
@@ -324,36 +336,15 @@ class _BigchatLoginPageState extends State<BigchatLoginPage> {
     );
   }
 
-  Widget _buildAgreement() {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Checkbox(
-          key: const Key('login_agreement_checkbox'),
-          value: _agreementAccepted,
-          visualDensity: VisualDensity.compact,
-          onChanged: (value) =>
-              setState(() => _agreementAccepted = value ?? false),
-        ),
-        Text(
-          '我已阅读并同意',
-          style: TextStyle(color: context.appTextSecondary, fontSize: 12),
-        ),
-        TextButton(
-          key: const Key('login_user_agreement_link'),
-          onPressed: () => showUserAgreementDialog(context),
-          style: TextButton.styleFrom(
-            minimumSize: const Size(0, 40),
-            padding: const EdgeInsets.symmetric(horizontal: 2),
-          ),
-          child: const Text(
-            '《用户协议》',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-          ),
-        ),
-      ],
-    );
-  }
+  Widget _buildAgreement() => AgreementConsent(
+    prefix: 'login',
+    accepted: _agreementAccepted,
+    showError: _showConsentError,
+    onChanged: (value) => setState(() {
+      _agreementAccepted = value;
+      _showConsentError = false;
+    }),
+  );
 }
 
 class _LoginField extends StatelessWidget {
