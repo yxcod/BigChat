@@ -34,32 +34,34 @@ class GameCatalogView extends StatelessWidget {
               constraints: const BoxConstraints(maxWidth: 640),
               child: ListenableBuilder(
                 listenable: session,
-                builder: (context, _) => ListView(
-                  cacheExtent: 600,
+                builder: (context, _) => SingleChildScrollView(
                   padding: EdgeInsets.fromLTRB(
                     inset,
                     compact ? 6 : 6,
                     inset,
                     24,
                   ),
-                  children: [
-                    if (!compact) ...[
-                      _CatalogHeader(palette: palette),
-                      const SizedBox(height: 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (!compact) ...[
+                        _CatalogHeader(palette: palette),
+                        const SizedBox(height: 12),
+                      ],
+                      for (var i = 0; i < games.length; i++) ...[
+                        if (i > 0) const SizedBox(height: 10),
+                        _GameEntry(
+                          game: games[i],
+                          active: session.game?.id == games[i].id,
+                          room: session.room,
+                          palette: palette,
+                          iconSize: iconSize,
+                          compact: compact,
+                          onTap: () => onSelect(games[i]),
+                        ),
+                      ],
                     ],
-                    for (var i = 0; i < games.length; i++) ...[
-                      if (i > 0) const SizedBox(height: 10),
-                      _GameEntry(
-                        game: games[i],
-                        active: session.game?.id == games[i].id,
-                        room: session.room,
-                        palette: palette,
-                        iconSize: iconSize,
-                        compact: compact,
-                        onTap: () => onSelect(games[i]),
-                      ),
-                    ],
-                  ],
+                  ),
                 ),
               ),
             ),

@@ -1,1 +1,68 @@
-
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>消灭 BUG · 星伴远征</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#040916;color:#f4f8ff;font-family:"PingFang SC",system-ui,sans-serif}
+#canvas{display:block;width:100vw;height:100vh;height:100dvh;touch-action:none;outline:none}
+#splash{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(ellipse at 50% 35%,#1a2556,#080d22 72%,#040814);z-index:20;transition:opacity .35s ease}
+#splash.hide{opacity:0;pointer-events:none}
+.logo{font-size:32px;font-weight:900;letter-spacing:2px;background:linear-gradient(90deg,#fff,#5fefff,#cbff44);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.sub{font-size:13px;color:#9cb4db;letter-spacing:1.4px}
+.bar{width:min(260px,68vw);height:6px;border-radius:99px;background:rgba(255,255,255,.14);overflow:hidden}
+.fill{width:12%;height:100%;background:linear-gradient(90deg,#48e8ff,#cbff44);transition:width .18s ease}
+#err{display:none;max-width:84vw;padding:12px 16px;border-radius:12px;background:rgba(255,66,104,.16);border:1px solid #ff537c;color:#ffd0dc;font-size:13px;text-align:center}
+</style>
+<link rel="stylesheet" href="app-modal.css">
+</head>
+<body>
+<div id="splash">
+  <div class="logo">&lt;/&gt; 消灭 BUG</div>
+  <div class="sub" id="status">正在编译星伴远征引擎…</div>
+  <div class="bar"><div class="fill" id="fill"></div></div>
+  <div id="err"></div>
+</div>
+<canvas id="canvas" tabindex="0"></canvas>
+<script src="game.js"></script>
+<script>
+const host = (type, data = {}) => {
+  try { window.GameHost?.postMessage(JSON.stringify({ type, ...data })); } catch (_) {}
+};
+const splash = document.getElementById('splash');
+const statusEl = document.getElementById('status');
+const fillEl = document.getElementById('fill');
+const errEl = document.getElementById('err');
+const engine = new Engine({"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"game","experimentalVK":false,"fileSizes":{"game.pck":1787408,"game.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4});
+engine.startGame({
+  onProgress: (current, total) => {
+    if (total > 0) {
+      const pct = Math.min(100, Math.max(10, Math.round((current / total) * 100)));
+      fillEl.style.width = pct + '%';
+      statusEl.textContent = '正在加载星际模块 ' + pct + '%';
+    }
+  }
+}).then(() => {
+  fillEl.style.width = '100%';
+  splash.classList.add('hide');
+  setTimeout(() => splash.remove(), 400);
+  host('ready');
+}).catch((err) => {
+  errEl.style.display = 'block';
+  errEl.textContent = '启动失败：' + (err?.message || String(err));
+  statusEl.textContent = 'WebGL 引擎初始化异常';
+});
+window.gameVisible = (visible) => {
+  // Audio context suspend/resume on minimize
+  try {
+    if (window.GodotAudio?.ctx) {
+      if (visible) window.GodotAudio.ctx.resume?.();
+      else window.GodotAudio.ctx.suspend?.();
+    }
+  } catch (_) {}
+};
+</script>
+</body>
+</html>
