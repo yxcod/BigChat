@@ -6,7 +6,12 @@ class GameIcon extends StatelessWidget {
   final BuiltInGame game;
   final double size;
   @override
-  Widget build(BuildContext context) => game.landscape
+  Widget build(BuildContext context) => game.id == 'bug_hunter'
+      ? SizedBox.square(
+          dimension: size,
+          child: const CustomPaint(painter: _BugHunterIcon()),
+        )
+      : game.landscape
       ? ClipRRect(
           borderRadius: BorderRadius.circular(size * .26),
           child: Image.asset(
@@ -30,6 +35,62 @@ class GameIcon extends StatelessWidget {
       : game.id == 'xiangqi'
       ? XiangqiToken(size: size)
       : Icon(game.icon, size: size);
+}
+
+class _BugHunterIcon extends CustomPainter {
+  const _BugHunterIcon();
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 48, size.height / 48);
+    final bg = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xff141c44), Color(0xff0b1029), Color(0xff1a133d)],
+      ).createShader(const Rect.fromLTWH(0, 0, 48, 48));
+    canvas.drawRRect(
+      RRect.fromLTRBR(0, 0, 48, 48, const Radius.circular(11)),
+      bg,
+    );
+    final border = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6
+      ..color = const Color(0xff5fefff);
+    canvas.drawRRect(
+      RRect.fromLTRBR(1.2, 1.2, 46.8, 46.8, const Radius.circular(10)),
+      border,
+    );
+    final glow = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..strokeWidth = 3.2
+      ..color = const Color(0xff5fefff);
+    // Draw </> emblem
+    final left = Path()
+      ..moveTo(18, 16)
+      ..lineTo(10, 24)
+      ..lineTo(18, 32);
+    final right = Path()
+      ..moveTo(30, 16)
+      ..lineTo(38, 24)
+      ..lineTo(30, 32);
+    canvas.drawPath(left, glow);
+    canvas.drawPath(right, glow);
+    canvas.drawLine(
+      const Offset(26.5, 13.5),
+      const Offset(21.5, 34.5),
+      Paint()
+        ..strokeCap = StrokeCap.round
+        ..strokeWidth = 3.0
+        ..color = const Color(0xffcbff44),
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_BugHunterIcon oldDelegate) => false;
 }
 
 class _GomokuIcon extends CustomPainter {

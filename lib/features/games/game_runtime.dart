@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import '../../core/config/app_config.dart';
+import '../../utils/gloabl.dart';
 import 'arena_frame_bridge.dart';
 import 'game_room.dart';
 import 'game_stream_bridge.dart';
@@ -72,10 +75,21 @@ class GameRuntime {
       ) %
       5;
   final void Function(GameData) onAction;
+  final orientation = ValueNotifier<bool?>(null);
   HttpServer? _server;
+  HttpClient? _proxyClient;
   WebViewController? controller;
   bool _closed = false, _ready = false;
   GameData? _state;
+
+  static const _bugHunterApiPaths = {
+    '/api/games/content',
+    '/api/user/login',
+    '/api/points',
+  };
+
+  static bool isBugHunterApiProxyPath(String path) =>
+      _bugHunterApiPaths.contains(path);
   late final ArenaFrameBridge? _frames = game.id == 'arena' && mode == 'online'
       ? ArenaFrameBridge((state) async {
           final elapsed = Stopwatch()..start();
@@ -219,9 +233,63 @@ class GameRuntime {
     'game.pck': 'application/octet-stream',
   };
 
+  Future<void> _proxyBugHunterApi(HttpRequest req) async {
+    final res = req.response;
+    try {
+      final body = await req.fold<List<int>>(<int>[], (acc, chunk) {
+        if (acc.length + chunk.length > 1048576) {
+          throw const HttpException('payload_too_large');
+        }
+        acc.addAll(chunk);
+        return acc;
+      });
+      final target = Uri.parse(
+        AppConfig.requestUrl('${AppConfig.apiBaseUrl}${req.uri.path}'),
+      );
+      final client = _proxyClient ??= (HttpClient()
+        ..connectionTimeout = const Duration(seconds: 12));
+      final upstream = await client.postUrl(target);
+      upstream.followRedirects = false;
+      upstream.headers.set(
+        HttpHeaders.contentTypeHeader,
+        'application/json; charset=utf-8',
+      );
+      final auth = req.headers.value(HttpHeaders.authorizationHeader);
+      if (auth != null && auth.isNotEmpty) {
+        upstream.headers.set(HttpHeaders.authorizationHeader, auth);
+      }
+      upstream.add(body);
+      final upRes = await upstream.close().timeout(const Duration(seconds: 15));
+      res.statusCode = upRes.statusCode;
+      res.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
+      final ct = upRes.headers.contentType;
+      if (ct != null) {
+        res.headers.contentType = ct;
+      } else {
+        res.headers.set(
+          HttpHeaders.contentTypeHeader,
+          'application/json; charset=utf-8',
+        );
+      }
+      await upRes.pipe(res);
+    } on HttpException {
+      res.statusCode = HttpStatus.requestEntityTooLarge;
+      await res.close();
+    } catch (_) {
+      res.statusCode = HttpStatus.badGateway;
+      await res.close();
+    }
+  }
+
   Future<void> _serve(HttpRequest req) async {
     if (req.uri.path.startsWith('/stream/')) {
       await _stream.serve(req);
+      return;
+    }
+    if (game.id == 'bug_hunter' &&
+        req.method == 'POST' &&
+        isBugHunterApiProxyPath(req.uri.path)) {
+      await _proxyBugHunterApi(req);
       return;
     }
     final res = req.response;
@@ -274,6 +342,9 @@ class GameRuntime {
     final url = Uri.http('127.0.0.1:${server.port}', '/game.html', {
       'game': game.id,
       'mode': mode,
+      if (game.id == 'bug_hunter')
+        if (GlobalUtil().userName case final String acct when acct.isNotEmpty)
+          'account': acct,
       if (game.id == 'arena' && mode == 'online' && arenaRoomId != null)
         'stage': arenaStage(arenaRoomId!).toString(),
       if (game.id == 'arena' && mode == 'online') 'stun': _stun,
@@ -302,7 +373,11 @@ class GameRuntime {
       onMessageReceived: (msg) {
         if (_closed) return;
         final event = jsonDecode(msg.message);
-        if (event['type'] == 'ready') {
+        if (event['type'] == 'orientation' &&
+            game.id == 'bug_hunter' &&
+            event['portrait'] is bool) {
+          orientation.value = event['portrait'] as bool;
+        } else if (event['type'] == 'ready') {
           _ready = true;
           onReady?.call();
           players?.replay();
@@ -447,7 +522,10 @@ class GameRuntime {
     _frames?.dispose();
     _stream.clear();
     players?.clear();
+    _proxyClient?.close(force: true);
+    _proxyClient = null;
     _server?.close(force: true);
+    orientation.dispose();
     controller = null;
   }
 }

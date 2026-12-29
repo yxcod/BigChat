@@ -13,6 +13,7 @@ import 'arena_menu.dart';
 import 'arena_pick.dart';
 import 'game_catalog_view.dart';
 import 'game_room.dart';
+import 'game_runtime.dart';
 import 'game_icon.dart';
 import 'game_history_dialog.dart';
 import 'game_title_page.dart';
@@ -141,10 +142,40 @@ class _SessionPageState extends State<_SessionPage>
     with WidgetsBindingObserver {
   final s = GameSession.current;
   bool picking = false, viewingHistory = false;
+  GameRuntime? _boundRuntime;
+
+  void _syncOrientationBridge() {
+    final rt = s.runtime;
+    if (_boundRuntime == rt) return;
+    _boundRuntime?.orientation.removeListener(_applyBugHunterOrientation);
+    _boundRuntime = rt;
+    if (s.game?.id == 'bug_hunter' && rt != null) {
+      rt.orientation.addListener(_applyBugHunterOrientation);
+      _applyBugHunterOrientation();
+    }
+  }
+
+  void _applyBugHunterOrientation() {
+    final portrait = _boundRuntime?.orientation.value;
+    if (portrait == null || s.game?.id != 'bug_hunter') return;
+    unawaited(
+      SystemChrome.setPreferredOrientations(
+        portrait
+            ? const [DeviceOrientation.portraitUp]
+            : const [
+                DeviceOrientation.landscapeLeft,
+                DeviceOrientation.landscapeRight,
+              ],
+      ),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    s.addListener(_syncOrientationBridge);
+    _syncOrientationBridge();
     s.setForeground(
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
     );
@@ -157,6 +188,9 @@ class _SessionPageState extends State<_SessionPage>
 
   @override
   void dispose() {
+    s.removeListener(_syncOrientationBridge);
+    _boundRuntime?.orientation.removeListener(_applyBugHunterOrientation);
+    _boundRuntime = null;
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -297,13 +331,57 @@ class _SessionPageState extends State<_SessionPage>
       );
     }
     final arena = game.id == 'arena';
+    final bugHunter = game.id == 'bug_hunter';
     final web = WebViewWidget(
       key: ObjectKey(runtime),
       controller: controller,
-      gestureRecognizers: arena
+      gestureRecognizers: (arena || bugHunter)
           ? {Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new)}
           : const {},
     );
+    if (bugHunter) {
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          web,
+          Positioned(
+            top: 8,
+            left: 8,
+            child: Material(
+              color: const Color(0x880a1025),
+              shape: const StadiumBorder(
+                side: BorderSide(color: Color(0x665fefff)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: '收起到聊天',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      color: Color(0xff7ef4ff),
+                      size: 20,
+                    ),
+                    onPressed: () => Navigator.maybePop(context),
+                  ),
+                  IconButton(
+                    tooltip: '退出消灭 BUG',
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(
+                      Icons.close_rounded,
+                      color: Color(0xffff8aa8),
+                      size: 18,
+                    ),
+                    onPressed: leave,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+    }
     if (!arena) return web;
     return Stack(
       fit: StackFit.expand,
@@ -339,6 +417,8 @@ class _SessionPageState extends State<_SessionPage>
       final waiting = room?.phase == 'waiting',
           closed = room?.phase == 'closed';
       final arena = game.id == 'arena';
+      final bugHunter = game.id == 'bug_hunter';
+      final immersive = arena || bugHunter;
       final sideDock =
           game.landscape &&
           MediaQuery.orientationOf(context) == Orientation.landscape;
@@ -362,7 +442,7 @@ class _SessionPageState extends State<_SessionPage>
               ),
             ),
             child: Scaffold(
-              backgroundColor: arena
+              backgroundColor: immersive
                   ? const Color(0xff0b1228)
                   : const Color(0xff102921),
               resizeToAvoidBottomInset: !sideDock,
@@ -379,7 +459,7 @@ class _SessionPageState extends State<_SessionPage>
                               padding: const EdgeInsets.all(8),
                               child: Text(s.notice),
                             ),
-                          if (!arena && room != null && room.hasBoard)
+                          if (!immersive && room != null && room.hasBoard)
                             OpponentStrip(room: room, onChat: chat),
                           if (arena && !board && !waiting)
                             Row(
@@ -436,7 +516,7 @@ class _SessionPageState extends State<_SessionPage>
                         ],
                       ),
                     ),
-                    if (!arena)
+                    if (!immersive)
                       SizedBox(
                         width: sideDock ? 54 : null,
                         child: DecoratedBox(

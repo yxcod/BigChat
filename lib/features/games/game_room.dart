@@ -10,10 +10,12 @@ class BuiltInGame {
   final String description;
   const BuiltInGame(this.id, this.name, this.icon, {required this.description});
   bool get supportsHistory => const {'arena', 'gomoku', 'xiangqi'}.contains(id);
-  bool get landscape => id == 'mahjong' || id == 'arena';
+  bool get landscape => id == 'mahjong' || id == 'arena' || id == 'bug_hunter';
+  bool get standalone => id == 'bug_hunter';
   String get venue => switch (id) {
     'arena' => '擂台',
     'mahjong' => '牌桌',
+    'bug_hunter' => '战场',
     _ => '棋局',
   };
   static const catalog = {
@@ -40,6 +42,12 @@ class BuiltInGame {
       '五子棋',
       Icons.grid_on_rounded,
       description: '双人对弈 · 五子连珠',
+    ),
+    'bug_hunter': BuiltInGame(
+      'bug_hunter',
+      '消灭 BUG',
+      Icons.code_rounded,
+      description: '星伴远征 · 弹幕射击',
     ),
   };
 }
