@@ -463,6 +463,34 @@ class ThemePackManager {
     return '/api/star-shop/pack/file?pack=$encodedPack&file=$encodedFile$v';
   }
 
+  /// Disk-only startup hydration: indexes already-installed packs on local disk
+  /// without issuing any network requests, so Frame 1 of the app renders the
+  /// user's hot-installed theme wallpaper, icons, ornaments and FX immediately.
+  Future<void> hydrateLocalPacks(Iterable<StarSuiteProduct> products) async {
+    if (kIsWeb) return;
+    if (_isFlutterTestEnv && _downloader == null && _dirProvider == null) {
+      return;
+    }
+    final root = await _resolveRoot();
+    if (root == null) return;
+    for (final p in products) {
+      final manifest = ThemePackManifest.fromThemeMap(p.theme);
+      if (manifest == null || manifest.files.isEmpty) continue;
+      if (_installedHashByPack[manifest.id] == manifest.hash) continue;
+      try {
+        final versionDir = Directory('${root.path}/${manifest.id}/${manifest.hash}');
+        final flagFile = File('${versionDir.path}/_complete.flag');
+        if (!await flagFile.exists()) continue;
+        final verified = await _indexVerifiedFiles(versionDir, manifest);
+        if (verified != null) {
+          _activatePack(manifest, verified);
+        }
+      } catch (_) {
+        // Ignore broken local cache; background syncSuites will repair it.
+      }
+    }
+  }
+
   /// Triggered automatically when [ShopCatalog.register] receives server suites.
   /// Silently downloads and installs any new or updated packs in the background.
   Future<void> syncSuites(Iterable<StarSuiteProduct> products) async {

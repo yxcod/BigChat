@@ -12,16 +12,27 @@ import '../../shared/widgets/jade_glass_effects.dart';
 import '../../shared/widgets/jade_glass_scaffold.dart';
 import '../../shared/widgets/star_shell.dart';
 import '../../utils/gloabl.dart';
+import '../chat_effects/data/effect_pack_manager.dart';
+import '../chat_effects/domain/chat_effect_sticker.dart';
+import '../chat_effects/presentation/chat_effect_overlay.dart';
 import '../points/points_api.dart';
 import 'purchase_history_page.dart';
 import 'shop.dart';
 import 'skin.dart';
 import 'themed_icons.dart';
 
-Future<void> openStarShop(BuildContext context, {bool settings = false}) =>
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => StarShopPage(settings: settings)),
-    );
+enum StarShopChannel { featured, suites, singles, effects, props, games }
+
+Future<void> openStarShop(
+  BuildContext context, {
+  bool settings = false,
+  StarShopChannel initialChannel = StarShopChannel.featured,
+}) => Navigator.of(context).push(
+  MaterialPageRoute<void>(
+    builder: (_) =>
+        StarShopPage(settings: settings, initialChannel: initialChannel),
+  ),
+);
 
 /// Compact Jade Glass entrance card displayed on "我的" page.
 /// "我的装扮" has been relocated to "设置 → 外观与通知", keeping "我的" clean.
@@ -157,7 +168,7 @@ class ShopEntrances extends StatelessWidget {
   }
 }
 
-enum _MallChannel { featured, suites, singles, effects, props, games }
+typedef _MallChannel = StarShopChannel;
 
 class _UpcomingItem {
   const _UpcomingItem({
@@ -244,9 +255,11 @@ class StarShopPage extends StatefulWidget {
   const StarShopPage({
     super.key,
     this.settings = false,
+    this.initialChannel = StarShopChannel.featured,
     this.api = requestPoints,
   });
   final bool settings;
+  final StarShopChannel initialChannel;
   final PointRequest api;
   @override
   State<StarShopPage> createState() => _ShopState();
@@ -264,7 +277,9 @@ class _ShopState extends State<StarShopPage> {
   late final String owner = GlobalUtil().userName ?? '';
   late bool settings = widget.settings;
   ShopSnapshot? shop;
-  _MallChannel _channel = _MallChannel.featured;
+  late _MallChannel _channel = widget.initialChannel;
+  final ChatEffectOverlayController _effectPreview =
+      ChatEffectOverlayController();
   int _singleSlot = 2; // Default to chat bubbles for single items.
   bool busy = false;
   String? error;
@@ -305,6 +320,7 @@ class _ShopState extends State<StarShopPage> {
   @override
   void dispose() {
     _toast?.cancel();
+    _effectPreview.dispose();
     super.dispose();
   }
 
@@ -451,6 +467,79 @@ class _ShopState extends State<StarShopPage> {
     if (!ok || !live || busy || shop != state) return;
     final key = keys.putIfAbsent('$s/$k/$cost', requestKey);
     await commit(state.purchase(s, k, key), purchase: true);
+  }
+
+  void _previewEffect(ChatEffectSticker sticker) {
+    HapticFeedback.mediumImpact();
+    _effectPreview.clear();
+    _effectPreview.play(sticker, force: true);
+  }
+
+  Future<void> _buyEffect({
+    required String effectId,
+    required String title,
+    required int cost,
+    required bool availableOnServer,
+    String? detail,
+    ChatEffectSticker? celebrateSticker,
+  }) async {
+    final state = shop;
+    if (state == null || busy || cost <= 0) return;
+    if (!availableOnServer) {
+      info('服务端尚未启用特效表情购买接口，请先更新并重启服务端；目前可免费点击「试看」体验全屏特效');
+      return;
+    }
+    final enough = state.balance >= cost;
+    final ok = await confirm(
+      enough ? '确认购买特效表情' : '星贝不足',
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '$title · 永久解锁',
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          if (detail != null && detail.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(detail),
+          ],
+          const SizedBox(height: 4),
+          const Text('发送后对方无论是否购买，均可在聊天中看到完整全屏特效。'),
+          const SizedBox(height: 14),
+          Text(
+            '本次支付 $cost 枚星贝',
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+          ),
+          Text(
+            '当前可用 ${pointsText(state.balance)} 枚，${enough ? "购买后剩余" : "还差"} ${pointsText((state.balance - cost).abs())} 枚',
+          ),
+        ],
+      ),
+      '确认支付 $cost 枚',
+      allowed: enough,
+    );
+    if (!ok || !live || busy || shop != state) return;
+    final key = keys.putIfAbsent('fx/$effectId/$cost', requestKey);
+    setState(() => busy = true);
+    try {
+      final next = await send(state.purchaseEffect(effectId, cost, key));
+      if (!live) return;
+      setState(() => shop = next);
+      info('已永久解锁「$title」，前往聊天表情面板即可发送！');
+      if (celebrateSticker != null) {
+        _previewEffect(celebrateSticker);
+      }
+    } catch (e) {
+      if (!live) return;
+      try {
+        final next = await send({'op': 'shop'});
+        if (!live) return;
+        setState(() => shop = next);
+      } catch (_) {}
+      info(e is PointsError ? e.message : '未收到购买确认，请刷新后核对购买记录');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
   }
 
   Future<void> apply() async {
@@ -1299,7 +1388,7 @@ class _ShopState extends State<StarShopPage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '特效表情、趣味道具与游戏特权即将上新',
+                          '9 款全新全屏特效表情已上新（含金龙腾云 / 碎屏雷霆 / 恶搞整蛊）',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -1310,7 +1399,7 @@ class _ShopState extends State<StarShopPage> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          '点击抢先查看筹备中的星贝好物清单',
+                          '支持免费全屏试看、单枚解锁或优惠礼盒打包购',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -1724,6 +1813,499 @@ class _ShopState extends State<StarShopPage> {
     );
   }
 
+  Widget _buildEffectsChannel(ShopSnapshot state, JadeGlassPalette palette) {
+    return ValueListenableBuilder<int>(
+      valueListenable: EffectPackManager.instance.revision,
+      builder: (context, _, _) => _buildEffectsChannelBody(state, palette),
+    );
+  }
+
+  Widget _buildEffectsChannelBody(ShopSnapshot state, JadeGlassPalette palette) {
+    final spec = ShopSkin.of(context).spec;
+    final epicItems = state.effectProducts
+        .where((e) => e.category != 'funny' && (e.onSale || e.owned))
+        .toList(growable: false);
+    final funnyItems = state.effectProducts
+        .where((e) => e.category == 'funny' && (e.onSale || e.owned))
+        .toList(growable: false);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // 顶部说明横幅
+        JadeGlassCard(
+          radius: 18,
+          padding: const EdgeInsets.all(13),
+          child: Row(
+            children: [
+              JadeGlassIconBox(
+                icon: Icons.auto_awesome_rounded,
+                background: palette.softChipBg,
+                color: palette.accentIcon,
+                size: 40,
+                iconSize: 21,
+                radius: 13,
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '全屏聊天特效表情 · 永久解锁',
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '原 3 款（烟花/爱心/流星）继续免费；以下 9 款可免费点击「试看」体验全屏特效，发送后对方无需购买即可观看！',
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 11.5,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        // 超值合集礼盒区
+        if (state.effectBundles.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          for (var i = 0; i < state.effectBundles.length; i++) ...[
+            if (i > 0) const SizedBox(height: 9),
+            _buildEffectBundleBanner(state.effectBundles[i], palette, spec),
+          ],
+        ],
+        // 分区一：史诗 · 浪漫精选
+        if (epicItems.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: Text(
+              '✨ 史诗 · 浪漫精选（${epicItems.length} 款）',
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(height: 9),
+          for (var i = 0; i < epicItems.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            _buildEffectProductCard(epicItems[i], palette),
+          ],
+        ],
+        // 分区二：恶搞 · 整蛊欢乐
+        if (funnyItems.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: Text(
+              '🤪 恶搞 · 整蛊欢乐（${funnyItems.length} 款）',
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(height: 9),
+          for (var i = 0; i < funnyItems.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            _buildEffectProductCard(funnyItems[i], palette),
+          ],
+        ],
+      ],
+    );
+  }
+
+  Widget _buildEffectBundleBanner(
+    StarEffectBundle bundle,
+    JadeGlassPalette palette,
+    ShopSuiteSpec spec,
+  ) {
+    final isFunny = bundle.group == 'funny';
+    final grad = isFunny
+        ? const [Color(0xFFF97316), Color(0xFFEC4899)]
+        : const [Color(0xFFF59E0B), Color(0xFF10B981)];
+    final save = (bundle.regularPrice - bundle.price).clamp(0, 999999);
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            grad.first.withValues(alpha: palette.isDark ? 0.30 : 0.16),
+            grad.last.withValues(alpha: palette.isDark ? 0.24 : 0.12),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: grad.first.withValues(alpha: palette.isDark ? 0.45 : 0.34),
+          width: 1,
+        ),
+      ),
+      padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(colors: grad),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              isFunny ? '🤪' : '🐉',
+              style: const TextStyle(fontSize: 23),
+            ),
+          ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        bundle.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: palette.textPrimary,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (save > 0) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 1.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: grad.first,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          '立省 $save',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  bundle.allOwned
+                      ? '已集齐本礼盒全部 ${bundle.totalCount} 款特效表情'
+                      : '已解锁 ${bundle.ownedCount}/${bundle.totalCount} 款 · 礼盒价 ${bundle.price} 枚（原价 ${bundle.regularPrice} 枚，已购单枚自动抵扣）',
+                  style: TextStyle(
+                    color: palette.textSecondary,
+                    fontSize: 11.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilledButton(
+            onPressed: bundle.allOwned || bundle.due <= 0 || busy
+                ? null
+                : () => _buyEffect(
+                    effectId: bundle.id,
+                    title: bundle.title,
+                    cost: bundle.due,
+                    availableOnServer: bundle.availableOnServer,
+                    detail: bundle.spent > 0
+                        ? '礼盒原价 ${bundle.price} 枚，已购单枚自动抵扣 ${bundle.spent} 枚，本次补齐剩余全部特效。'
+                        : '一次打包永久解锁本分区全部 ${bundle.totalCount} 款全屏特效表情。',
+                    celebrateSticker: isFunny
+                        ? ChatEffectSticker.hammer
+                        : ChatEffectSticker.dragon,
+                  ),
+            style: FilledButton.styleFrom(
+              backgroundColor: grad.first,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+            child: Text(
+              bundle.allOwned
+                  ? '已集齐'
+                  : '${bundle.spent > 0 ? "补差 " : ""}${bundle.due} 贝',
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEffectProductCard(
+    StarEffectProduct item,
+    JadeGlassPalette palette,
+  ) {
+    final sticker = ChatEffectSticker.byId(item.id);
+    final c1 = sticker?.primaryColor ?? const Color(0xFFF59E0B);
+    final c2 = sticker?.secondaryColor ?? const Color(0xFF10B981);
+    final emoji = sticker?.emoji ?? '✨';
+    final scene = sticker?.scene ?? '';
+
+    return JadeGlassCard(
+      key: ValueKey('mall_effect_card_${item.id}'),
+      radius: 20,
+      padding: const EdgeInsets.all(13),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          // 炫彩特效图标缩略图（点击直接免费全屏试看！）
+          GestureDetector(
+            onTap: sticker == null ? null : () => _previewEffect(sticker),
+            child: Container(
+              width: 58,
+              height: 58,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [c1, c2],
+                ),
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: [
+                  BoxShadow(
+                    color: c1.withValues(alpha: 0.28),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              alignment: Alignment.center,
+              child: Builder(
+                builder: (_) {
+                  final packThumb = EffectPackManager.instance.thumbFile(item.id);
+                  if (packThumb != null) {
+                    return Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Image.file(
+                        packThumb,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, _, _) =>
+                            Text(emoji, style: const TextStyle(fontSize: 28)),
+                      ),
+                    );
+                  }
+                  if (sticker?.assetPath != null) {
+                    return Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Image.asset(
+                        sticker!.assetPath!,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, _, _) =>
+                            Text(emoji, style: const TextStyle(fontSize: 28)),
+                      ),
+                    );
+                  }
+                  return Text(emoji, style: const TextStyle(fontSize: 28));
+                },
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        item.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: palette.textPrimary,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (item.badge.isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6.5,
+                          vertical: 1.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: c1.withValues(
+                            alpha: palette.isDark ? 0.28 : 0.14,
+                          ),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          item.badge,
+                          style: TextStyle(
+                            color: c1,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  item.subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: palette.textSecondary,
+                    fontSize: 12,
+                  ),
+                ),
+                if (scene.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    '场景：$scene',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: palette.textSecondary.withValues(alpha: 0.78),
+                      fontSize: 10.5,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    OutlinedButton.icon(
+                      key: ValueKey('mall_effect_preview_${item.id}'),
+                      onPressed: sticker == null
+                          ? null
+                          : () => _previewEffect(sticker),
+                      icon: const Icon(Icons.play_arrow_rounded, size: 15),
+                      label: const Text('试看'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: c1,
+                        side: BorderSide(color: c1.withValues(alpha: 0.55)),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        textStyle: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    if (item.owned)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: palette.softChipBg,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.check_circle_rounded,
+                              size: 13.5,
+                              color: palette.accentIcon,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              '已拥有',
+                              style: TextStyle(
+                                color: palette.accentIcon,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      FilledButton(
+                        key: ValueKey('mall_effect_buy_${item.id}'),
+                        onPressed: busy || !item.onSale
+                            ? null
+                            : () => _buyEffect(
+                                effectId: item.id,
+                                title: item.title,
+                                cost: item.price,
+                                availableOnServer: item.availableOnServer,
+                                detail: item.subtitle,
+                                celebrateSticker: sticker,
+                              ),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: c1,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const StarShell(size: 13),
+                            const SizedBox(width: 4),
+                            Text(
+                              item.onSale ? '${item.price} 购买' : '已下架',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildUpcomingChannel(_MallChannel channel, JadeGlassPalette palette) {
     final items = _upcomingCatalog[channel] ?? const [];
     final title = switch (channel) {
@@ -1872,7 +2454,7 @@ class _ShopState extends State<StarShopPage> {
                     _buildFeaturedChannel(state, palette),
                   _MallChannel.suites => _buildSuitesChannel(state, palette),
                   _MallChannel.singles => _buildSinglesChannel(state, palette),
-                  _MallChannel.effects ||
+                  _MallChannel.effects => _buildEffectsChannel(state, palette),
                   _MallChannel.props ||
                   _MallChannel.games =>
                     _buildUpcomingChannel(_channel, palette),
@@ -2277,8 +2859,10 @@ class _ShopState extends State<StarShopPage> {
   Widget build(BuildContext context) {
     final data = shop;
     final palette = JadeGlassPalette.of(context);
-    return JadeGlassPageScaffold(
-      title: settings ? '我的装扮' : '星贝商城',
+    return ChatEffectStage(
+      controller: _effectPreview,
+      child: JadeGlassPageScaffold(
+        title: settings ? '我的装扮' : '星贝商城',
       trailing: Material(
         color: palette.softChipBg,
         borderRadius: BorderRadius.circular(18),
@@ -2385,6 +2969,7 @@ class _ShopState extends State<StarShopPage> {
             ),
         ],
       ),
+    ),
     );
   }
 }

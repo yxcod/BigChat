@@ -1,5 +1,6 @@
 import 'package:flutter_base/features/star_shop/skin.dart';
 import 'package:flutter_base/features/star_shop/shop.dart';
+import 'package:flutter_base/features/spark/spark_store.dart';
 import 'features/updates/android_updates.dart';
 import 'features/games/game_session.dart';
 import 'features/account/application/safety_mode.dart';
@@ -68,6 +69,7 @@ Future<void> main() async {
   // Read lightweight local storage first (~10ms) so the UHD animated splash
   // screen renders on Frame 1 with the user's last-worn suite & zero white wait.
   await StorageUtil.init();
+  ShopCatalog.restoreCached();
   final initialSuite = Wardrobe.cachedStartupSuite();
   final initialWallFile = Wardrobe.cachedStartupWallpaperFile(initialSuite);
 
@@ -93,8 +95,13 @@ Future<void> main() async {
             safetyReady && await StorageUtil.restoreAuthenticatedSession();
         if (hasAuthenticatedSession) {
           GlobalUtil().hydrateUserInfoFromLocal();
+          await Wardrobe.restoreCachedForCurrentUser();
+          SparkStore.instance.restoreCachedForCurrentUser();
           unawaited(Wardrobe.sync());
+          unawaited(SparkStore.instance.syncAll());
         } else {
+          Wardrobe.clear();
+          SparkStore.instance.clear();
           unawaited(
             PushNotificationService.instance.discardUnauthenticatedClick(),
           );

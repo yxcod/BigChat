@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../api/getInfoAPI.dart';
+import '../features/star_shop/space_theme_fx.dart';
 import '../model/friendInfoModel.dart';
 import 'gloabl.dart';
 
@@ -32,6 +33,13 @@ Future<void> openUserProfile(
   var gender = friendInfo?.gender ?? 0;
   var region = friendInfo?.region ?? '';
 
+  // Prefetch the peer's latest worn theme suite in parallel with basic profile
+  // loading so FriendDetailPage & Space render their NEW theme on Frame 1 with
+  // zero flash of default theme.
+  final outfitFuture = PeerOutfitCache.prefetch(
+    normalizedUserName,
+    timeout: const Duration(milliseconds: 500),
+  );
   try {
     final userInfo = await getUserInfoApi(normalizedUserName);
     if ((userInfo.nickName ?? '').trim().isNotEmpty) {
@@ -48,6 +56,7 @@ Future<void> openUserProfile(
   } catch (error) {
     debugPrint('加载用户基础资料失败，使用聊天中的缓存信息: $error');
   }
+  await outfitFuture;
 
   var avatarUrl = avatarName;
   if (avatarName.isNotEmpty &&

@@ -244,6 +244,9 @@ class StorageUtil {
     await _prefs!.remove('global_token');
     await _prefs!.remove('global_userName');
     await _prefs!.remove('global_isLoading');
+    await _prefs!.remove('star_shop_last_look_v1');
+    await _prefs!.remove('star_shop_last_owner_v1');
+    await _prefs!.remove('star_shop_last_wall_path_v1');
     return _prefs!.setBool('is_login', false);
   }
 

@@ -122,12 +122,15 @@ class DriveQueue extends ChangeNotifier {
     String name,
     String parent, {
     bool scratch = false,
+    bool normalizeName = true,
   }) {
     add(
       DriveTask({
         'job': requestId(),
         'source': source,
-        'name': chatFileExportName(name),
+        'name': normalizeName
+            ? driveDefaultUploadName(name)
+            : chatFileExportName(name, fallback: '文件'),
         'parent': parent,
         'state': '等待中',
         'scratch': scratch,
@@ -228,6 +231,19 @@ class DriveQueue extends ChangeNotifier {
           onProgress: report,
         );
         t.data['state'] = result.data['existing'] == true ? '已存在' : '已完成';
+        final uploadedId =
+            (result.data is Map && result.data['item'] is Map
+                ? result.data['item']['id']?.toString()
+                : null) ??
+            t.data['reserved']?.toString();
+        if (driveType(t.name) == '视频' &&
+            uploadedId != null &&
+            uploadedId.isNotEmpty) {
+          await VideoThumbnailCache.seedFromLocalVideo(
+            localPath: source.path,
+            targetUrl: DriveItem({'id': uploadedId}).url(),
+          );
+        }
         if (t.data['scratch'] == true) {
           try {
             await clean(t);

@@ -72,6 +72,90 @@ String driveType(String name) {
   return '其他';
 }
 
+final _driveUuidPattern = RegExp(
+  r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}',
+  caseSensitive: false,
+);
+final _driveAutoPrefixPattern = RegExp(
+  r'^(?:image_picker|file_picker|scaled_|trim\.|phasset|tmp_|temp_|picker_|cached_|wx_camera|mmexport|screen_?recording|rp_?replay|capturedvideo)',
+  caseSensitive: false,
+);
+final _driveCameraNoisePattern = RegExp(
+  r'^(?:img|vid|pxl|dji|mvimg|dcim|photo|video|movie|clip)[-_ ]?[0-9a-f_-]{8,}$',
+  caseSensitive: false,
+);
+final _driveRandomHexOrDigitsPattern = RegExp(
+  r'^[0-9a-f_-]{14,}$',
+  caseSensitive: false,
+);
+
+/// Produces a short, clean default name for Private Cloud Drive uploads:
+/// - Replaces noisy system/camera/picker UUID filenames (such as iOS
+///   `image_picker_<UUID>.MOV` or `trim.<UUID>.MOV`) with a concise Chinese
+///   timestamp name like `视频_1229_173805.mov`.
+/// - Trims overly long custom filenames to [maxStemChars] characters while
+///   always preserving the file extension.
+/// - Leaves already-short user filenames unchanged.
+String driveDefaultUploadName(
+  String rawName, {
+  DateTime? now,
+  int maxStemChars = 16,
+}) {
+  final safe = chatFileExportName(rawName, fallback: '文件');
+  final dot = safe.lastIndexOf('.');
+  final hasExt = dot > 0 && dot < safe.length - 1;
+  final rawExt = hasExt ? safe.substring(dot + 1) : '';
+  final validExt = RegExp(r'^[a-zA-Z0-9]{1,10}$').hasMatch(rawExt);
+  final ext = validExt ? '.${rawExt.toLowerCase()}' : '';
+  var stem = validExt ? safe.substring(0, dot).trim() : safe.trim();
+
+  final isSystemNoise =
+      stem.isEmpty ||
+      _driveUuidPattern.hasMatch(stem) ||
+      _driveAutoPrefixPattern.hasMatch(stem) ||
+      _driveCameraNoisePattern.hasMatch(stem) ||
+      _driveRandomHexOrDigitsPattern.hasMatch(stem);
+
+  if (isSystemNoise) {
+    final kind = driveType(safe);
+    final prefix = switch (kind) {
+      '照片' => '照片',
+      '视频' => '视频',
+      '文档' => '文档',
+      _ => '文件',
+    };
+    final ts = DateFormat('MMdd_HHmmss').format(now ?? DateTime.now());
+    return '${prefix}_$ts$ext';
+  }
+
+  final runes = stem.runes.toList(growable: false);
+  if (runes.length > maxStemChars) {
+    stem = String.fromCharCodes(runes.take(maxStemChars))
+        .replaceAll(RegExp(r'[\s._-]+$'), '')
+        .trim();
+    if (stem.isEmpty) {
+      stem = String.fromCharCodes(runes.take(maxStemChars));
+    }
+  }
+  return '$stem$ext';
+}
+
+/// Ensures [candidate] does not collide with [existingLower] (case-insensitive)
+/// by appending `_2`, `_3`, ... before the file extension.
+String driveDeduplicateName(String candidate, Set<String> existingLower) {
+  if (existingLower.add(candidate.toLowerCase())) return candidate;
+  final dot = candidate.lastIndexOf('.');
+  final hasExt = dot > 0 && dot < candidate.length - 1;
+  final stem = hasExt ? candidate.substring(0, dot) : candidate;
+  final ext = hasExt ? candidate.substring(dot) : '';
+  var n = 2;
+  while (true) {
+    final next = '${stem}_$n$ext';
+    if (existingLower.add(next.toLowerCase())) return next;
+    n++;
+  }
+}
+
 class DriveItem {
   final Data data;
   DriveItem(this.data);

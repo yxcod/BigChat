@@ -15,6 +15,9 @@ import '../../star_shop/shop.dart';
 import '../../star_shop/skin.dart';
 import '../../star_shop/space_theme_fx.dart';
 import '../../star_shop/themed_icons.dart';
+import '../../spark/spark_model.dart';
+import '../../spark/spark_store.dart';
+import '../../spark/spark_widgets.dart';
 import '../../../app/theme/app_theme_context.dart';
 import '../../../core/cache/app_image_cache.dart';
 import '../../../shared/widgets/photo_preview.dart';
@@ -102,6 +105,8 @@ class _MyMomentsPageState extends State<MyMomentsPage> {
   bool _isLoading = true;
   bool _isLoadingSpace = true;
   bool _isUpdatingCover = false;
+  SparkRealtimeEvent? _spaceSparkFx;
+  bool _playedDualEntrance = false;
 
   @override
   void initState() {
@@ -149,8 +154,63 @@ class _MyMomentsPageState extends State<MyMomentsPage> {
         widget.notificationCenter ?? MomentNotificationCenter.instance;
     _notificationCenter.addListener(_handleNotificationChanged);
     if (_isOwner) unawaited(_notificationCenter.initialize());
+    if (!_isOwner && _userId.isNotEmpty) {
+      unawaited(_initFriendSpark());
+    }
     _loadSpace();
     _loadMoments();
+  }
+
+  Future<void> _initFriendSpark() async {
+    SparkStore.instance.ensureListening();
+    final cached = SparkStore.instance.of(_userId);
+    if (cached != null && cached.unlocksDualSpaceEntrance && !_playedDualEntrance) {
+      _playedDualEntrance = true;
+      if (mounted) {
+        setState(() {
+          _spaceSparkFx = SparkRealtimeEvent(
+            kind: 'dualEntrance',
+            peer: _userId,
+            spark: cached,
+          );
+        });
+      }
+    }
+    final latest = await SparkStore.instance.fetchDetail(_userId);
+    if (!mounted || latest == null) return;
+    if (latest.unlocksDualSpaceEntrance && !_playedDualEntrance) {
+      _playedDualEntrance = true;
+      setState(() {
+        _spaceSparkFx = SparkRealtimeEvent(
+          kind: 'dualEntrance',
+          peer: _userId,
+          spark: latest,
+        );
+      });
+    }
+  }
+
+  Future<void> _stokeFriendSpace() async {
+    final (ok, already, message) = await SparkStore.instance.stokeSpace(_userId);
+    if (!mounted) return;
+    final spark = SparkStore.instance.of(_userId);
+    if (ok && spark != null) {
+      setState(() {
+        _spaceSparkFx = SparkRealtimeEvent(
+          kind: 'stoke',
+          peer: _userId,
+          spark: spark,
+        );
+      });
+    }
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          duration: Duration(milliseconds: already ? 1800 : 2200),
+        ),
+      );
   }
 
   void _handleNotificationChanged() {
@@ -345,11 +405,67 @@ class _MyMomentsPageState extends State<MyMomentsPage> {
 
   Future<void> _changeCover() async {
     if (!_isOwner || _isUpdatingCover) return;
+    final hasCustomCover = (_space?.coverImageUrl ?? '').trim().isNotEmpty;
+    if (hasCustomCover) {
+      final choice = await showAppSheet<String>(
+        context: context,
+        builder: (ctx) {
+          final p = JadeGlassPalette.of(ctx);
+          return AppSheet(
+            title: const Text('更换空间背景'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  leading: Icon(Icons.photo_library_outlined, color: p.accentIcon),
+                  title: const Text('从相册选择高清照片'),
+                  subtitle: const Text('自动适配横图/竖图比例，高清不拉伸'),
+                  onTap: () => Navigator.pop(ctx, 'gallery'),
+                ),
+                ListTile(
+                  leading: Icon(Icons.auto_awesome_outlined, color: p.accentIcon),
+                  title: const Text('恢复当前主题套装超清壁纸'),
+                  subtitle: const Text('使用当前穿戴套装的 2K 超清竖屏背景'),
+                  onTap: () => Navigator.pop(ctx, 'reset'),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+      if (!mounted || choice == null) return;
+      if (choice == 'reset') {
+        setState(() => _isUpdatingCover = true);
+        try {
+          final coverUrl = await _spaceRepository.updateCover('');
+          if (!mounted) return;
+          setState(() {
+            _space =
+                (_space ?? UserSpaceData(ownerUserName: _userId, isOwner: true))
+                    .copyWith(coverImageUrl: coverUrl);
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('已恢复为当前主题套装超清壁纸'),
+              duration: Duration(seconds: 2),
+            ),
+          );
+        } catch (error) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(uploadFailure(error, '恢复壁纸失败：$error'))),
+          );
+        } finally {
+          if (mounted) setState(() => _isUpdatingCover = false);
+        }
+        return;
+      }
+    }
     final image = await ImagePicker().pickImage(
       source: ImageSource.gallery,
-      imageQuality: 85,
-      maxWidth: 2048,
-      maxHeight: 1280,
+      imageQuality: 92,
+      maxWidth: 2400,
+      maxHeight: 2800,
     );
     if (image == null || !mounted) return;
     setState(() => _isUpdatingCover = true);
@@ -711,6 +827,7 @@ class _MyMomentsPageState extends State<MyMomentsPage> {
                     imageUrl: coverImageUrl,
                     loading: _isLoadingSpace,
                     alignment: Alignment.center,
+                    fullScreenAdaptive: true,
                   ),
                 ),
               ),
@@ -762,6 +879,24 @@ class _MyMomentsPageState extends State<MyMomentsPage> {
                         frameStyle: frameStyle,
                         activeSuite: activeSuite,
                         onReplayFx: replayEntrance,
+                        sparkBanner: _isOwner
+                            ? null
+                            : ListenableBuilder(
+                                listenable: SparkStore.instance,
+                                builder: (ctx, _) {
+                                  final spark = SparkStore.instance.of(_userId);
+                                  if (spark == null || !spark.unlocksSpaceBadge) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  return Padding(
+                                    padding: const EdgeInsets.only(top: 10),
+                                    child: SparkSpaceBondBanner(
+                                      spark: spark,
+                                      onStoke: _stokeFriendSpace,
+                                    ),
+                                  );
+                                },
+                              ),
                         gender:
                             widget.gender ??
                             (_isOwner
@@ -978,6 +1113,20 @@ class _MyMomentsPageState extends State<MyMomentsPage> {
                     onTap: _openComposer,
                   ),
                 ),
+
+              // Layer 4: High-Level Dual Spark Space Entrance & Stoking Overlay
+              if (_spaceSparkFx != null)
+                Positioned.fill(
+                  child: SparkCelebrationOverlay(
+                    event: _spaceSparkFx!,
+                    peerInitial: _displayName.isNotEmpty
+                        ? String.fromCharCode(_displayName.runes.first)
+                        : '友',
+                    onCompleted: () {
+                      if (mounted) setState(() => _spaceSparkFx = null);
+                    },
+                  ),
+                ),
             ],
           ),
         );
@@ -1164,6 +1313,7 @@ class _SpaceStageHeader extends StatelessWidget {
     this.gender,
     this.region,
     this.signature,
+    this.sparkBanner,
   });
 
   final double topPadding;
@@ -1185,6 +1335,7 @@ class _SpaceStageHeader extends StatelessWidget {
   final String? gender;
   final String? region;
   final String? signature;
+  final Widget? sparkBanner;
 
   @override
   Widget build(BuildContext context) {
@@ -1382,6 +1533,7 @@ class _SpaceStageHeader extends StatelessWidget {
                               ),
                             ),
                           ],
+                          if (sparkBanner != null) sparkBanner!,
                           const SizedBox(height: 14),
 
                           // Suite-Bespoke Primary Action Dock

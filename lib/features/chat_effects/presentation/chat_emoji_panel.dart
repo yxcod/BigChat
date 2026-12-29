@@ -1,8 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../shared/widgets/app_modal.dart';
 import '../../../shared/widgets/jade_glass_scaffold.dart';
+import '../../star_shop/shop.dart';
+import '../../star_shop/shop_page.dart';
 import '../../star_shop/skin.dart';
+import '../data/effect_pack_manager.dart';
 import '../domain/chat_effect_sticker.dart';
 
 /// Jade Glass bottom emoji & full-screen effect sticker picker panel.
@@ -206,60 +210,152 @@ class _ChatEmojiPanelState extends State<ChatEmojiPanel> {
     );
   }
 
-  Widget _buildEffectGrid(JadeGlassPalette palette) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Icon(
-                Icons.auto_awesome_rounded,
-                size: 14,
-                color: palette.accentIcon,
-              ),
-              const SizedBox(width: 5),
-              Text(
-                '点击即发 · 对方屏幕自动绽放全屏动画',
-                style: TextStyle(
-                  color: palette.textSecondary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Expanded(
-            child: Row(
+  Future<void> _promptUnlockEffect(ChatEffectSticker sticker) async {
+    final goShop = await showAppSheet<bool>(
+          context: context,
+          builder: (ctx) => AppSheet(
+            title: Text('解锁「${sticker.title}」'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (var i = 0; i < ChatEffectSticker.all.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 10),
-                  Expanded(
-                    child: _EffectStickerTile(
-                      sticker: ChatEffectSticker.all[i],
-                      onTap: () {
-                        HapticFeedback.mediumImpact();
-                        widget.onEffectSelected(ChatEffectSticker.all[i]);
-                      },
+                Text(
+                  '${sticker.subtitle} · 商城售价 ${sticker.defaultPrice} 枚星贝（永久拥有，发送后对方无需购买即可观看完整全屏特效）。',
+                  style: const TextStyle(height: 1.5),
+                ),
+                if (sticker.scene.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    '适用场景：${sticker.scene}',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: JadeGlassPalette.of(ctx).textSecondary,
                     ),
                   ),
                 ],
               ],
             ),
+            actions: [
+              AppModalAction(
+                onPressed: () => Navigator.pop(ctx, false),
+                secondary: true,
+                child: const Text('暂不解锁'),
+              ),
+              AppModalAction(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('去星贝商城试看/解锁'),
+              ),
+            ],
           ),
-          const SizedBox(height: 8),
-          Text(
-            '更多创意全屏特效持续上新中',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: palette.textSecondary.withValues(alpha: 0.72),
-              fontSize: 11,
-            ),
+        ) ??
+        false;
+    if (goShop && mounted) {
+      await openStarShop(
+        context,
+        settings: false,
+        initialChannel: StarShopChannel.effects,
+      );
+    }
+  }
+
+  Widget _buildEffectGrid(JadeGlassPalette palette) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        Wardrobe.ownedEffects,
+        EffectPackManager.instance.revision,
+      ]),
+      builder: (context, _) {
+        final ownedIds = Wardrobe.ownedEffects.value;
+        final mallAll = ChatEffectSticker.mallRegistered;
+        final ordered = <ChatEffectSticker>[
+          ...ChatEffectSticker.freeStickers,
+          ...mallAll.where((s) => ownedIds.contains(s.id)),
+          ...mallAll.where((s) => !ownedIds.contains(s.id)),
+        ];
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.auto_awesome_rounded,
+                    size: 14,
+                    color: palette.accentIcon,
+                  ),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      '点击即发 · 对方屏幕自动绽放全屏动画',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () => openStarShop(
+                      context,
+                      settings: false,
+                      initialChannel: StarShopChannel.effects,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      child: Text(
+                        '商城更多 ›',
+                        style: TextStyle(
+                          color: palette.accentIcon,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: GridView.builder(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  itemCount: ordered.length,
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 3,
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                    childAspectRatio: 0.96,
+                  ),
+                  itemBuilder: (context, index) {
+                    final sticker = ordered[index];
+                    final unlocked =
+                        sticker.isFree || ownedIds.contains(sticker.id);
+                    return _EffectStickerTile(
+                      sticker: sticker,
+                      unlocked: unlocked,
+                      onTap: () {
+                        if (unlocked) {
+                          HapticFeedback.mediumImpact();
+                          widget.onEffectSelected(sticker);
+                        } else {
+                          HapticFeedback.selectionClick();
+                          _promptUnlockEffect(sticker);
+                        }
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -358,9 +454,14 @@ class _EmojiCell extends StatelessWidget {
 }
 
 class _EffectStickerTile extends StatelessWidget {
-  const _EffectStickerTile({required this.sticker, required this.onTap});
+  const _EffectStickerTile({
+    required this.sticker,
+    required this.unlocked,
+    required this.onTap,
+  });
 
   final ChatEffectSticker sticker;
+  final bool unlocked;
   final VoidCallback onTap;
 
   @override
@@ -372,14 +473,24 @@ class _EffectStickerTile extends StatelessWidget {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [
-            sticker.primaryColor.withValues(alpha: palette.isDark ? 0.25 : 0.14),
-            sticker.secondaryColor.withValues(alpha: palette.isDark ? 0.16 : 0.08),
+            sticker.primaryColor.withValues(
+              alpha: palette.isDark
+                  ? (unlocked ? 0.25 : 0.14)
+                  : (unlocked ? 0.14 : 0.08),
+            ),
+            sticker.secondaryColor.withValues(
+              alpha: palette.isDark
+                  ? (unlocked ? 0.16 : 0.08)
+                  : (unlocked ? 0.08 : 0.04),
+            ),
           ],
         ),
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: sticker.primaryColor.withValues(
-            alpha: palette.isDark ? 0.40 : 0.28,
+            alpha: palette.isDark
+                ? (unlocked ? 0.42 : 0.22)
+                : (unlocked ? 0.30 : 0.16),
           ),
           width: 1,
         ),
@@ -390,55 +501,124 @@ class _EffectStickerTile extends StatelessWidget {
         child: InkWell(
           key: ValueKey('effect_sticker_${sticker.kind.name}'),
           onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: palette.glassCardBg,
-                    shape: BoxShape.circle,
-                    boxShadow: [
-                      BoxShadow(
-                        color: sticker.primaryColor.withValues(alpha: 0.22),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4),
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 7,
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: palette.glassCardBg,
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: sticker.primaryColor.withValues(
+                                alpha: unlocked ? 0.22 : 0.10,
+                              ),
+                              blurRadius: 10,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        alignment: Alignment.center,
+                        child: Opacity(
+                          opacity: unlocked ? 1.0 : 0.72,
+                          child: Builder(
+                            builder: (_) {
+                              final packThumb = EffectPackManager.instance
+                                  .thumbFile(sticker.id);
+                              if (packThumb != null) {
+                                return Padding(
+                                  padding: const EdgeInsets.all(3),
+                                  child: Image.file(
+                                    packThumb,
+                                    fit: BoxFit.contain,
+                                    errorBuilder: (_, _, _) => Text(
+                                      sticker.emoji,
+                                      style: const TextStyle(fontSize: 22),
+                                    ),
+                                  ),
+                                );
+                              }
+                              if (sticker.assetPath != null) {
+                                return Padding(
+                                  padding: const EdgeInsets.all(3),
+                                  child: Image.asset(
+                                    sticker.assetPath!,
+                                    fit: BoxFit.contain,
+                                    errorBuilder: (_, _, _) => Text(
+                                      sticker.emoji,
+                                      style: const TextStyle(fontSize: 22),
+                                    ),
+                                  ),
+                                );
+                              }
+                              return Text(
+                                sticker.emoji,
+                                style: const TextStyle(fontSize: 22),
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        sticker.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: palette.textPrimary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        unlocked
+                            ? (sticker.isFree ? '免费' : '已解锁')
+                            : '${sticker.defaultPrice} 星贝',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: unlocked
+                              ? palette.accentIcon
+                              : palette.textSecondary,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ],
                   ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    sticker.emoji,
-                    style: const TextStyle(fontSize: 26),
+                ),
+              ),
+              if (!unlocked)
+                Positioned(
+                  top: 5,
+                  right: 5,
+                  child: Container(
+                    width: 18,
+                    height: 18,
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.48),
+                      shape: BoxShape.circle,
+                    ),
+                    alignment: Alignment.center,
+                    child: const Icon(
+                      Icons.lock_rounded,
+                      size: 11,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
-                const SizedBox(height: 9),
-                Text(
-                  sticker.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: palette.textPrimary,
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  sticker.subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: palette.textSecondary,
-                    fontSize: 10.5,
-                  ),
-                ),
-              ],
-            ),
+            ],
           ),
         ),
       ),

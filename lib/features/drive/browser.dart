@@ -319,8 +319,17 @@ class _DrivePageState extends State<DrivePage> {
     if (!mounted || paths.isEmpty || owner != _me) return;
     final dest = await destination();
     if (!mounted || dest == null) return;
+    final now = DateTime.now();
+    final usedNames = <String>{
+      for (final item in ready)
+        if (item.parent == dest) item.name.toLowerCase(),
+    };
     for (final (path, name) in paths) {
-      q.upload(path, name, dest);
+      final shortName = driveDeduplicateName(
+        driveDefaultUploadName(name, now: now),
+        usedNames,
+      );
+      q.upload(path, shortName, dest, normalizeName: false);
     }
     navigate(3);
   }
@@ -432,9 +441,7 @@ class _DrivePageState extends State<DrivePage> {
                       : Icons.circle_outlined,
                   color: p.accentIcon,
                 )
-              : filter == '离线'
-              ? gem(f.type)
-              : _Thumb(f),
+              : _Thumb(f, queue: q),
           title: Text(
             '${f.star ? '★ ' : ''}${f.name}',
             maxLines: 1,
@@ -478,7 +485,7 @@ class _DrivePageState extends State<DrivePage> {
             SizedBox(
               height: 119,
               width: double.infinity,
-              child: _Thumb(f, cover: true),
+              child: _Thumb(f, cover: true, queue: q, showPlayBadge: false),
             ),
             Positioned.fill(
               child: DecoratedBox(
@@ -707,7 +714,7 @@ class _DrivePageState extends State<DrivePage> {
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: gem(f.type),
+              leading: _Thumb(f, token: g['token'] as String?),
               title: Text(f.name, maxLines: 1, overflow: TextOverflow.ellipsis),
               subtitle: Text(
                 '${g["copy"] ? "可转存" : "仅查看"} · ${sizeText(f.bytes)}',
@@ -1079,7 +1086,11 @@ class _DrivePageState extends State<DrivePage> {
                                             borderRadius: BorderRadius.circular(
                                               12,
                                             ),
-                                            child: _Thumb(data[j], cover: true),
+                                            child: _Thumb(
+                                              data[j],
+                                              cover: true,
+                                              queue: q,
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -1193,19 +1204,128 @@ class _DrivePageState extends State<DrivePage> {
   }
 }
 
-class _Thumb extends StatelessWidget {
+class _Thumb extends StatefulWidget {
   final DriveItem f;
   final bool cover;
-  const _Thumb(this.f, {this.cover = false});
+  final DriveQueue? queue;
+  final String? token;
+  final bool showPlayBadge;
+  const _Thumb(
+    this.f, {
+    this.cover = false,
+    this.queue,
+    this.token,
+    this.showPlayBadge = true,
+  });
+
+  @override
+  State<_Thumb> createState() => _ThumbState();
+}
+
+class _ThumbState extends State<_Thumb> {
+  Future<String?>? _videoCoverFuture;
+  String? _videoCoverPath;
+  String? _resolvedKey;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncVideoCover();
+  }
+
+  @override
+  void didUpdateWidget(covariant _Thumb oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.f.id != widget.f.id ||
+        oldWidget.f.state != widget.f.state ||
+        oldWidget.token != widget.token) {
+      _syncVideoCover();
+    }
+  }
+
+  void _syncVideoCover() {
+    final f = widget.f;
+    if (f.state != 'ready' || f.type != '视频') {
+      _videoCoverFuture = null;
+      _videoCoverPath = null;
+      _resolvedKey = null;
+      return;
+    }
+    final url = f.url(token: widget.token);
+    if (_resolvedKey == url &&
+        (_videoCoverPath != null || _videoCoverFuture != null)) {
+      return;
+    }
+    _resolvedKey = url;
+    final mem = VideoThumbnailCache.peek(url);
+    if (mem != null) {
+      _videoCoverPath = mem;
+      _videoCoverFuture = Future<String?>.value(mem);
+      return;
+    }
+    _videoCoverPath = null;
+    _videoCoverFuture = _resolveVideoCover(f, url).then((path) {
+      if (mounted && _resolvedKey == url && path != null) {
+        setState(() => _videoCoverPath = path);
+      }
+      return path;
+    });
+  }
+
+  Future<String?> _resolveVideoCover(DriveItem f, String url) async {
+    final queue = widget.queue;
+    if (queue != null && widget.token == null) {
+      try {
+        final stored = queue.offline.where((o) => o.id == f.id).firstOrNull;
+        if (stored != null) {
+          final local = await queue.file(stored);
+          if (await local.exists() && await local.length() > 0) {
+            final seeded = await VideoThumbnailCache.seedFromLocalVideo(
+              localPath: local.path,
+              targetUrl: url,
+            );
+            if (seeded != null) return seeded;
+          }
+        }
+      } catch (_) {}
+    }
+    return VideoThumbnailCache.resolve(url);
+  }
+
+  Widget _playBadge() {
+    final size = widget.cover ? 34.0 : 20.0;
+    return Center(
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.45),
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.85),
+            width: widget.cover ? 1.4 : 1.0,
+          ),
+        ),
+        child: Icon(
+          Icons.play_arrow_rounded,
+          color: Colors.white,
+          size: widget.cover ? 22 : 14,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext c) {
+    final f = widget.f;
+    final cover = widget.cover;
     final fallback = ColoredBox(
       color: JadeGlassPalette.of(c).tealTileBg,
       child: Center(child: gem(f.type)),
     );
     Widget child = gem(f.type);
     if (f.state == 'ready' && f.type == '照片') {
-      final url = f.url(thumb: true);
+      final url = f.url(token: widget.token, thumb: true);
       child = Image.network(
         AppConfig.requestUrl(url),
         headers: AppConfig.mediaHeaders(url),
@@ -1213,25 +1333,40 @@ class _Thumb extends StatelessWidget {
         fit: BoxFit.cover,
         errorBuilder: (_, _, _) => fallback,
       );
-    } else if (cover && f.type == '视频') {
-      child = FutureBuilder<String?>(
-        future: VideoThumbnailCache.resolve(f.url()),
-        builder: (_, s) => s.data == null
-            ? fallback
-            : Stack(
-                fit: StackFit.expand,
-                children: [
-                  Image.file(
-                    File(s.data!),
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => fallback,
-                  ),
-                  const Center(
-                    child: Icon(Icons.play_circle_fill, color: Colors.white),
-                  ),
-                ],
-              ),
-      );
+    } else if (f.state == 'ready' && f.type == '视频') {
+      final path = _videoCoverPath;
+      if (path != null) {
+        child = Stack(
+          fit: StackFit.expand,
+          children: [
+            Image.file(
+              File(path),
+              fit: BoxFit.cover,
+              cacheWidth: cover ? 480 : 140,
+              errorBuilder: (_, _, _) => fallback,
+            ),
+            if (widget.showPlayBadge) _playBadge(),
+          ],
+        );
+      } else {
+        child = FutureBuilder<String?>(
+          future: _videoCoverFuture,
+          builder: (_, s) => s.data == null
+              ? fallback
+              : Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Image.file(
+                      File(s.data!),
+                      fit: BoxFit.cover,
+                      cacheWidth: cover ? 480 : 140,
+                      errorBuilder: (_, _, _) => fallback,
+                    ),
+                    if (widget.showPlayBadge) _playBadge(),
+                  ],
+                ),
+        );
+      }
     }
     return ClipRRect(
       borderRadius: BorderRadius.circular(cover ? 0 : 12),

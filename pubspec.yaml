@@ -104,6 +104,7 @@ flutter:
     - assets/games/shared/
     - assets/images/app_icon.png
     - assets/images/chat/
+    - assets/images/chat_effects/
     - assets/images/star_shop/
     - assets/images/profile/
     - assets/images/points/emerald.webp

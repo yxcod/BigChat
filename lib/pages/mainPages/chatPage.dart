@@ -1,6 +1,8 @@
 import 'package:flutter_base/features/drive/drive.dart' show isDriveCard;
 import 'package:flutter_base/features/plans/plans.dart' show isPlanCard;
 import '../../features/star_shop/skin.dart';
+import '../../features/spark/spark_store.dart';
+import '../../features/spark/spark_widgets.dart';
 import 'package:flutter_base/features/points/point_message.dart';
 import '../../features/notices/system_inbox.dart';
 import '../../features/notices/system_notice_page.dart';
@@ -2024,6 +2026,23 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
                                   semanticLabel: '全信官方',
                                 ),
                               ],
+                              if (!chat.isGroup && !official)
+                                ListenableBuilder(
+                                  listenable: SparkStore.instance,
+                                  builder: (context, _) {
+                                    final spark = SparkStore.instance.of(
+                                      chat.userName,
+                                    );
+                                    if (spark == null ||
+                                        !spark.isVisibleInList) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    return Padding(
+                                      padding: const EdgeInsets.only(left: 5),
+                                      child: SparkMiniBadge(spark: spark),
+                                    );
+                                  },
+                                ),
                               if (chat.isGroup) ...[
                                 const SizedBox(width: 6),
                                 Container(

@@ -1,4 +1,5 @@
 import 'package:flutter_base/features/star_shop/shop.dart';
+import 'package:flutter_base/features/spark/spark_store.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -46,7 +47,10 @@ class _BigchatMainPageState extends State<BigchatMainPage>
   @override
   void initState() {
     super.initState();
-    if (widget.autoRefresh) unawaited(Wardrobe.sync());
+    if (widget.autoRefresh) {
+      unawaited(Wardrobe.sync());
+      unawaited(SparkStore.instance.syncAll());
+    }
     WidgetsBinding.instance.addObserver(this);
     _momentNotificationCenter.addListener(_handleMomentNotificationChanged);
     _pages = [
@@ -97,6 +101,7 @@ class _BigchatMainPageState extends State<BigchatMainPage>
       _wasBackgrounded = false;
       if (widget.autoRefresh) {
         unawaited(Wardrobe.sync());
+        unawaited(SparkStore.instance.syncAll());
         unawaited(_fetchUnreadMessages());
         unawaited(GameHistory.instance.syncAll(pendingOnly: true));
       }

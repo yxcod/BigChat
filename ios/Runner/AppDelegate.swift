@@ -121,10 +121,25 @@ import UIKit
       // The generator therefore writes asynchronously while Dart treats the
       // non-empty file at the agreed path as the completion signal.
       result(outputPath)
+      let headers = arguments["headers"] as? [String: String]
       DispatchQueue.global(qos: .userInitiated).async {
         do {
-          let sourceURL = URL(fileURLWithPath: sourcePath)
-          let asset = AVURLAsset(url: sourceURL)
+          let sourceURL: URL
+          if sourcePath.hasPrefix("http://") || sourcePath.hasPrefix("https://"),
+             let remoteURL = URL(string: sourcePath) {
+            sourceURL = remoteURL
+          } else {
+            sourceURL = URL(fileURLWithPath: sourcePath)
+          }
+          let asset: AVURLAsset
+          if let headers = headers, !headers.isEmpty {
+            asset = AVURLAsset(
+              url: sourceURL,
+              options: ["AVURLAssetHTTPHeaderFieldsKey": headers]
+            )
+          } else {
+            asset = AVURLAsset(url: sourceURL)
+          }
           let generator = AVAssetImageGenerator(asset: asset)
           generator.appliesPreferredTrackTransform = true
           generator.maximumSize = CGSize(width: 720, height: 720)

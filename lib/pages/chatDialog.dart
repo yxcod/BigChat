@@ -3,6 +3,9 @@ import "package:flutter_base/features/plans/plans.dart";
 import 'package:flutter_base/core/network/media_capacity.dart';
 import 'package:flutter_base/features/star_shop/skin.dart';
 import 'package:flutter_base/features/star_shop/themed_icons.dart';
+import 'package:flutter_base/features/spark/spark_model.dart';
+import 'package:flutter_base/features/spark/spark_store.dart';
+import 'package:flutter_base/features/spark/spark_widgets.dart';
 import 'package:flutter_base/features/points/point_message.dart';
 import 'package:flutter_base/features/points/point_gift.dart';
 import '../shared/widgets/app_modal.dart';
@@ -10,6 +13,7 @@ import '../features/lan/lan_page.dart';
 import '../features/lan/lan_history.dart';
 import '../features/games/game_room.dart';
 import '../features/games/invite_card.dart';
+import '../features/chat_effects/data/effect_pack_manager.dart';
 import '../features/chat_effects/domain/chat_effect_sticker.dart';
 import '../features/chat_effects/presentation/chat_effect_bubble.dart';
 import '../features/chat_effects/presentation/chat_effect_overlay.dart';
@@ -129,6 +133,8 @@ class _ChatDialogPageState extends State<ChatDialogPage>
   bool _isEmojiPanelVisible = false;
   final ChatEffectOverlayController _effectController =
       ChatEffectOverlayController();
+  StreamSubscription<SparkRealtimeEvent>? _sparkSubscription;
+  SparkRealtimeEvent? _activeSparkCelebration;
   MessageQuote? _pendingQuote;
   Timer? _distanceTimer;
   String? _distanceStartedFor;
@@ -217,6 +223,15 @@ class _ChatDialogPageState extends State<ChatDialogPage>
     GlobalUtil().privacyMessagesRevision.addListener(_refreshMessages);
     GlobalUtil().friendshipRevision.addListener(_handleFriendshipChanged);
     _textFieldFocusNode.addListener(_handleComposerFocusChanged);
+    SparkStore.instance.ensureListening();
+    _sparkSubscription = SparkStore.instance.events.listen((event) {
+      if (!mounted || event.peer != id) return;
+      if (event.kind == 'ignited' ||
+          event.kind == 'renewed' ||
+          event.kind == 'levelUp') {
+        setState(() => _activeSparkCelebration = event);
+      }
+    });
   }
 
   @override
@@ -715,6 +730,19 @@ class _ChatDialogPageState extends State<ChatDialogPage>
       final effectSticker = ChatEffectSticker.parse(content);
       if (effectSticker != null) {
         _effectController.play(effectSticker);
+      } else if (content.trim().startsWith('[特效表情:')) {
+        unawaited(
+          EffectPackManager.instance.ensureLookupIfUnknown(content).then((_) {
+            if (!mounted) return;
+            final resolved = ChatEffectSticker.parse(content);
+            if (resolved != null) {
+              setState(() {});
+              if (_isConversationActuallyVisible) {
+                _effectController.play(resolved);
+              }
+            }
+          }),
+        );
       }
     } else {
       debugPrint('不在当前聊天界面，添加到未读消息列表');
@@ -811,6 +839,9 @@ class _ChatDialogPageState extends State<ChatDialogPage>
     // 从路由参数中获取userName
     final previousPeer = id;
     id = ModalRoute.of(context)?.settings.arguments as String?;
+    if (id != null && id!.isNotEmpty && id != previousPeer) {
+      unawaited(SparkStore.instance.fetchDetail(id!));
+    }
     final route = ModalRoute.of(context);
     if (route is PageRoute<dynamic> && !identical(route, _observedRoute)) {
       if (_observedRoute != null) appRouteObserver.unsubscribe(this);
@@ -1281,7 +1312,10 @@ class _ChatDialogPageState extends State<ChatDialogPage>
             ..sort((a, b) => a.timestamp.compareTo(b.timestamp)));
     return Scaffold(
       backgroundColor: palette.pageBg,
-      body: ChatEffectStage(
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          ChatEffectStage(
         controller: _effectController,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -1364,7 +1398,7 @@ class _ChatDialogPageState extends State<ChatDialogPage>
                                                 ? spec.highlight
                                                 : accent.withValues(alpha: 0.8))
                                           : const Color(0xFF10B981);
-                                      return Container(
+                                      final statusPill = Container(
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: 9,
                                           vertical: 2.5,
@@ -1461,6 +1495,47 @@ class _ChatDialogPageState extends State<ChatDialogPage>
                                             ),
                                           ],
                                         ),
+                                      );
+                                      final peerId = id?.trim() ?? '';
+                                      if (peerId.isEmpty) return statusPill;
+                                      return ListenableBuilder(
+                                        listenable: SparkStore.instance,
+                                        builder: (ctx, _) {
+                                          final spark =
+                                              SparkStore.instance.of(peerId) ??
+                                              FriendSpark(
+                                                peer: peerId,
+                                                level: 0,
+                                                days: 0,
+                                                bestDays: 0,
+                                                state: 'none',
+                                              );
+                                          return Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Flexible(child: statusPill),
+                                              const SizedBox(width: 5),
+                                              SparkHeaderCapsule(
+                                                spark: spark,
+                                                onTap: () {
+                                                  showSparkDetailSheet(
+                                                    context,
+                                                    spark: spark,
+                                                    peerName: _privateChatTitle,
+                                                    onSendReminder:
+                                                        _canSendInCurrentMode()
+                                                        ? () => _handleSubmitted(
+                                                            spark.level == 0
+                                                                ? '🔥 来和我点亮今天的好友火花吧！'
+                                                                : '🔥 快来续火啦！今天聊天别让咱们的火花掉级哦~',
+                                                          )
+                                                        : null,
+                                                  );
+                                                },
+                                              ),
+                                            ],
+                                          );
+                                        },
                                       );
                                     },
                                   ),
@@ -1587,6 +1662,22 @@ class _ChatDialogPageState extends State<ChatDialogPage>
           ),
         ),
         ),
+      ),
+          if (_activeSparkCelebration != null)
+            Positioned.fill(
+              child: SparkCelebrationOverlay(
+                event: _activeSparkCelebration!,
+                peerInitial: _privateChatTitle.isNotEmpty
+                    ? String.fromCharCode(_privateChatTitle.runes.first)
+                    : '友',
+                onCompleted: () {
+                  if (mounted) {
+                    setState(() => _activeSparkCelebration = null);
+                  }
+                },
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -1976,6 +2067,8 @@ class _ChatDialogPageState extends State<ChatDialogPage>
 
   @override
   void dispose() {
+    _sparkSubscription?.cancel();
+    _sparkSubscription = null;
     GlobalUtil().privacyUnlocked.removeListener(_onUnlocked);
     WidgetsBinding.instance.removeObserver(this);
     appRouteObserver.unsubscribe(this);

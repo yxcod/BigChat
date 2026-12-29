@@ -8,13 +8,18 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('parses all registered effect sticker wire tokens and formats previews', () {
-    expect(ChatEffectSticker.all.length, 3);
+    expect(ChatEffectSticker.all.length, 12);
+    expect(ChatEffectSticker.freeStickers.length, 3);
+    expect(ChatEffectSticker.mallStickers.length, 9);
     for (final sticker in ChatEffectSticker.all) {
       expect(ChatEffectSticker.parse(sticker.wireToken), sticker);
       expect(
         ChatEffectSticker.formatPreview(sticker.wireToken),
         sticker.previewLabel,
       );
+      if (!sticker.isFree) {
+        expect(ChatEffectSticker.byId(sticker.id), sticker);
+      }
     }
     expect(ChatEffectSticker.parse('普通消息'), isNull);
     expect(ChatEffectSticker.formatPreview('普通消息'), '普通消息');

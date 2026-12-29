@@ -1,4 +1,5 @@
 import '../../features/star_shop/skin.dart';
+import '../../features/star_shop/space_theme_fx.dart';
 import '../../features/star_shop/themed_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -329,6 +330,8 @@ class _FriendsPage extends State<Friendspage>
   }
 
   Future<void> _openFriendDetail(Friend friend) async {
+    await PeerOutfitCache.prefetch(friend.userName);
+    if (!mounted) return;
     final friendDeleted = await Navigator.pushNamed(
       context,
       '/friendDetailPage',

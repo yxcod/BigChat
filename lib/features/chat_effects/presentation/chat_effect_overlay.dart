@@ -1,11 +1,15 @@
 import 'dart:collection';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../app/theme/app_effects_controller.dart';
+import '../data/effect_pack_manager.dart';
 import '../domain/chat_effect_sticker.dart';
+import 'chat_effect_painters.dart';
+import 'dynamic_effect_painter.dart';
 
 /// Queues and plays full-screen chat effect animations inside a conversation.
 class ChatEffectOverlayController extends ChangeNotifier {
@@ -68,9 +72,57 @@ class ChatEffectStage extends StatefulWidget {
 
 class _ChatEffectStageState extends State<ChatEffectStage>
     with SingleTickerProviderStateMixin {
+  static ui.Image? _cachedDragonImage;
+  static Future<ui.Image?>? _dragonLoadFuture;
+
   late final AnimationController _anim;
   int _lastToken = -1;
   int _lastHapticStep = -1;
+
+  void _ensureDragonImageLoaded() {
+    if (_cachedDragonImage != null) return;
+    _dragonLoadFuture ??= _loadAssetUiImage(ChatEffectSticker.dragon.assetPath!);
+    _dragonLoadFuture!.then((img) {
+      if (img != null) {
+        _cachedDragonImage = img;
+        if (mounted) setState(() {});
+      }
+    });
+  }
+
+  static Future<ui.Image?> _loadAssetUiImage(String assetPath) async {
+    try {
+      final data = await rootBundle.load(assetPath);
+      final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
+      final frame = await codec.getNextFrame();
+      return frame.image;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Offset _screenShakeOffset(ChatEffectSticker active, double t) {
+    if (active.shakeMarks.isEmpty) return Offset.zero;
+    double amp = 0;
+    double phase = 0;
+    for (final mark in active.shakeMarks) {
+      final dt = t - mark;
+      if (dt >= 0 && dt < 0.13) {
+        final decay = 1 - dt / 0.13;
+        final strength = active.kind == ChatEffectKind.thunder ||
+                active.kind == ChatEffectKind.hammer
+            ? 8.5
+            : 4.5;
+        final a = decay * decay * strength;
+        if (a > amp) {
+          amp = a;
+          phase = dt * 115;
+        }
+      }
+    }
+    if (amp <= 0.1) return Offset.zero;
+    return Offset(math.sin(phase) * amp, math.cos(phase * 1.27) * amp * 0.72);
+  }
 
   @override
   void initState() {
@@ -118,6 +170,9 @@ class _ChatEffectStageState extends State<ChatEffectStage>
       });
       return;
     }
+    if (active.kind == ChatEffectKind.dragon) {
+      _ensureDragonImageLoaded();
+    }
     _anim.duration = active.duration;
     _anim.forward(from: 0);
   }
@@ -126,6 +181,20 @@ class _ChatEffectStageState extends State<ChatEffectStage>
     final active = widget.controller.active;
     if (active == null) return;
     final t = _anim.value;
+    if (active.shakeMarks.isNotEmpty) {
+      for (var i = 0; i < active.shakeMarks.length; i++) {
+        if (t >= active.shakeMarks[i] && _lastHapticStep < i) {
+          _lastHapticStep = i;
+          if (active.kind == ChatEffectKind.thunder ||
+              active.kind == ChatEffectKind.hammer) {
+            HapticFeedback.heavyImpact();
+          } else {
+            HapticFeedback.mediumImpact();
+          }
+        }
+      }
+      return;
+    }
     switch (active.kind) {
       case ChatEffectKind.fireworks:
         const burstMarks = [0.22, 0.36, 0.50, 0.64, 0.76];
@@ -140,6 +209,8 @@ class _ChatEffectStageState extends State<ChatEffectStage>
           }
         }
       case ChatEffectKind.hearts:
+      case ChatEffectKind.butterfly:
+      case ChatEffectKind.aurora:
         const beatMarks = [0.08, 0.24, 0.52];
         for (var i = 0; i < beatMarks.length; i++) {
           if (t >= beatMarks[i] && _lastHapticStep < i) {
@@ -148,6 +219,8 @@ class _ChatEffectStageState extends State<ChatEffectStage>
           }
         }
       case ChatEffectKind.jadeMeteor:
+      case ChatEffectKind.coins:
+      case ChatEffectKind.poop:
         const chimeMarks = [0.10, 0.38, 0.68];
         for (var i = 0; i < chimeMarks.length; i++) {
           if (t >= chimeMarks[i] && _lastHapticStep < i) {
@@ -155,6 +228,20 @@ class _ChatEffectStageState extends State<ChatEffectStage>
             HapticFeedback.selectionClick();
           }
         }
+      case ChatEffectKind.dragon:
+      case ChatEffectKind.dynamicPack:
+        const dragonMarks = [0.08, 0.28, 0.62];
+        for (var i = 0; i < dragonMarks.length; i++) {
+          if (t >= dragonMarks[i] && _lastHapticStep < i) {
+            _lastHapticStep = i;
+            HapticFeedback.mediumImpact();
+          }
+        }
+      case ChatEffectKind.thunder:
+      case ChatEffectKind.tomato:
+      case ChatEffectKind.hammer:
+      case ChatEffectKind.kiss:
+        break;
     }
   }
 
@@ -168,7 +255,7 @@ class _ChatEffectStageState extends State<ChatEffectStage>
   @override
   Widget build(BuildContext context) {
     final active = widget.controller.active;
-    return Stack(
+    final stageBody = Stack(
       fit: StackFit.expand,
       children: [
         widget.child,
@@ -185,15 +272,68 @@ class _ChatEffectStageState extends State<ChatEffectStage>
                         : t > 0.78
                         ? ((1 - t) / 0.22).clamp(0.0, 1.0)
                         : 1.0;
+                    final animFile = active.kind == ChatEffectKind.dynamicPack
+                        ? EffectPackManager.instance.animFile(active.id)
+                        : null;
+                    final dynamicFx = active.kind == ChatEffectKind.dynamicPack
+                        ? EffectPackManager.instance.fxOf(active.id)
+                        : null;
+                    final animOpacity = t < 0.12
+                        ? (t / 0.12)
+                        : t > 0.80
+                        ? ((1 - t) / 0.20).clamp(0.0, 1.0)
+                        : 1.0;
                     return Stack(
                       fit: StackFit.expand,
                       children: [
+                        if (animFile != null &&
+                            dynamicFx?.mode == 'animatedWebp')
+                          Center(
+                            child: Opacity(
+                              opacity: animOpacity,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 20,
+                                  vertical: 72,
+                                ),
+                                child: Image.file(
+                                  animFile,
+                                  fit: BoxFit.contain,
+                                  gaplessPlayback: true,
+                                  errorBuilder: (_, _, _) =>
+                                      const SizedBox.shrink(),
+                                ),
+                              ),
+                            ),
+                          ),
                         CustomPaint(
                           key: ValueKey('chat_effect_canvas_${active.kind.name}'),
                           painter: switch (active.kind) {
                             ChatEffectKind.fireworks => _FireworksPainter(t),
                             ChatEffectKind.hearts => _HeartsRainPainter(t),
                             ChatEffectKind.jadeMeteor => _JadeMeteorPainter(t),
+                            ChatEffectKind.dragon => GoldenDragonPainter(
+                              t,
+                              _cachedDragonImage,
+                            ),
+                            ChatEffectKind.coins => GoldCoinsRainPainter(t),
+                            ChatEffectKind.butterfly => ButterflyDancePainter(t),
+                            ChatEffectKind.thunder => ThunderShatterPainter(t),
+                            ChatEffectKind.aurora => AuroraSnowPainter(t),
+                            ChatEffectKind.tomato => TomatoSplatPainter(t),
+                            ChatEffectKind.poop => GoldenPoopRainPainter(t),
+                            ChatEffectKind.hammer => GiantHammerPainter(t),
+                            ChatEffectKind.kiss => GiantKissPainter(t),
+                            ChatEffectKind.dynamicPack => DynamicEffectPainter(
+                              progress: t,
+                              sticker: active,
+                              fx: dynamicFx ?? const EffectPackFx(),
+                              heroImage: EffectPackManager.instance.heroImage(
+                                active.id,
+                              ),
+                              particleImages: EffectPackManager.instance
+                                  .particleImages(active.id),
+                            ),
                           },
                         ),
                         SafeArea(
@@ -265,6 +405,17 @@ class _ChatEffectStageState extends State<ChatEffectStage>
             ),
           ),
       ],
+    );
+
+    if (active == null || active.shakeMarks.isEmpty) return stageBody;
+    return AnimatedBuilder(
+      animation: _anim,
+      child: stageBody,
+      builder: (context, child) {
+        final offset = _screenShakeOffset(active, _anim.value);
+        if (offset == Offset.zero) return child!;
+        return Transform.translate(offset: offset, child: child);
+      },
     );
   }
 }

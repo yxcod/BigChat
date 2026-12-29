@@ -241,18 +241,22 @@ class _SharedState extends State<_Shared> {
             padding: const EdgeInsets.all(20),
             child: Column(
               children: [
-                Container(
-                  height: 156,
-                  width: double.infinity,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: JadeGlassPalette.of(c).tealTileBg,
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: Icon(
-                    symbols[f.type],
-                    size: 68,
-                    color: JadeGlassPalette.of(c).accentIcon,
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(18),
+                  child: SizedBox(
+                    height: 156,
+                    width: double.infinity,
+                    child: f.type == '照片' || f.type == '视频'
+                        ? _Thumb(f, cover: true, token: widget.token)
+                        : Container(
+                            alignment: Alignment.center,
+                            color: JadeGlassPalette.of(c).tealTileBg,
+                            child: Icon(
+                              symbols[f.type],
+                              size: 68,
+                              color: JadeGlassPalette.of(c).accentIcon,
+                            ),
+                          ),
                   ),
                 ),
                 gap,

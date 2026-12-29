@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../shared/widgets/jade_glass_scaffold.dart';
+import '../data/effect_pack_manager.dart';
 import '../domain/chat_effect_sticker.dart';
 
 /// Interactive Jade Glass chat card rendered whenever a message is a
@@ -95,9 +96,41 @@ class ChatEffectStickerBubble extends StatelessWidget {
                         ),
                       ),
                       alignment: Alignment.center,
-                      child: Text(
-                        sticker.emoji,
-                        style: const TextStyle(fontSize: 26),
+                      child: Builder(
+                        builder: (_) {
+                          final packThumb = EffectPackManager.instance
+                              .thumbFile(sticker.id);
+                          if (packThumb != null) {
+                            return Padding(
+                              padding: const EdgeInsets.all(3),
+                              child: Image.file(
+                                packThumb,
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, _, _) => Text(
+                                  sticker.emoji,
+                                  style: const TextStyle(fontSize: 26),
+                                ),
+                              ),
+                            );
+                          }
+                          if (sticker.assetPath != null) {
+                            return Padding(
+                              padding: const EdgeInsets.all(3),
+                              child: Image.asset(
+                                sticker.assetPath!,
+                                fit: BoxFit.contain,
+                                errorBuilder: (_, _, _) => Text(
+                                  sticker.emoji,
+                                  style: const TextStyle(fontSize: 26),
+                                ),
+                              ),
+                            );
+                          }
+                          return Text(
+                            sticker.emoji,
+                            style: const TextStyle(fontSize: 26),
+                          );
+                        },
                       ),
                     ),
                     const SizedBox(width: 11),

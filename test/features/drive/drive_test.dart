@@ -56,6 +56,49 @@ void main() {
     expect(driveType('img.heic'), '照片');
     expect(driveType('memo.DOCX'), '文档');
     expect(driveType('img.png.zip'), '其他');
+
+    final t0 = DateTime(2026, 12, 29, 17, 38, 5);
+    expect(
+      driveDefaultUploadName(
+        'image_picker_7B4C91A2-8E3D-4F12-9A61-3C8F2E1A7D09-12345-000001A2B3C4D5E6.MOV',
+        now: t0,
+      ),
+      '视频_1229_173805.mov',
+    );
+    expect(
+      driveDefaultUploadName(
+        'trim.8A23F1C0-5E4B-41D9-B3C2-1F8E9D0A2B3C.MP4',
+        now: t0,
+      ),
+      '视频_1229_173805.mp4',
+    );
+    expect(
+      driveDefaultUploadName('IMG_20261229_173805_987654321.HEIC', now: t0),
+      '照片_1229_173805.heic',
+    );
+    expect(
+      driveDefaultUploadName('a1b2c3d4e5f60718293a4b5c6d7e8f90.pdf', now: t0),
+      '文档_1229_173805.pdf',
+    );
+    expect(
+      driveDefaultUploadName(
+        '关于2026年度全公司数字化转型项目实施方案及阶段性验收评审报告（最终修订版）.pdf',
+        now: t0,
+      ),
+      '关于2026年度全公司数字化转型.pdf',
+    );
+    expect(driveDefaultUploadName('旅行vlog.mp4', now: t0), '旅行vlog.mp4');
+    expect(driveDefaultUploadName('方案.pdf', now: t0), '方案.pdf');
+
+    final used = <String>{'视频_1229_173805.mov'};
+    expect(
+      driveDeduplicateName('视频_1229_173805.mov', used),
+      '视频_1229_173805_2.mov',
+    );
+    expect(
+      driveDeduplicateName('视频_1229_173805.mov', used),
+      '视频_1229_173805_3.mov',
+    );
   });
   test('仅 Wi-Fi 时无可用网络则暂停，开关按用户隔离', () async {
     const network = MethodChannel('com.yxcod.bigchat/network');

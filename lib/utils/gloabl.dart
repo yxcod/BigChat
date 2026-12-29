@@ -1,5 +1,7 @@
 import 'package:flutter_base/core/network/media_capacity.dart';
 import 'package:flutter_base/features/star_shop/shop.dart';
+import 'package:flutter_base/features/spark/spark_store.dart';
+import 'package:flutter_base/features/star_shop/space_theme_fx.dart';
 import '../core/cache/image_download_service.dart';
 import '../features/chat/domain/chat_realtime_event.dart';
 import '../features/chat/domain/history_pager.dart';
@@ -237,6 +239,8 @@ class GlobalUtil {
 
   void resetSessionState() {
     Wardrobe.clear();
+    SparkStore.instance.clear();
+    PeerOutfitCache.clear(clearOverride: false);
     ImageDiagnostics.active = null;
     GameSession.current.clear();
     for (final timer in _imageReceipts.values) {

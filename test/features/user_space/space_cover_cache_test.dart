@@ -106,13 +106,13 @@ void main() {
           matching: find.byType(RawImage),
         );
         return pixels.evaluate().isNotEmpty &&
-            tester.widget<RawImage>(pixels).image != null;
+            tester.widgetList<RawImage>(pixels).every((w) => w.image != null);
       });
       expect(find.text('旧动态'), findsNothing);
       expect(coast, findsNothing);
       expect(
         requests.urls,
-        original ? isEmpty : [AppImageCache.thumbnailUrl(url, side: 960)],
+        original ? isEmpty : [url],
       );
       await tester.pumpWidget(const SizedBox());
       await tester.pump();
@@ -130,11 +130,17 @@ void main() {
         of: find.byType(SpaceCover),
         matching: find.byType(RawImage),
       );
-      expect(tester.widget<RawImage>(pixels).image, isNotNull);
+      expect(
+        tester.widgetList<RawImage>(pixels).every((w) => w.image != null),
+        isTrue,
+      );
       stalled.detail.completeError(Exception('offline'));
       await tester.pump();
       expect(coast, findsNothing);
-      expect(tester.widget<RawImage>(pixels).image, isNotNull);
+      expect(
+        tester.widgetList<RawImage>(pixels).every((w) => w.image != null),
+        isTrue,
+      );
       expect(requests.urls, original ? isEmpty : hasLength(1));
       await tester.pumpWidget(const SizedBox());
       await tester.pump(Duration.zero);

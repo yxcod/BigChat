@@ -9,6 +9,7 @@ import '../../core/cache/app_image_cache.dart';
 import '../../utils/gloabl.dart';
 import '../points/points_api.dart';
 import 'shop.dart';
+import 'space_theme_fx.dart';
 import 'theme_pack_manager.dart';
 
 /// Resolves a suite's wallpaper into either a locally cached Theme Pack file
@@ -2643,9 +2644,32 @@ class PeerLooks extends StatefulWidget {
 class _PeerLooksState extends State<PeerLooks> {
   Map<String, List<int>> rows = {};
   int ticket = 0;
+
+  void _hydrateFromCache() {
+    if (widget.group != null) {
+      final snap = PeerOutfitCache.snapshotAll();
+      if (snap.isNotEmpty) {
+        rows = {
+          for (final e in snap.entries) e.key: [e.value[2], e.value[3]],
+        };
+      }
+      return;
+    }
+    final peer = widget.peer?.trim() ?? '';
+    if (peer.isNotEmpty) {
+      final cached = PeerOutfitCache.peek(peer);
+      if (cached != null && cached.length == 5) {
+        rows = {
+          peer: [cached[2], cached[3]],
+        };
+      }
+    }
+  }
+
   @override
   void initState() {
     super.initState();
+    _hydrateFromCache();
     load();
   }
 
@@ -2654,6 +2678,7 @@ class _PeerLooksState extends State<PeerLooks> {
     super.didUpdateWidget(old);
     if (old.group != widget.group || old.peer != widget.peer) {
       rows = {};
+      _hydrateFromCache();
       load();
     }
   }
@@ -2671,10 +2696,15 @@ class _PeerLooksState extends State<PeerLooks> {
           'target': widget.peer,
       });
       final next = <String, List<int>>{};
-      for (final row in data['rows'] as List) {
-        final pair = [row['bubble'] as int, row['frame'] as int];
+      for (final raw in data['rows'] as List) {
+        final row = Map<String, dynamic>.from(raw as Map);
+        final account = (row['account'] ?? '').toString().trim();
+        if (account.isEmpty) continue;
+        final fullLook = PeerOutfitCache.parseRow(row);
+        PeerOutfitCache.remember(account, fullLook);
+        final pair = [fullLook[2], fullLook[3]];
         if (pair.every((s) => s >= 0 && s <= maxDynamicSuiteId)) {
-          next[row['account'] as String] = pair;
+          next[account] = pair;
         }
       }
       if (mounted && ticket == id) setState(() => rows = next);

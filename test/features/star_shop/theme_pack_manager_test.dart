@@ -11,6 +11,7 @@ import 'package:flutter_base/features/star_shop/skin.dart';
 import 'package:flutter_base/features/star_shop/theme_pack_manager.dart';
 import 'package:flutter_base/features/star_shop/themed_icons.dart';
 import 'package:flutter_base/utils/gloabl.dart';
+import 'package:flutter_base/utils/storageUtil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -236,5 +237,140 @@ void main() {
     final ok = await ThemePackManager.instance.ensureInstalled(manifest);
     expect(ok, isFalse);
     expect(ThemePackManager.instance.isPackInstalled('tampered_pack', '1111222233334444'), isFalse);
+  });
+
+  testWidgets('冷启动零闪烁：无网络前即可从本地缓存立即恢复用户套装、云端目录与已安装主题包', (t) async {
+    await t.runAsync(() => StorageUtil.init());
+
+    final wallBytes = Uint8List.fromList([..._kTinyPng, 7]);
+    final wallSha = sha256.convert(wallBytes).toString();
+
+    ThemePackManager.instance.configureForTest(
+      dirProvider: () async => tempRoot,
+      downloader: (_, _, _) async => wallBytes,
+    );
+
+    final payload = <String, dynamic>{
+      'catalog': 1,
+      'balance': 3000,
+      'revision': 3,
+      'styles': [9, 9, 9, 9, 9],
+      'prices': [218, 168, 128, 138, 108],
+      'orders': <PointData>[],
+      'suites': [
+        {
+          'id': 9,
+          'name': '秋枫物语',
+          'tagline': '漫山红叶 · 暖阳微风',
+          'badge': '热装新包',
+          'bundlePrice': 668,
+          'piecePrices': [218, 168, 128, 138, 108],
+          'pieceNames': ['枫叶橙', '秋枫物语', '落叶琥珀', '金枫花冠', '枫叶飞舞'],
+          'wallpaperUrl': 'pack://autumn_maple/wallpaper.png',
+          'status': 1,
+          'sortOrder': 80,
+          'unlocked': 31,
+          'spent': 668,
+          'theme': {
+            'darkLocked': true,
+            'accentLight': '#C2410C',
+            'accentDark': '#FDBA74',
+            'accentEndLight': '#EA580C',
+            'highlight': '#FDE68A',
+            'lightBg': '#FFF7ED',
+            'darkBg': '#23120B',
+            'deep': '#431407',
+            'motif': 'none',
+            'pack': {
+              'id': 'autumn_maple',
+              'version': 1,
+              'hash': 'coldstart9999aaaa',
+              'wallpaper': 'wallpaper.png',
+              'files': [
+                {'path': 'wallpaper.png', 'size': wallBytes.length, 'sha256': wallSha},
+              ],
+            },
+            'fx': {
+              'bubbleGradient': ['#FFF7ED', '#FED7AA'],
+            },
+          },
+        },
+      ],
+    };
+
+    // 1. User equips suite 9 and installs its theme pack while online.
+    await t.runAsync(() async {
+      final snap = ShopSnapshot(payload);
+      final manifest = ThemePackManager.instance.manifestOf(9)!;
+      final installed = await ThemePackManager.instance.ensureInstalled(manifest);
+      expect(installed, isTrue);
+      Wardrobe.accept('tester', snap);
+      // Let unawaited SharedPreferences writes flush.
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    });
+    expect(Wardrobe.applied.value, const [9, 9, 9, 9, 9]);
+
+    // 2. Simulate full cold restart: clear in-memory Wardrobe, ShopCatalog & ThemePackManager
+    //    (with NO downloader, proving zero network calls are needed).
+    Wardrobe.clear();
+    ThemePackManager.instance.configureForTest(
+      dirProvider: () async => tempRoot,
+    );
+    expect(Wardrobe.applied.value, emptyLook);
+    expect(ShopCatalog.of(9), isNull);
+
+    // 3. Run the exact main.dart startup restoration sequence.
+    await t.runAsync(() async {
+      ShopCatalog.restoreCached();
+      await Wardrobe.restoreCachedForCurrentUser();
+    });
+
+    expect(Wardrobe.applied.value, const [9, 9, 9, 9, 9]);
+    expect(ShopCatalog.nameOf(9), '秋枫物语');
+    expect(isDarkLockedSuite(9), isTrue);
+    expect(
+      ThemePackManager.instance.isPackInstalled('autumn_maple', 'coldstart9999aaaa'),
+      isTrue,
+    );
+    expect(wallImageProvider(9), isA<FileImage>());
+    expect(
+      StyledBubble.colorsFor(9),
+      const [Color(0xFFFFF7ED), Color(0xFFFED7AA)],
+    );
+
+    // 4. Subsequent server sync with revision 1 still overrides cached look cleanly.
+    final updatedPayload = Map<String, dynamic>.from(payload)
+      ..['revision'] = 1
+      ..['styles'] = [4, 4, 4, 4, 4]
+      ..['suites'] = [
+        ...(payload['suites'] as List),
+        {
+          'id': 4,
+          'name': '苍穹跃迁',
+          'tagline': '曲率航道',
+          'badge': '科幻限定',
+          'bundlePrice': 728,
+          'piecePrices': [218, 168, 128, 138, 108],
+          'pieceNames': ['量子深空', '苍穹跃迁', '曲率脉冲', '轨道雷达环', '全息雷达'],
+          'wallpaperUrl': 'asset:bg3',
+          'status': 1,
+          'sortOrder': 40,
+          'unlocked': 31,
+          'spent': 728,
+          'theme': {'darkLocked': true},
+        },
+      ];
+    Wardrobe.accept('tester', ShopSnapshot(updatedPayload));
+    expect(Wardrobe.applied.value, const [4, 4, 4, 4, 4]);
+
+    // 5. Logout clears anonymous startup splash keys, and another account does not inherit tester's look.
+    await t.runAsync(() async {
+      await StorageUtil.clearAuthenticatedSession();
+      Wardrobe.clear();
+      GlobalUtil().userName = 'other_user';
+      await Wardrobe.restoreCachedForCurrentUser();
+    });
+    expect(Wardrobe.cachedStartupSuite(), 0);
+    expect(Wardrobe.applied.value, emptyLook);
   });
 }

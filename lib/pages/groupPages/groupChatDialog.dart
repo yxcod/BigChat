@@ -8,6 +8,7 @@ import 'package:flutter_base/features/points/point_gift.dart';
 import '../../shared/widgets/app_modal.dart';
 import '../../features/games/game_room.dart';
 import '../../features/games/invite_card.dart';
+import '../../features/chat_effects/data/effect_pack_manager.dart';
 import '../../features/chat_effects/domain/chat_effect_sticker.dart';
 import '../../features/chat_effects/presentation/chat_effect_bubble.dart';
 import '../../features/chat_effects/presentation/chat_effect_overlay.dart';
@@ -935,6 +936,21 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
           final effectSticker = ChatEffectSticker.parse(newMessage.content);
           if (effectSticker != null) {
             _effectController.play(effectSticker);
+          } else if (newMessage.content.trim().startsWith('[特效表情:')) {
+            unawaited(
+              EffectPackManager.instance
+                  .ensureLookupIfUnknown(newMessage.content)
+                  .then((_) {
+                    if (!mounted) return;
+                    final resolved = ChatEffectSticker.parse(newMessage.content);
+                    if (resolved != null) {
+                      setState(() {});
+                      if (_isConversationActuallyVisible) {
+                        _effectController.play(resolved);
+                      }
+                    }
+                  }),
+            );
           }
         }
       }

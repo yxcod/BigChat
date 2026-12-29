@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -8,6 +9,7 @@ import 'package:flutter/material.dart';
 import '../../app/theme/app_effects_controller.dart';
 import '../../app/theme/app_theme.dart';
 import '../../utils/gloabl.dart';
+import '../../utils/storageUtil.dart';
 import '../points/points_api.dart';
 import 'shop.dart';
 import 'skin.dart';
@@ -21,81 +23,195 @@ bool get _isFlutterTestEnv {
   }
 }
 
-/// Fetches and briefly caches another user's publicly worn 5-slot theme outfit
-/// (`[palette, wallpaper, bubble, frame, tap]`) for Space visits & profile pages.
-/// Compatible with both new 5-slot `peerStyles` servers and older 2-slot servers.
+/// Fetches and caches another user's publicly worn 5-slot theme outfit
+/// (`[palette, wallpaper, bubble, frame, tap]`) for chats, Space visits & profile pages.
+///
+/// Uses stale-while-revalidate + per-account disk persistence + parallel pre-navigation
+/// prefetch so entering a friend's profile/space/chat NEVER flashes the default theme
+/// even right after the friend switches to a brand-new suite!
 class PeerOutfitCache {
   PeerOutfitCache._();
 
+  static const String _diskKeyPrefix = 'star_shop_peer_outfits_v1.';
+  static const Duration _ttl = Duration(seconds: 20);
+
   static final Map<String, ({List<int> look, DateTime fetchedAt})> _cache = {};
-  static const Duration _ttl = Duration(seconds: 30);
+  static final Map<String, Future<List<int>?>> _inFlight = {};
+  static String? _loadedDiskOwner;
 
   @visibleForTesting
   static Future<List<int>?> Function(String userName)? overrideLoader;
 
-  @visibleForTesting
-  static void clear() {
+  static void clear({bool clearOverride = true}) {
     _cache.clear();
-    overrideLoader = null;
+    _inFlight.clear();
+    _loadedDiskOwner = null;
+    if (clearOverride) overrideLoader = null;
   }
 
+  static void _ensureDiskLoaded() {
+    final owner = (GlobalUtil().userName ?? '').trim();
+    if (owner.isEmpty || _loadedDiskOwner == owner) return;
+    _loadedDiskOwner = owner;
+    try {
+      final raw = StorageUtil.getString('$_diskKeyPrefix$owner');
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+      final epoch = DateTime.fromMillisecondsSinceEpoch(0);
+      decoded.forEach((k, v) {
+        final key = k.toString().trim();
+        if (key.isEmpty || _cache.containsKey(key)) return;
+        if (v is List && v.length == 5) {
+          final look = v
+              .map((e) => ((e as num?)?.toInt() ?? 0).clamp(0, maxDynamicSuiteId))
+              .toList(growable: false);
+          _cache[key] = (look: List<int>.unmodifiable(look), fetchedAt: epoch);
+        }
+      });
+    } catch (_) {}
+  }
+
+  static void _persistDisk() {
+    final owner = (GlobalUtil().userName ?? '').trim();
+    if (owner.isEmpty) return;
+    try {
+      // Keep up to 120 most recently refreshed peers in lightweight local storage.
+      final entries = _cache.entries.toList()
+        ..sort((a, b) => b.value.fetchedAt.compareTo(a.value.fetchedAt));
+      final map = <String, List<int>>{};
+      for (final e in entries.take(120)) {
+        map[e.key] = e.value.look;
+      }
+      unawaited(StorageUtil.setString('$_diskKeyPrefix$owner', jsonEncode(map)));
+    } catch (_) {}
+  }
+
+  /// Stores a freshly fetched 5-slot outfit (e.g., from `PeerLooks` in chat)
+  /// so subsequent profile/space visits render the friend's exact suite on Frame 1.
+  static void remember(String userName, List<int> look) {
+    final key = userName.trim();
+    if (key.isEmpty || look.length != 5) return;
+    if (key == (GlobalUtil().userName ?? '').trim()) return;
+    _ensureDiskLoaded();
+    final sanitized = List<int>.unmodifiable(
+      look.map((v) => v.clamp(0, maxDynamicSuiteId)),
+    );
+    final prev = _cache[key]?.look;
+    _cache[key] = (look: sanitized, fetchedAt: DateTime.now());
+    if (prev == null || !listEquals(prev, sanitized)) {
+      _persistDisk();
+    }
+  }
+
+  /// Returns all currently known peer outfits (memory + disk cache).
+  static Map<String, List<int>> snapshotAll() {
+    _ensureDiskLoaded();
+    return {
+      for (final e in _cache.entries) e.key: e.value.look,
+    };
+  }
+
+  /// Parses a single row returned by `op: 'peerStyles'` into a 5-slot look.
+  static List<int> parseRow(Map<String, dynamic> row) {
+    if (row['styles'] is List && (row['styles'] as List).length == 5) {
+      return List<int>.unmodifiable(
+        (row['styles'] as List).map(
+          (e) => ((e as num?)?.toInt() ?? 0).clamp(0, maxDynamicSuiteId),
+        ),
+      );
+    }
+    final bubble = (row['bubble'] as num?)?.toInt() ?? 0;
+    final frame = (row['frame'] as num?)?.toInt() ?? 0;
+    final fallback = frame > 0 ? frame : bubble;
+    final palette = (row['palette'] as num?)?.toInt() ?? fallback;
+    final wallpaper = (row['wallpaper'] as num?)?.toInt() ?? fallback;
+    final tap = (row['tap'] as num?)?.toInt() ?? fallback;
+    return List<int>.unmodifiable(
+      [palette, wallpaper, bubble, frame, tap].map(
+        (v) => v.clamp(0, maxDynamicSuiteId),
+      ),
+    );
+  }
+
+  /// Synchronous stale-while-revalidate lookup: returns the last known outfit
+  /// immediately (even if TTL expired) so UI NEVER flashes the default theme
+  /// while a background refresh checks whether the friend changed suites.
   static List<int>? peek(String userName) {
     final key = userName.trim();
     if (key.isEmpty) return null;
     if (key == (GlobalUtil().userName ?? '').trim()) {
       return Wardrobe.applied.value;
     }
-    final hit = _cache[key];
-    if (hit == null) return null;
-    if (DateTime.now().difference(hit.fetchedAt) > _ttl) return null;
-    return hit.look;
+    _ensureDiskLoaded();
+    return _cache[key]?.look;
   }
 
-  static Future<List<int>?> fetch(String userName) async {
+  static bool _isFresh(String key) {
+    final hit = _cache[key];
+    if (hit == null) return false;
+    return DateTime.now().difference(hit.fetchedAt) <= _ttl;
+  }
+
+  static Future<List<int>?> fetch(
+    String userName, {
+    bool forceRefresh = false,
+  }) {
     final key = userName.trim();
-    if (key.isEmpty) return null;
+    if (key.isEmpty) return Future<List<int>?>.value();
     if (key == (GlobalUtil().userName ?? '').trim()) {
-      return Wardrobe.applied.value;
+      return Future<List<int>?>.value(Wardrobe.applied.value);
     }
+    _ensureDiskLoaded();
+    if (!forceRefresh && _isFresh(key)) {
+      return Future<List<int>?>.value(_cache[key]!.look);
+    }
+    final existing = _inFlight[key];
+    if (existing != null) return existing;
+
+    final fut = _fetchImpl(key).whenComplete(() {
+      _inFlight.remove(key);
+    });
+    _inFlight[key] = fut;
+    return fut;
+  }
+
+  static Future<List<int>?> _fetchImpl(String key) async {
     final hook = overrideLoader;
     if (hook != null) {
       final res = await hook(key);
       if (res != null && res.length == 5) {
-        _cache[key] = (look: List<int>.unmodifiable(res), fetchedAt: DateTime.now());
+        remember(key, res);
       }
       return res;
     }
-    final cached = peek(key);
-    if (cached != null) return cached;
-    if ((GlobalUtil().token ?? '').isEmpty) return null;
+    if ((GlobalUtil().token ?? '').isEmpty) return _cache[key]?.look;
     try {
       final data = await requestPoints({'op': 'peerStyles', 'target': key});
       final rows = data['rows'];
       if (rows is! List || rows.isEmpty) {
-        _cache[key] = (look: emptyLook, fetchedAt: DateTime.now());
+        remember(key, emptyLook);
         return emptyLook;
       }
       final row = Map<String, dynamic>.from(rows.first as Map);
-      List<int> parsed;
-      if (row['styles'] is List && (row['styles'] as List).length == 5) {
-        parsed = (row['styles'] as List)
-            .map((e) => (e as num).toInt().clamp(0, maxDynamicSuiteId))
-            .toList(growable: false);
-      } else {
-        final bubble = (row['bubble'] as num?)?.toInt() ?? 0;
-        final frame = (row['frame'] as num?)?.toInt() ?? 0;
-        final fallback = frame > 0 ? frame : bubble;
-        final palette = (row['palette'] as num?)?.toInt() ?? fallback;
-        final wallpaper = (row['wallpaper'] as num?)?.toInt() ?? fallback;
-        final tap = (row['tap'] as num?)?.toInt() ?? fallback;
-        parsed = [palette, wallpaper, bubble, frame, tap]
-            .map((v) => v.clamp(0, maxDynamicSuiteId))
-            .toList(growable: false);
-      }
-      _cache[key] = (look: parsed, fetchedAt: DateTime.now());
+      final parsed = parseRow(row);
+      remember(key, parsed);
       return parsed;
     } catch (_) {
-      return null;
+      return _cache[key]?.look;
+    }
+  }
+
+  /// Best-effort bounded pre-navigation fetch so opening a friend's profile or
+  /// Space right after they switched suites renders their NEW suite on Frame 1.
+  static Future<List<int>?> prefetch(
+    String userName, {
+    Duration timeout = const Duration(milliseconds: 380),
+  }) async {
+    try {
+      return await fetch(userName, forceRefresh: true).timeout(timeout);
+    } catch (_) {
+      return peek(userName);
     }
   }
 }
@@ -213,12 +329,17 @@ class _PeerSpaceThemeHostState extends State<PeerSpaceThemeHost> {
   }
 
   Future<void> _loadPeerLook() async {
-    final look = await PeerOutfitCache.fetch(widget.targetUserName);
+    final look = await PeerOutfitCache.fetch(
+      widget.targetUserName,
+      forceRefresh: true,
+    );
     if (!mounted || look == null) return;
     if (listEquals(_peerLook, look)) return;
-    // Defer mid-slide theme flips until the iOS push animation settles so the
-    // route transition never drops frames; apply immediately if already settled.
-    if (_routeAnim != null &&
+    // If we ALREADY rendered a cached non-null look, defer any theme update
+    // until the iOS push animation settles so the slide never drops frames.
+    // If we had no cached look yet, apply immediately to avoid sitting in default!
+    if (_peerLook != null &&
+        _routeAnim != null &&
         _routeAnim!.status == AnimationStatus.forward &&
         !_isFlutterTestEnv) {
       _pendingPeerLook = look;

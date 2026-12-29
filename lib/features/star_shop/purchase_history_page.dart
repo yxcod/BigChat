@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 
 import '../../shared/widgets/jade_glass_scaffold.dart';
 import '../../shared/widgets/star_shell.dart';
+import '../chat_effects/data/effect_pack_manager.dart';
+import '../chat_effects/domain/chat_effect_sticker.dart';
 import '../points/points_api.dart';
 import 'shop.dart';
 import 'skin.dart';
@@ -24,7 +26,7 @@ Future<void> openStarShopHistory(
   ),
 );
 
-enum _HistoryFilter { all, bundles, singles }
+enum _HistoryFilter { all, bundles, singles, effects }
 
 /// Standalone, suite-themed Purchase History page for the Star Shell Mall.
 class StarShopHistoryPage extends StatefulWidget {
@@ -79,19 +81,30 @@ class _StarShopHistoryPageState extends State<StarShopHistoryPage> {
     return fallback;
   }
 
-  bool _isBundleOrder(PointData order) => _intField(order, 'part') == 0;
+  bool _isEffectOrder(PointData order) =>
+      order['kind'] == 'effect' || order.containsKey('effectId');
+
+  bool _isBundleOrder(PointData order) =>
+      !_isEffectOrder(order) && _intField(order, 'part') == 0;
+
+  List<PointData> get _allOrders {
+    final merged = <PointData>[..._shop.orders, ..._shop.effectOrders];
+    merged.sort((a, b) => _intField(b, 'at').compareTo(_intField(a, 'at')));
+    return merged;
+  }
 
   List<PointData> get _filteredOrders {
-    final orders = _shop.orders;
+    final orders = _allOrders;
     return switch (_filter) {
       _HistoryFilter.all => orders,
       _HistoryFilter.bundles => orders.where(_isBundleOrder).toList(),
       _HistoryFilter.singles =>
-        orders.where((o) => !_isBundleOrder(o)).toList(),
+        orders.where((o) => !_isEffectOrder(o) && !_isBundleOrder(o)).toList(),
+      _HistoryFilter.effects => orders.where(_isEffectOrder).toList(),
     };
   }
 
-  int get _totalSpent => _shop.orders.fold<int>(
+  int get _totalSpent => _allOrders.fold<int>(
     0,
     (sum, o) => sum + _intField(o, 'amount'),
   );
@@ -115,10 +128,11 @@ class _StarShopHistoryPageState extends State<StarShopHistoryPage> {
     final palette = JadeGlassPalette.of(context);
     final skin = ShopSkin.of(context);
     final spec = skin.spec;
-    final allOrders = _shop.orders;
+    final allOrders = _allOrders;
     final visibleOrders = _filteredOrders;
     final bundleCount = allOrders.where(_isBundleOrder).length;
-    final singleCount = allOrders.length - bundleCount;
+    final effectCount = allOrders.where(_isEffectOrder).length;
+    final singleCount = allOrders.length - bundleCount - effectCount;
 
     return JadeGlassPageScaffold(
       title: '购买记录',
@@ -183,6 +197,7 @@ class _StarShopHistoryPageState extends State<StarShopHistoryPage> {
               allCount: allOrders.length,
               bundleCount: bundleCount,
               singleCount: singleCount,
+              effectCount: effectCount,
               palette: palette,
               spec: spec,
               onChanged: (next) => setState(() => _filter = next),
@@ -434,6 +449,7 @@ class _HistoryFilterBar extends StatelessWidget {
     required this.allCount,
     required this.bundleCount,
     required this.singleCount,
+    required this.effectCount,
     required this.palette,
     required this.spec,
     required this.onChanged,
@@ -443,6 +459,7 @@ class _HistoryFilterBar extends StatelessWidget {
   final int allCount;
   final int bundleCount;
   final int singleCount;
+  final int effectCount;
   final JadeGlassPalette palette;
   final ShopSuiteSpec spec;
   final ValueChanged<_HistoryFilter> onChanged;
@@ -453,6 +470,7 @@ class _HistoryFilterBar extends StatelessWidget {
       (_HistoryFilter.all, '全部', allCount),
       (_HistoryFilter.bundles, '完整套装', bundleCount),
       (_HistoryFilter.singles, '单件装扮', singleCount),
+      (_HistoryFilter.effects, '特效表情', effectCount),
     ];
     final grad = palette.isDark
         ? [
@@ -538,6 +556,12 @@ class _PurchaseOrderCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isEffect =
+        order['kind'] == 'effect' || order.containsKey('effectId');
+    final effectId = '${order['effectId'] ?? ''}'.trim();
+    final bundleGroup = '${order['bundleGroup'] ?? ''}'.trim();
+    final effectSticker = ChatEffectSticker.byId(effectId);
+
     final suite = _intField('suite');
     final part = _intField('part'); // 0 = full suite, 1..5 = slots[part-1]
     final amount = _intField('amount');
@@ -545,16 +569,26 @@ class _PurchaseOrderCard extends StatelessWidget {
     final idText = '${order['id'] ?? ''}';
     final rawNote = '${order['note'] ?? ''}'.trim();
 
-    final isBundle = part == 0;
+    final isBundle = isEffect ? bundleGroup.isNotEmpty : part == 0;
     final slotIndex = part - 1;
-    final categoryLabel = isBundle
+    final categoryLabel = isEffect
+        ? (bundleGroup.isNotEmpty ? '特效礼盒' : '特效表情')
+        : isBundle
         ? '主题套装'
         : (slotIndex >= 0 && slotIndex < slots.length
             ? slots[slotIndex]
             : '装扮单件');
-    final suiteLabel = suite > 0 ? ShopCatalog.nameOf(suite) : '';
+    final suiteLabel = isEffect
+        ? (bundleGroup == 'funny'
+            ? '恶搞整蛊'
+            : bundleGroup == 'epic'
+            ? '史诗浪漫'
+            : (effectSticker?.badge ?? ''))
+        : (suite > 0 ? ShopCatalog.nameOf(suite) : '');
     final title = rawNote.isNotEmpty
         ? rawNote
+        : isEffect
+        ? (effectSticker?.title ?? '全屏特效表情')
         : suite > 0
         ? (isBundle
             ? '$suiteLabel · 完整套装'
@@ -562,7 +596,12 @@ class _PurchaseOrderCard extends StatelessWidget {
         : '星贝商城商品';
 
     final itemSpec = ShopSkin.suiteSpec(suite);
-    final tagColor = suite > 0
+    final tagColor = isEffect
+        ? (effectSticker?.primaryColor ??
+            (bundleGroup == 'funny'
+                ? const Color(0xFFF97316)
+                : const Color(0xFFF59E0B)))
+        : suite > 0
         ? itemSpec.accent(palette.isDark)
         : palette.accentIcon;
 
@@ -575,11 +614,16 @@ class _PurchaseOrderCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _OrderItemThumbnail(
-                suite: suite,
-                part: part,
-                isDark: palette.isDark,
-              ),
+              isEffect
+                  ? _EffectOrderThumbnail(
+                      sticker: effectSticker,
+                      bundleGroup: bundleGroup,
+                    )
+                  : _OrderItemThumbnail(
+                      suite: suite,
+                      part: part,
+                      isDark: palette.isDark,
+                    ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -795,6 +839,79 @@ class _MiniTag extends StatelessWidget {
 /// - Bubble (part == 3): Miniature live [StyledBubble] preview
 /// - Avatar frame (part == 4): Miniature live [DressedAvatar] preview
 /// - Tap effect (part == 5): Glowing suite sparkle emblem
+class _EffectOrderThumbnail extends StatelessWidget {
+  const _EffectOrderThumbnail({
+    required this.sticker,
+    required this.bundleGroup,
+  });
+
+  final ChatEffectSticker? sticker;
+  final String bundleGroup;
+
+  @override
+  Widget build(BuildContext context) {
+    final c1 = sticker?.primaryColor ??
+        (bundleGroup == 'funny'
+            ? const Color(0xFFF97316)
+            : const Color(0xFFF59E0B));
+    final c2 = sticker?.secondaryColor ??
+        (bundleGroup == 'funny'
+            ? const Color(0xFFEC4899)
+            : const Color(0xFF10B981));
+    final emoji = sticker?.emoji ?? (bundleGroup == 'funny' ? '🤪' : '✨');
+    return Container(
+      width: 60,
+      height: 60,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [c1, c2],
+        ),
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: c1.withValues(alpha: 0.28),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      alignment: Alignment.center,
+      child: Builder(
+        builder: (_) {
+          final packThumb = sticker != null
+              ? EffectPackManager.instance.thumbFile(sticker!.id)
+              : null;
+          if (packThumb != null) {
+            return Padding(
+              padding: const EdgeInsets.all(6),
+              child: Image.file(
+                packThumb,
+                fit: BoxFit.contain,
+                errorBuilder: (_, _, _) =>
+                    Text(emoji, style: const TextStyle(fontSize: 28)),
+              ),
+            );
+          }
+          if (sticker?.assetPath != null) {
+            return Padding(
+              padding: const EdgeInsets.all(6),
+              child: Image.asset(
+                sticker!.assetPath!,
+                fit: BoxFit.contain,
+                errorBuilder: (_, _, _) =>
+                    Text(emoji, style: const TextStyle(fontSize: 28)),
+              ),
+            );
+          }
+          return Text(emoji, style: const TextStyle(fontSize: 28));
+        },
+      ),
+    );
+  }
+}
+
 class _OrderItemThumbnail extends StatelessWidget {
   const _OrderItemThumbnail({
     required this.suite,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_base/app/theme/app_theme.dart';
+import 'package:flutter_base/features/chat_effects/domain/chat_effect_sticker.dart';
 import 'package:flutter_base/features/points/points_api.dart';
 import 'package:flutter_base/features/star_shop/purchase_history_page.dart';
 import 'package:flutter_base/features/star_shop/shop.dart';
@@ -228,7 +229,9 @@ void main() {
 
     await t.tap(find.text('特效表情').first);
     await t.pumpAndSettle();
-    expect(find.textContaining('即将上新'), findsWidgets);
+    expect(find.textContaining('全屏聊天特效表情'), findsOneWidget);
+    expect(find.text('史诗浪漫 5 枚礼盒'), findsOneWidget);
+    expect(find.text('金龙腾云'), findsOneWidget);
 
     await t.tap(find.text('趣味道具').first);
     await t.pumpAndSettle();
@@ -562,5 +565,117 @@ void main() {
     expect(find.text('浅海鲸歌 · 完整套装'), findsNothing);
     expect(find.text('星环漫游 · 聊天气泡'), findsOneWidget);
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('商城特效表情支持免费试看、星贝购买解锁与购买记录展示', (t) async {
+    Wardrobe.clear();
+    GlobalUtil().userName = 'alice';
+    var balance = 500;
+    final owned = <String>{};
+    final fxOrders = <PointData>[];
+
+    PointData buildShop() => {
+      ...snapshot(),
+      'balance': balance,
+      'ownedEffects': owned.toList(),
+      'effects': [
+        for (var i = 0; i < ChatEffectSticker.mallStickers.length; i++)
+          {
+            'id': ChatEffectSticker.mallStickers[i].id,
+            'title': ChatEffectSticker.mallStickers[i].title,
+            'subtitle': ChatEffectSticker.mallStickers[i].subtitle,
+            'badge': ChatEffectSticker.mallStickers[i].badge,
+            'category': ChatEffectSticker.mallStickers[i].category,
+            'price': ChatEffectSticker.mallStickers[i].defaultPrice,
+            'status': 1,
+            'sortOrder': (i + 1) * 10,
+            'owned': owned.contains(ChatEffectSticker.mallStickers[i].id),
+          },
+      ],
+      'effectBundles': [
+        {
+          'id': 'bundle:epic',
+          'group': 'epic',
+          'title': '史诗浪漫 5 枚礼盒',
+          'price': 498,
+          'regularPrice': 640,
+          'spent': owned.contains('dragon') ? 168 : 0,
+          'due': owned.contains('dragon') ? 330 : 498,
+          'ownedCount': owned.contains('dragon') ? 1 : 0,
+          'totalCount': 5,
+        },
+      ],
+      'effectOrders': fxOrders,
+    };
+
+    Future<PointData> api(PointData q) async {
+      if (q['op'] == 'buyEffect') {
+        final id = q['effectId'] as String;
+        final amt = q['amount'] as int;
+        balance -= amt;
+        owned.add(id);
+        fxOrders.insert(0, {
+          'id': '8801',
+          'kind': 'effect',
+          'effectId': id,
+          'bundleGroup': '',
+          'grantedIds': id,
+          'at': 1798500000000,
+          'amount': amt,
+          'note': '特效表情 · 金龙腾云',
+          'after': balance,
+        });
+      }
+      return buildShop();
+    }
+
+    await t.pumpWidget(
+      MaterialApp(
+        theme: const ShopSkin([0, 0, 0, 0, 0]).apply(AppTheme.light),
+        home: StarShopPage(
+          initialChannel: StarShopChannel.effects,
+          api: api,
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('mall_effect_card_dragon')), findsOneWidget);
+    expect(Wardrobe.ownsEffect(ChatEffectSticker.dragon), isFalse);
+
+    // 1. Free full-screen preview right inside Star Shop
+    await t.ensureVisible(find.byKey(const ValueKey('mall_effect_preview_dragon')));
+    await t.tap(find.byKey(const ValueKey('mall_effect_preview_dragon')));
+    await t.pump();
+    expect(find.byKey(const ValueKey('chat_effect_canvas_dragon')), findsOneWidget);
+    await t.pumpAndSettle();
+
+    // 2. Purchase 'dragon' for 168 Star Shells
+    await t.ensureVisible(find.byKey(const ValueKey('mall_effect_buy_dragon')));
+    await t.tap(find.byKey(const ValueKey('mall_effect_buy_dragon')));
+    await t.pumpAndSettle();
+    expect(find.text('确认支付 168 枚'), findsOneWidget);
+    await t.tap(find.text('确认支付 168 枚'));
+    await t.pumpAndSettle();
+
+    expect(balance, 332);
+    expect(Wardrobe.ownsEffect(ChatEffectSticker.dragon), isTrue);
+    expect(find.text('已拥有'), findsWidgets);
+
+    // 3. Verify effect order renders in Purchase History under 特效表情 filter
+    await t.pumpWidget(
+      MaterialApp(
+        theme: const ShopSkin([0, 0, 0, 0, 0]).apply(AppTheme.light),
+        home: StarShopHistoryPage(
+          initialShop: ShopSnapshot(buildShop()),
+          api: api,
+          owner: 'alice',
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.text('特效表情 (1)'));
+    await t.pumpAndSettle();
+    expect(find.text('特效表情 · 金龙腾云'), findsOneWidget);
   });
 }

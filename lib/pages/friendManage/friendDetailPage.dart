@@ -2,6 +2,8 @@ import 'package:flutter_base/features/star_shop/shop.dart';
 import 'package:flutter_base/features/star_shop/skin.dart';
 import 'package:flutter_base/features/star_shop/space_theme_fx.dart';
 import 'package:flutter_base/features/star_shop/themed_icons.dart';
+import 'package:flutter_base/features/spark/spark_store.dart';
+import 'package:flutter_base/features/spark/spark_widgets.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -94,6 +96,9 @@ class _FriendDetailPageState extends State<FriendDetailPage>
     _loadSpaceProfile();
     _loadBasicProfile();
     _loadMomentPreview();
+    if (_targetUserName.isNotEmpty) {
+      unawaited(SparkStore.instance.fetchDetail(_targetUserName));
+    }
   }
 
   @override
@@ -809,6 +814,24 @@ class _FriendDetailPageState extends State<FriendDetailPage>
                             ),
                           ],
                         ),
+                      ),
+                    if (_targetUserName.isNotEmpty && _isFriend)
+                      ListenableBuilder(
+                        listenable: SparkStore.instance,
+                        builder: (ctx, _) {
+                          final spark = SparkStore.instance.of(_targetUserName);
+                          if (spark == null || !spark.isVisibleInList) {
+                            return const SizedBox.shrink();
+                          }
+                          return SparkHeaderCapsule(
+                            spark: spark,
+                            onTap: () => showSparkDetailSheet(
+                              context,
+                              spark: spark,
+                              peerName: _displayName,
+                            ),
+                          );
+                        },
                       ),
                     if (_gender != 0)
                       _chip(
