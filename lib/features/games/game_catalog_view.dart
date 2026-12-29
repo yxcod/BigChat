@@ -35,6 +35,7 @@ class GameCatalogView extends StatelessWidget {
               child: ListenableBuilder(
                 listenable: session,
                 builder: (context, _) => ListView(
+                  cacheExtent: 600,
                   padding: EdgeInsets.fromLTRB(
                     inset,
                     compact ? 6 : 6,
