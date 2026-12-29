@@ -340,46 +340,60 @@ class _SessionPageState extends State<_SessionPage>
           : const {},
     );
     if (bugHunter) {
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          web,
-          Positioned(
-            top: 8,
-            left: 8,
-            child: Material(
-              color: const Color(0x880a1025),
-              shape: const StadiumBorder(
-                side: BorderSide(color: Color(0x665fefff)),
+      final landscape =
+          MediaQuery.orientationOf(context) == Orientation.landscape;
+      return LayoutBuilder(
+        builder: (context, bounds) {
+          // The expanded Godot sky can sit under the dock. Narrow displays
+          // need a dedicated strip so the dock never masks the start button.
+          final margin = (bounds.maxWidth - bounds.maxHeight * 16 / 9) / 2;
+          final reserve = landscape && margin < 48;
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              Padding(
+                padding: EdgeInsets.only(left: reserve ? 48 : 0),
+                child: web,
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: '收起到聊天',
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(
-                      Icons.keyboard_arrow_down_rounded,
-                      color: Color(0xff7ef4ff),
-                      size: 20,
-                    ),
-                    onPressed: () => Navigator.maybePop(context),
+              Positioned(
+                top: landscape ? 24 : 8,
+                left: landscape ? 6 : 8,
+                child: Material(
+                  color: const Color(0x880a1025),
+                  shape: const StadiumBorder(
+                    side: BorderSide(color: Color(0x665fefff)),
                   ),
-                  IconButton(
-                    tooltip: '退出消灭 BUG',
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(
-                      Icons.close_rounded,
-                      color: Color(0xffff8aa8),
-                      size: 18,
-                    ),
-                    onPressed: leave,
+                  child: Flex(
+                    direction: landscape ? Axis.vertical : Axis.horizontal,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: '收起到聊天',
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          color: Color(0xff7ef4ff),
+                          size: 20,
+                        ),
+                        onPressed: () => Navigator.maybePop(context),
+                      ),
+                      IconButton(
+                        tooltip: '退出消灭 BUG',
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          color: Color(0xffff8aa8),
+                          size: 18,
+                        ),
+                        onPressed: leave,
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
-            ),
-          ),
-        ],
+            ],
+          );
+        },
       );
     }
     if (!arena) return web;
@@ -422,6 +436,12 @@ class _SessionPageState extends State<_SessionPage>
       final sideDock =
           game.landscape &&
           MediaQuery.orientationOf(context) == Orientation.landscape;
+      final screen = MediaQuery.sizeOf(context);
+      final insets = MediaQuery.viewPaddingOf(context);
+      final edgeToEdge =
+          bugHunter &&
+          sideDock &&
+          (screen.width - screen.height * 16 / 9) / 2 >= insets.horizontal / 2;
       final axis = sideDock ? Axis.vertical : Axis.horizontal;
       final board =
           (room == null || room.hasBoard) &&
@@ -447,6 +467,10 @@ class _SessionPageState extends State<_SessionPage>
                   : const Color(0xff102921),
               resizeToAvoidBottomInset: !sideDock,
               body: SafeArea(
+                left: !edgeToEdge,
+                right: !edgeToEdge,
+                bottom: !edgeToEdge,
+                top: !edgeToEdge,
                 child: Flex(
                   direction: flipAxis(axis),
                   crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -1,36 +1,48 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_base/features/games/game_icon.dart';
 import 'package:flutter_base/features/games/game_room.dart';
 import 'package:flutter_base/features/games/game_runtime.dart';
 import 'package:flutter_base/features/games/game_title_page.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('bug_hunter is registered in BuiltInGame catalog with expected metadata', () {
-    final game = BuiltInGame.catalog['bug_hunter'];
-    expect(game, isNotNull);
-    expect(game!.name, '消灭 BUG');
-    expect(game.venue, '战场');
-    expect(game.landscape, isTrue);
-    expect(game.standalone, isTrue);
-    expect(game.supportsHistory, isFalse);
-  });
+  test(
+    'bug_hunter is registered in BuiltInGame catalog with expected metadata',
+    () {
+      final game = BuiltInGame.catalog['bug_hunter'];
+      expect(game, isNotNull);
+      expect(game!.name, '消灭 BUG');
+      expect(game.venue, '战场');
+      expect(game.landscape, isTrue);
+      expect(game.standalone, isTrue);
+      expect(game.supportsHistory, isFalse);
+    },
+  );
 
-  test('GameRuntime bug_hunter API proxy allowlist enforces exact endpoints', () {
-    expect(GameRuntime.isBugHunterApiProxyPath('/api/games/content'), isTrue);
-    expect(GameRuntime.isBugHunterApiProxyPath('/api/user/login'), isTrue);
-    expect(GameRuntime.isBugHunterApiProxyPath('/api/points'), isTrue);
-    expect(GameRuntime.isBugHunterApiProxyPath('/api/admin/v1'), isFalse);
-    expect(GameRuntime.isBugHunterApiProxyPath('/api/chat'), isFalse);
-    expect(GameRuntime.isBugHunterApiProxyPath('/api/points/../admin'), isFalse);
-    expect(GameRuntime.isBugHunterApiProxyPath(''), isFalse);
-  });
+  test(
+    'GameRuntime bug_hunter API proxy allowlist enforces exact endpoints',
+    () {
+      expect(GameRuntime.isBugHunterApiProxyPath('/api/games/content'), isTrue);
+      expect(GameRuntime.isBugHunterApiProxyPath('/api/user/login'), isTrue);
+      expect(GameRuntime.isBugHunterApiProxyPath('/api/points'), isTrue);
+      expect(GameRuntime.isBugHunterApiProxyPath('/api/admin/v1'), isFalse);
+      expect(GameRuntime.isBugHunterApiProxyPath('/api/chat'), isFalse);
+      expect(
+        GameRuntime.isBugHunterApiProxyPath('/api/points/../admin'),
+        isFalse,
+      );
+      expect(GameRuntime.isBugHunterApiProxyPath(''), isFalse);
+    },
+  );
 
   test('bundled BugHunter web assets exist and pubspec declares directory', () {
     final html = File('assets/games/bug_hunter/game.html');
     final pck = File('assets/games/bug_hunter/game.pck');
+    expect(
+      File('assets/games/bug_hunter/cover.webp').lengthSync(),
+      greaterThan(0),
+    );
     expect(html.existsSync(), isTrue);
     expect(pck.existsSync(), isTrue);
     final shell = html.readAsStringSync();
@@ -59,8 +71,17 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.byType(GameIcon), findsOneWidget);
-    expect(find.text('消灭 BUG · 星伴远征'), findsOneWidget);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    for (final size in const [Size(430, 932), Size(568, 320), Size(932, 430)]) {
+      await tester.binding.setSurfaceSize(size);
+      await tester.pumpAndSettle();
+      final enter = tester.getRect(find.text('进入星际远征'));
+      expect((Offset.zero & size).contains(enter.center), isTrue);
+      expect(enter.overlaps(tester.getRect(find.byTooltip('返回游戏列表'))), isFalse);
+      expect(tester.takeException(), isNull);
+    }
+    expect(find.text('十章三难度'), findsNothing);
+    expect(find.bySemanticsLabel('消灭 BUG · 星伴远征'), findsOneWidget);
     expect(find.text('进入星际远征'), findsOneWidget);
     expect(find.text('联网对战'), findsNothing);
     await tester.tap(find.text('进入星际远征'));
