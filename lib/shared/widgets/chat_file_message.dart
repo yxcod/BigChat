@@ -4,8 +4,10 @@ import '../../features/documents/preview.dart';
 import '../../features/documents/document_source.dart';
 import '../../features/documents/reader.dart';
 import '../../utils/gloabl.dart';
-import '../../app/theme/app_theme_context.dart';
 import '../../core/media/chat_file.dart';
+import '../../core/network/large_transfer.dart';
+import '../../features/chat/application/chat_attachment_upload.dart';
+import 'jade_glass_scaffold.dart';
 
 class ChatFileMessage extends StatelessWidget {
   const ChatFileMessage({
@@ -14,6 +16,7 @@ class ChatFileMessage extends StatelessWidget {
     this.fallbackOwner = '',
     this.privateMessageId,
     this.uploadProgress,
+    this.uploadSpeedBytesPerSecond,
     this.uploadFailed = false,
   });
 
@@ -21,13 +24,23 @@ class ChatFileMessage extends StatelessWidget {
   final String fallbackOwner;
   final int? privateMessageId;
   final double? uploadProgress;
+  final double? uploadSpeedBytesPerSecond;
   final bool uploadFailed;
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     final progress = uploadProgress?.clamp(0.0, 1.0);
     final uploading = progress != null && progress < 1 && !uploadFailed;
-    final percent = ((progress ?? 0) * 100).round();
+    final preparing =
+        uploading && progress == 0 && payload.sizeBytes >= transferThreshold;
+    final percent = ((progress ?? 0) * 100).floor();
+    final speedText =
+        uploading &&
+            uploadSpeedBytesPerSecond != null &&
+            uploadSpeedBytesPerSecond! > 0
+        ? formatTransferSpeed(uploadSpeedBytesPerSecond!)
+        : null;
     final ext = extension(payload.originalName);
     final (icon, color) = switch (ext) {
       'xls' ||
@@ -61,9 +74,16 @@ class ChatFileMessage extends StatelessWidget {
         width: 238,
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: context.appSurface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: context.appDivider),
+          color: palette.glassCardBg,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: palette.glassCardBorder, width: 1),
+          boxShadow: [
+            BoxShadow(
+              color: palette.glassShadow,
+              blurRadius: 14,
+              offset: const Offset(0, 4),
+            ),
+          ],
         ),
         child: Row(
           children: [
@@ -71,8 +91,8 @@ class ChatFileMessage extends StatelessWidget {
               width: 46,
               height: 52,
               decoration: BoxDecoration(
-                color: color.withValues(alpha: .1),
-                borderRadius: BorderRadius.circular(10),
+                color: color.withValues(alpha: .14),
+                borderRadius: BorderRadius.circular(11),
               ),
               alignment: Alignment.center,
               child: Icon(icon, color: color, size: 29),
@@ -87,7 +107,7 @@ class ChatFileMessage extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: context.appTextPrimary,
+                      color: palette.textPrimary,
                       fontSize: 14.5,
                       fontWeight: FontWeight.w600,
                     ),
@@ -100,17 +120,43 @@ class ChatFileMessage extends StatelessWidget {
                     )
                   else if (uploading) ...[
                     LinearProgressIndicator(
-                      value: progress,
-                      minHeight: 3,
+                      value: preparing ? null : progress,
+                      minHeight: 3.5,
+                      color: palette.accentIcon,
+                      backgroundColor: palette.softChipBg,
                       borderRadius: BorderRadius.circular(2),
                     ),
                     const SizedBox(height: 4),
-                    Text(
-                      '正在发送 $percent%',
-                      style: TextStyle(
-                        color: context.appTextSecondary,
-                        fontSize: 12,
-                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            preparing ? '正在准备文件…' : '正在发送 $percent%',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: palette.textSecondary,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                        if (speedText != null) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            speedText,
+                            key: const ValueKey('file_upload_speed'),
+                            maxLines: 1,
+                            style: TextStyle(
+                              color: palette.accentIcon,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ] else
                     Text(
@@ -118,7 +164,7 @@ class ChatFileMessage extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: context.appTextSecondary,
+                        color: palette.textSecondary,
                         fontSize: 12,
                       ),
                     ),

@@ -38,6 +38,9 @@ class SystemNotice {
     'bag_completed',
   }.contains(kind);
   String get title => switch (kind) {
+    'plan_due' => '节点已到期',
+    'plan_soon' => '节点即将到期',
+    'plan_invite' => '共同计划邀请',
     'group_removed' => '群聊移除通知',
     'gift_expired' => '星贝赠礼已过期',
     'bag_expired' => '星贝福袋已过期',
@@ -52,6 +55,9 @@ class SystemNotice {
   String get body {
     final value = NumberFormat.decimalPattern('en_US').format(amount);
     return switch (kind) {
+      'plan_invite' => '你收到了「$label」的协作邀请，查看后可选择是否加入。',
+      'plan_due' => '「$label」完成了吗？点击查看并记录结果。',
+      'plan_soon' => '「$label」即将到期，记得及时打卡。',
       'group_removed' =>
         '你已被移出群聊「${label.isEmpty ? reference : label}」，无法再接收该群的新消息。',
       'gift_expired' => '你发出的星贝赠礼已超过 24 小时无人领取，$value 枚星贝已退回可用余额。',

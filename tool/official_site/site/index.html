@@ -8,7 +8,7 @@
   <title>全信 BigChat 官网 · 客户端下载</title>
   <link rel="icon" href="icon.png">
   <link rel="stylesheet" href="main.css">
-  <script src="main.js" defer></script>
+  <script src="main.js?v=routes2012a" defer></script>
 </head>
 <body>
   <header class="frame">
@@ -38,7 +38,11 @@
             iOS 版<small>暂未开放</small>
           </span>
         </div>
-        <p role="status" class="notice" id="notice"></p>
+        <div class="notice">
+          <a id="alternate" style="color:#235ff1;text-decoration:underline" href="https://quanxinapp.com:38471/download">尝试直连（需 IPv6）</a>
+          <button type="button" id="parallel" hidden style="color:#235ff1;margin-left:12px;text-decoration:underline">多线程下载</button>
+          <span id="notice" role="status" style="display:block"></span>
+        </div>
       </div>
     </section>
     <ul class="features" aria-label="主要功能">
@@ -60,7 +64,7 @@
       </li>
     </ul>
   </main>
-  <footer class="frame"><span>© 2026 全信 BigChat</span><span>quanxinapp.com</span></footer>
+  <footer class="frame"><span>© 2026 全信 BigChat</span><span>www.quanxinapp.com</span></footer>
   <dialog aria-labelledby="dialog-title">
     <button class="close" aria-label="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
     <h2 id="dialog-title"></h2>

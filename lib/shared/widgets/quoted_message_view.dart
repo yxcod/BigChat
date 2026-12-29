@@ -1,9 +1,9 @@
-import 'package:flutter_base/features/points/point_message.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_base/features/points/point_message.dart';
 
 import '../../model/messageModel.dart';
-import '../../app/theme/app_theme_context.dart';
 import 'app_selectable_text.dart';
+import 'jade_glass_scaffold.dart';
 
 class QuotedMessageView extends StatelessWidget {
   const QuotedMessageView({
@@ -17,15 +17,16 @@ class QuotedMessageView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     return Container(
       constraints: const BoxConstraints(maxWidth: 260),
       margin: EdgeInsets.only(bottom: compact ? 0 : 7),
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
       decoration: BoxDecoration(
-        color: const Color(0x14000000),
-        borderRadius: BorderRadius.circular(7),
-        border: const Border(
-          left: BorderSide(color: Color(0xFF7A8793), width: 3),
+        color: palette.softChipBg,
+        borderRadius: BorderRadius.circular(9),
+        border: Border(
+          left: BorderSide(color: palette.accentIcon, width: 3),
         ),
       ),
       child: Column(
@@ -37,7 +38,7 @@ class QuotedMessageView extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: context.appTextPrimary.withValues(alpha: 0.82),
+              color: palette.textPrimary.withValues(alpha: 0.85),
               fontSize: 11,
               fontWeight: FontWeight.w600,
             ),
@@ -48,7 +49,7 @@ class QuotedMessageView extends StatelessWidget {
             maxLines: compact ? 1 : 2,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: context.appTextSecondary,
+              color: palette.textSecondary,
               fontSize: 12,
               height: 1.2,
             ),
@@ -71,12 +72,15 @@ class QuoteComposerPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.only(left: 9, right: 3, top: 5, bottom: 5),
+      padding: const EdgeInsets.only(left: 8, right: 3, top: 5, bottom: 5),
       decoration: BoxDecoration(
-        color: context.appSearchBackground,
-        borderRadius: BorderRadius.circular(9),
+        color: palette.isDark
+            ? const Color(0x700B1210)
+            : const Color(0x99EBF5F0),
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Row(
         children: [
@@ -86,7 +90,7 @@ class QuoteComposerPreview extends StatelessWidget {
             tooltip: '取消引用',
             visualDensity: VisualDensity.compact,
             onPressed: onClose,
-            icon: Icon(Icons.close, size: 18, color: context.appTextSecondary),
+            icon: Icon(Icons.close, size: 18, color: palette.textSecondary),
           ),
         ],
       ),
@@ -103,6 +107,9 @@ class QuotedTextMessageBubble extends StatelessWidget {
     required this.textColor,
     required this.borderRadius,
     this.maxWidth,
+    this.gradient,
+    this.border,
+    this.boxShadow,
   });
 
   final MessageQuote quote;
@@ -111,23 +118,30 @@ class QuotedTextMessageBubble extends StatelessWidget {
   final Color textColor;
   final BorderRadius borderRadius;
   final double? maxWidth;
+  final Gradient? gradient;
+  final BoxBorder? border;
+  final List<BoxShadow>? boxShadow;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       key: const ValueKey('quoted_text_message_bubble'),
       constraints: BoxConstraints(maxWidth: maxWidth ?? 280),
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(11),
       decoration: BoxDecoration(
-        color: bubbleColor,
+        color: gradient == null ? bubbleColor : null,
+        gradient: gradient,
         borderRadius: borderRadius,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.12),
-            blurRadius: 2,
-            offset: const Offset(0, 1),
-          ),
-        ],
+        border: border,
+        boxShadow:
+            boxShadow ??
+            [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.10),
+                blurRadius: 10,
+                offset: const Offset(0, 3),
+              ),
+            ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -138,10 +152,10 @@ class QuotedTextMessageBubble extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
             decoration: BoxDecoration(
               color: Colors.black.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(7),
+              borderRadius: BorderRadius.circular(9),
               border: Border(
                 left: BorderSide(
-                  color: textColor.withValues(alpha: 0.58),
+                  color: textColor.withValues(alpha: 0.62),
                   width: 3,
                 ),
               ),
@@ -157,7 +171,7 @@ class QuotedTextMessageBubble extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: textColor.withValues(alpha: 0.82),
+                    color: textColor.withValues(alpha: 0.86),
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                   ),
@@ -168,9 +182,9 @@ class QuotedTextMessageBubble extends StatelessWidget {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: textColor.withValues(alpha: 0.74),
+                    color: textColor.withValues(alpha: 0.76),
                     fontSize: 13,
-                    height: 1.2,
+                    height: 1.25,
                   ),
                 ),
               ],
@@ -179,7 +193,7 @@ class QuotedTextMessageBubble extends StatelessWidget {
           const SizedBox(height: 8),
           AppSelectableText(
             text,
-            style: TextStyle(color: textColor, fontSize: 16),
+            style: TextStyle(color: textColor, fontSize: 15.5, height: 1.35),
           ),
         ],
       ),

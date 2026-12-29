@@ -246,6 +246,14 @@ packages:
       url: "https://pub.flutter-io.cn"
     source: hosted
     version: "4.0.1+1"
+  flutter_baidu_mapapi_map:
+    dependency: "direct main"
+    description:
+      name: flutter_baidu_mapapi_map
+      sha256: "94787494aa615f0c2adb7226dc1e7bb386bbf9dc48571920d461b310afa60dd4"
+      url: "https://pub.flutter-io.cn"
+    source: hosted
+    version: "4.0.1"
   flutter_baidu_mapapi_search:
     dependency: "direct main"
     description:

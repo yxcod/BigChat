@@ -1,11 +1,10 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
-import '../../../shared/widgets/app_modal.dart';
 import '../../../app/theme/app_colors.dart';
-import '../../../app/theme/app_theme_context.dart';
 import '../../../core/cache/app_image_cache.dart';
-import '../../../shared/widgets/app_back_button.dart';
+import '../../../shared/widgets/app_modal.dart';
+import '../../../shared/widgets/jade_glass_scaffold.dart';
 import '../../../utils/gloabl.dart';
 import '../data/blacklist_repository.dart';
 
@@ -86,34 +85,77 @@ class _BlacklistPageState extends State<BlacklistPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.appPageBackground,
-      appBar: AppBar(
-        leading: const AppBackButton(),
-        title: const Text('黑名单管理'),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Divider(height: 1, color: context.appDivider),
-        ),
-      ),
+    final palette = JadeGlassPalette.of(context);
+    return JadeGlassPageScaffold(
+      title: '黑名单管理',
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(
+              child: CircularProgressIndicator(color: AppColors.primary),
+            )
           : _items.isEmpty
           ? Center(
-              child: Text(
-                '黑名单为空',
-                style: TextStyle(color: context.appTextSecondary, fontSize: 15),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 28),
+                child: JadeGlassCard(
+                  radius: 24,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 28,
+                    vertical: 30,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 68,
+                        height: 68,
+                        decoration: BoxDecoration(
+                          color: palette.emeraldTileBg,
+                          shape: BoxShape.circle,
+                        ),
+                        alignment: Alignment.center,
+                        child: Icon(
+                          Icons.shield_outlined,
+                          size: 32,
+                          color: palette.accentIcon,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        '黑名单为空',
+                        style: TextStyle(
+                          color: palette.textPrimary,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '被限制联系的用户将显示在这里',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: palette.textSecondary,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             )
           : ListView.separated(
-              padding: const EdgeInsets.symmetric(vertical: 12),
+              padding: EdgeInsets.fromLTRB(
+                12,
+                8,
+                12,
+                MediaQuery.paddingOf(context).bottom + 24,
+              ),
               itemCount: _items.length,
-              separatorBuilder: (_, _) =>
-                  Divider(height: 1, indent: 82, color: context.appDivider),
+              separatorBuilder: (_, _) => const SizedBox(height: 10),
               itemBuilder: (context, index) {
                 final user = _items[index];
                 return _BlockedUserTile(
                   user: user,
+                  palette: palette,
                   busy: _busyUserName == user.userName,
                   onUnblock: () => _unblock(user),
                 );
@@ -126,11 +168,13 @@ class _BlacklistPageState extends State<BlacklistPage> {
 class _BlockedUserTile extends StatelessWidget {
   const _BlockedUserTile({
     required this.user,
+    required this.palette,
     required this.busy,
     required this.onUnblock,
   });
 
   final BlockedUser user;
+  final JadeGlassPalette palette;
   final bool busy;
   final VoidCallback onUnblock;
 
@@ -144,54 +188,116 @@ class _BlockedUserTile extends StatelessWidget {
             user.avatar,
             version: user.avatarVersion,
           );
-    return ColoredBox(
-      color: context.appSurface,
-      child: ListTile(
-        minTileHeight: 72,
-        leading: CircleAvatar(
-          radius: 24,
-          backgroundColor: context.appPageBackground,
-          child: imageUrl.isEmpty
-              ? const Icon(Icons.person, color: Colors.grey)
-              : ClipOval(
-                  child: CachedNetworkImage(
-                    imageUrl: imageUrl,
-                    cacheKey: AppImageCache.cacheKey(imageUrl),
-                    cacheManager: AppImageCache.manager,
-                    width: 48,
-                    height: 48,
-                    fit: BoxFit.cover,
-                    errorWidget: (_, _, _) =>
-                        const Icon(Icons.person, color: Colors.grey),
+    return JadeGlassCard(
+      radius: 18,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: palette.emeraldTileBg,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: palette.glassCardBorder,
+                  width: 1.5,
+                ),
+              ),
+              clipBehavior: Clip.antiAlias,
+              alignment: Alignment.center,
+              child: imageUrl.isEmpty
+                  ? Icon(
+                      Icons.person_rounded,
+                      color: palette.accentIcon,
+                      size: 24,
+                    )
+                  : CachedNetworkImage(
+                      imageUrl: imageUrl,
+                      cacheKey: AppImageCache.cacheKey(imageUrl),
+                      cacheManager: AppImageCache.manager,
+                      width: 48,
+                      height: 48,
+                      fit: BoxFit.cover,
+                      errorWidget: (_, _, _) => Icon(
+                        Icons.person_rounded,
+                        color: palette.accentIcon,
+                        size: 24,
+                      ),
+                    ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    user.displayName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    '账号：${user.userName}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            if (busy)
+              const SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: AppColors.primary,
+                ),
+              )
+            else
+              Material(
+                color: palette.dangerTileBg,
+                borderRadius: BorderRadius.circular(16),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: onUnblock,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 15,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: palette.dangerFg.withValues(alpha: 0.28),
+                        width: 1,
+                      ),
+                    ),
+                    child: Text(
+                      '移出',
+                      style: TextStyle(
+                        color: palette.dangerFg,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
                 ),
-        ),
-        title: Text(
-          user.displayName,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-        ),
-        subtitle: Text(
-          '账号：${user.userName}',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(color: context.appTextSecondary),
-        ),
-        trailing: busy
-            ? const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : OutlinedButton(
-                onPressed: onUnblock,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppColors.danger,
-                  side: const BorderSide(color: AppColors.danger),
-                ),
-                child: const Text('移出'),
               ),
+          ],
+        ),
       ),
     );
   }

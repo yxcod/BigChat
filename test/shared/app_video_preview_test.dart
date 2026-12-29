@@ -57,12 +57,37 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsNothing);
   });
 
+  testWidgets('chat preview requests a persistent copy on playback', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: AppVideoPreview(source: '', cacheBeforePlay: true),
+        ),
+      ),
+    );
+    await tester.tap(find.byType(InkWell).first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    final player = tester.widget<AppVideoPlayerPage>(
+      find.byType(AppVideoPlayerPage),
+    );
+    expect(player.cacheBeforePlay, isTrue);
+  });
+
   testWidgets('privacy video keeps saving disabled in the player', (
     tester,
   ) async {
     await tester.pumpWidget(
       const MaterialApp(
-        home: Scaffold(body: AppVideoPreview(source: '', allowSave: false)),
+        home: Scaffold(
+          body: AppVideoPreview(
+            source: '',
+            allowSave: false,
+            cacheBeforePlay: true,
+          ),
+        ),
       ),
     );
 
@@ -79,5 +104,6 @@ void main() {
       find.byType(AppVideoPlayerPage),
     );
     expect(page.allowSave, isFalse);
+    expect(page.cacheBeforePlay, isFalse);
   });
 }

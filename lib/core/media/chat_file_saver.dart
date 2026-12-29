@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:dio/dio.dart';
+import '../network/large_transfer.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../utils/http.dart';
@@ -17,10 +19,12 @@ class ChatFileSaver {
 
   /// Downloads the complete remote file to a temporary path, then hands that
   /// path to the platform document picker. The platform copies the file as a
-  /// stream, so a 300 MB attachment is never duplicated in Dart heap memory.
+  /// stream, so a large attachment is never duplicated in Dart heap memory.
   Future<bool> save({
     required String source,
     required String fileName,
+    CancelToken? cancelToken,
+    int? expectedBytes,
     ChatFileDownloadProgress? onProgress,
     Future<void> Function()? beforeChoosingLocation,
   }) async {
@@ -36,6 +40,7 @@ class ChatFileSaver {
       await HttpUtil().downloadFile(
         source,
         temporaryFile.path,
+        cancelToken: cancelToken,
         onReceiveProgress: (received, total) {
           if (total > 0) {
             onProgress?.call((received / total).clamp(0.0, 1.0));
@@ -44,6 +49,12 @@ class ChatFileSaver {
       );
       if (!await temporaryFile.exists() || await temporaryFile.length() == 0) {
         throw Exception('文件下载失败');
+      }
+      if (cancelToken?.isCancelled == true) return false;
+      if (expectedBytes != null &&
+          expectedBytes > 0 &&
+          await temporaryFile.length() != expectedBytes) {
+        throw const TransferFailure('文件长度与消息不符，已停止保存');
       }
       onProgress?.call(1);
       await beforeChoosingLocation?.call();

@@ -6,6 +6,16 @@ import 'package:flutter_base/utils/WebSocketManager.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('批量断线时错开重连，在退避上限仍保留随机区间', () {
+    Duration delay(int n, double jitter) =>
+        WebSocketManager.reconnectDelayForAttempt(n, jitter: jitter);
+    expect(delay(0, 0), const Duration(milliseconds: 1500));
+    expect(delay(1, 0.5), const Duration(milliseconds: 3500));
+    expect(delay(20, 0), const Duration(milliseconds: 22500));
+    expect(delay(20, 1), const Duration(seconds: 30));
+    expect(delay(20, 2), delay(20, 1));
+  });
+
   test('重连采用有上限的指数退避且不会无限延长等待', () {
     expect(
       WebSocketManager.reconnectDelayForAttempt(0),

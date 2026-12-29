@@ -181,7 +181,7 @@ class AppImageCache {
   static ImageProvider<Object> provider(String imageUrl) {
     imageUrl = AppConfig.resourceUrl(imageUrl);
     if (Uri.tryParse(imageUrl)?.queryParameters['privacy'] == '1') {
-      return NetworkImage(imageUrl, headers: AppConfig.mediaHeaders(imageUrl));
+      return NetworkImage(AppConfig.requestUrl(imageUrl), headers: AppConfig.mediaHeaders(imageUrl));
     }
     return _AppImageProvider(
       imageUrl,

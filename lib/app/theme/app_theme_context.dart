@@ -16,7 +16,8 @@ extension AppThemeContext on BuildContext {
   Color get appDivider => appTheme.dividerColor;
 
   Color get appSearchBackground =>
-      isDarkMode ? const Color(0xFF24282D) : const Color(0xFFF3F3F5);
+      appTheme.inputDecorationTheme.fillColor ??
+      (isDarkMode ? const Color(0xFF24282D) : const Color(0xFFF3F3F5));
 
   Color get appElevatedSurface =>
       isDarkMode ? const Color(0xFF202429) : appTheme.colorScheme.surface;

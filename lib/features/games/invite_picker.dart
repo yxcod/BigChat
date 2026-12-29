@@ -5,6 +5,7 @@ import '../../api/getGroupInfoAPI.dart';
 import '../../api/groupChatRecordAPI.dart';
 import '../../model/groupInfoModel.dart';
 import '../../model/messageModel.dart';
+import '../../shared/widgets/jade_glass_scaffold.dart';
 import '../../utils/friend_sort_util.dart';
 import '../../utils/gloabl.dart';
 import '../../utils/WebSocketManager.dart';
@@ -129,50 +130,160 @@ class _InvitePickerState extends State<InvitePicker> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     final items = targets;
-    return Scaffold(
-      appBar: AppBar(title: const Text('发送游戏邀请')),
+    return JadeGlassPageScaffold(
+      title: '发送游戏邀请',
       body: SafeArea(
+        top: false,
         child: Column(
           children: [
             Expanded(
               child: items.isEmpty
-                  ? const Center(child: Text('暂无可邀请的好友或群聊'))
-                  : ListView.builder(
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 24),
+                        child: JadeGlassCard(
+                          radius: 24,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 28,
+                            vertical: 30,
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              JadeGlassIconBox(
+                                icon: Icons.sports_esports_outlined,
+                                background: palette.emeraldTileBg,
+                                color: palette.accentIcon,
+                                size: 56,
+                                radius: 18,
+                                iconSize: 28,
+                              ),
+                              const SizedBox(height: 14),
+                              Text(
+                                '暂无可邀请的好友或群聊',
+                                style: TextStyle(
+                                  color: palette.textSecondary,
+                                  fontSize: 14.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(14, 10, 14, 16),
                       itemCount: items.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
                       itemBuilder: (_, i) {
                         final t = items[i],
                             selected =
                                 t.id == selection?.id &&
                                 t.group == selection?.group;
-                        return ListTile(
-                          leading: Icon(
-                            t.group
-                                ? Icons.groups_outlined
-                                : Icons.person_outline,
+                        return JadeGlassCard(
+                          radius: 18,
+                          child: Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              onTap: sending
+                                  ? null
+                                  : () => setState(() => selection = t),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 12,
+                                ),
+                                child: Row(
+                                  children: [
+                                    JadeGlassIconBox(
+                                      icon: t.group
+                                          ? Icons.groups_outlined
+                                          : Icons.person_outline_rounded,
+                                      background: t.group
+                                          ? palette.tealTileBg
+                                          : palette.emeraldTileBg,
+                                      color: t.group
+                                          ? palette.tealIcon
+                                          : palette.accentIcon,
+                                      size: 40,
+                                      radius: 13,
+                                      iconSize: 21,
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            t.name,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: palette.textPrimary,
+                                              fontSize: 15.5,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                          if (t.group) ...[
+                                            const SizedBox(height: 3),
+                                            Text(
+                                              '群聊',
+                                              style: TextStyle(
+                                                color: palette.textSecondary,
+                                                fontSize: 12.5,
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Icon(
+                                      selected
+                                          ? Icons.check_circle_rounded
+                                          : Icons.circle_outlined,
+                                      color: selected
+                                          ? palette.accentIcon
+                                          : palette.textSecondary.withValues(
+                                              alpha: 0.5,
+                                            ),
+                                      size: 22,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                           ),
-                          title: Text(t.name),
-                          subtitle: t.group ? const Text('群聊') : null,
-                          trailing: Icon(
-                            selected
-                                ? Icons.check_circle
-                                : Icons.circle_outlined,
-                            color: selected
-                                ? Theme.of(context).colorScheme.primary
-                                : null,
-                          ),
-                          onTap: sending
-                              ? null
-                              : () => setState(() => selection = t),
                         );
                       },
                     ),
             ),
             Padding(
-              padding: const EdgeInsets.all(12),
-              child: FilledButton(
-                onPressed: selection == null || sending ? null : send,
-                child: Text(sending ? '正在发送…' : '确认发送'),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+              child: SizedBox(
+                width: double.infinity,
+                height: 50,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: palette.accentIcon,
+                    foregroundColor: Colors.white,
+                    disabledBackgroundColor: palette.accentIcon.withValues(
+                      alpha: 0.36,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    textStyle: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  onPressed: selection == null || sending ? null : send,
+                  child: Text(sending ? '正在发送…' : '确认发送'),
+                ),
               ),
             ),
           ],
@@ -182,13 +293,16 @@ class _InvitePickerState extends State<InvitePicker> {
   }
 }
 
-Future<void> sendGameInvite(GameInvite invite, InviteTarget target) async {
+Future<void> sendGameInvite(GameInvite invite, InviteTarget target) =>
+    sendConversationCard(invite.content, target);
+
+Future<void> sendConversationCard(String text, InviteTarget target) async {
   final global = GlobalUtil(),
       socket = WebSocketManager(),
       privacy = PrivacySettingsService.instance;
   final me = global.userName ?? '';
   if (me.isEmpty || !socket.isConnected) throw const GameError('offline');
-  final id = DateTime.now().millisecondsSinceEpoch, text = invite.content;
+  final id = DateTime.now().millisecondsSinceEpoch;
   final session = target.group
       ? target.id
       : GlobalUtil.generateSessionId(me, target.id);

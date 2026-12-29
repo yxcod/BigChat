@@ -146,10 +146,10 @@ class _PreviewState extends State<DocumentPreview> with WidgetsBindingObserver {
       }
       if (error == null && !quick && count == 0) throw const FormatException();
     } catch (e) {
-      error = e is FileSystemException || file == null
+      error = e is FormatException && e.message == 'too large'
+          ? '文档过大，请返回后长按保存到本机查看'
+          : e is FileSystemException || file == null
           ? '文件下载失败或已失效'
-          : e is FormatException && e.message == 'too large'
-          ? '文档过大，无法在本机预览'
           : '无法预览，请检查文件格式或是否已加密';
     }
     if (mounted && !expired) setState(() {});

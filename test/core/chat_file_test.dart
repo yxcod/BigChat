@@ -44,7 +44,7 @@ void main() {
     );
   });
 
-  test('files larger than 300MB are rejected before upload', () async {
+  test('files larger than 4GB are rejected before upload', () async {
     final directory = await Directory.systemTemp.createTemp('chat-file-test-');
     addTearDown(() => directory.delete(recursive: true));
     final file = File('${directory.path}/oversized.bin');
@@ -54,7 +54,7 @@ void main() {
 
     await expectLater(
       validateChatFile(file.path),
-      throwsA(predicate((error) => error.toString().contains('300MB'))),
+      throwsA(predicate((error) => error.toString().contains('4GB'))),
     );
   });
 }

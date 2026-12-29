@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../app/theme/app_theme_context.dart';
-import '../../shared/widgets/app_back_button.dart';
 import '../../shared/widgets/app_modal.dart';
+import '../../shared/widgets/jade_glass_effects.dart';
+import '../../shared/widgets/jade_glass_scaffold.dart';
 import '../../shared/widgets/user_avatar.dart';
 import '../../utils/gloabl.dart';
+import '../star_shop/skin.dart';
 import 'emerald_art.dart';
 import 'points_api.dart';
 
@@ -177,13 +179,13 @@ class _ComposeState extends State<_Compose>
     }
   }
 
-  Color get ink =>
-      context.isDarkMode ? const Color(0xffdaf8e6) : const Color(0xff103f30);
-  Color get tint =>
-      context.isDarkMode ? const Color(0xff233b34) : const Color(0xffeef8f2);
-  Color get accent =>
-      context.isDarkMode ? const Color(0xff77dfaf) : const Color(0xff087553);
-  static const green = Color(0xff0a865b);
+  Color get ink => JadeGlassPalette.of(context).textPrimary;
+  Color get tint => JadeGlassPalette.of(context).softChipBg;
+  Color get accent => JadeGlassPalette.of(context).accentIcon;
+  Color get green {
+    final skin = ShopSkin.of(context);
+    return skin.suite != 0 ? skin.spec.accentLight : const Color(0xff0a865b);
+  }
   bool get reduced => MediaQuery.disableAnimationsOf(context);
 
   void clearError([String? _]) {
@@ -633,35 +635,21 @@ class _ComposeState extends State<_Compose>
 
   @override
   Widget build(BuildContext context) {
-    final dark = context.isDarkMode;
+    final palette = JadeGlassPalette.of(context);
     final inset = MediaQuery.viewInsetsOf(context).bottom;
     return PopScope(
       canPop: !busy,
       child: Scaffold(
+        backgroundColor: palette.pageBg,
         body: GestureDetector(
           onTap: () => FocusScope.of(context).unfocus(),
           behavior: HitTestBehavior.opaque,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: dark
-                    ? const [
-                        Color(0xff122c26),
-                        Color(0xff255448),
-                        Color(0xff122d26),
-                      ]
-                    : const [
-                        Color(0xfff2fcf4),
-                        Color(0xffbfebd6),
-                        Color(0xfff1f9e4),
-                      ],
-              ),
-            ),
-            child: SafeArea(
-              bottom: false,
-              child: LayoutBuilder(
+          child: Stack(
+            children: [
+              Positioned.fill(child: JadeAmbientBackdrop(palette: palette)),
+              SafeArea(
+                bottom: false,
+                child: LayoutBuilder(
                 builder: (context, box) {
                   final available =
                       box.maxHeight - MediaQuery.paddingOf(context).bottom;
@@ -679,31 +667,65 @@ class _ComposeState extends State<_Compose>
                   return Column(
                     children: [
                       SizedBox(
-                        height: compact && inset > 0 ? 0 : 48,
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: AppBackButton(color: ink),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 52,
-                              ),
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  widget.group ? '发星贝福袋' : '赠送星贝',
-                                  style: TextStyle(
-                                    color: ink,
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 18,
+                        height: compact && inset > 0 ? 0 : 52,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: Container(
+                                  width: 36,
+                                  height: 36,
+                                  decoration: BoxDecoration(
+                                    color: palette.glassCardBg,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: palette.glassCardBorder,
+                                      width: 1,
+                                    ),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: palette.glassShadow,
+                                        blurRadius: 12,
+                                        offset: const Offset(0, 4),
+                                      ),
+                                    ],
+                                  ),
+                                  child: Material(
+                                    color: Colors.transparent,
+                                    shape: const CircleBorder(),
+                                    child: InkWell(
+                                      customBorder: const CircleBorder(),
+                                      onTap: () => Navigator.of(context).maybePop(),
+                                      child: Icon(
+                                        Icons.chevron_left_rounded,
+                                        color: palette.textPrimary,
+                                        size: 24,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                          ],
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 52,
+                                ),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    widget.group ? '发星贝福袋' : '赠送星贝',
+                                    style: TextStyle(
+                                      color: ink,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 17.5,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                       SizedBox(
@@ -716,24 +738,42 @@ class _ComposeState extends State<_Compose>
                         ),
                       ),
                       Expanded(
-                        child: Material(
-                          color: context.appSurface,
-                          clipBehavior: Clip.antiAlias,
-                          borderRadius: const BorderRadius.vertical(
-                            top: Radius.circular(28),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: palette.glassCardBg,
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(28),
+                            ),
+                            border: Border(
+                              top: BorderSide(
+                                color: palette.glassCardBorder,
+                                width: 1.2,
+                              ),
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: palette.glassShadow,
+                                blurRadius: 20,
+                                offset: const Offset(0, -4),
+                              ),
+                            ],
                           ),
-                          child: SafeArea(
-                            top: false,
-                            child: Center(
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 520,
-                                ),
-                                child: Column(
-                                  children: [
-                                    Expanded(child: form()),
-                                    if (!compact || inset == 0) footer(),
-                                  ],
+                          clipBehavior: Clip.antiAlias,
+                          child: Material(
+                            color: Colors.transparent,
+                            child: SafeArea(
+                              top: false,
+                              child: Center(
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 520,
+                                  ),
+                                  child: Column(
+                                    children: [
+                                      Expanded(child: form()),
+                                      if (!compact || inset == 0) footer(),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -745,6 +785,7 @@ class _ComposeState extends State<_Compose>
                 },
               ),
             ),
+            ],
           ),
         ),
       ),

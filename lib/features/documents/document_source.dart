@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../core/config/app_config.dart';
 import '../../core/media/app_media_url.dart';
 import '../../core/media/chat_file.dart';
+import '../../core/network/large_transfer.dart';
 import '../../utils/http.dart';
 import 'reader.dart';
 
@@ -28,6 +29,7 @@ class DocumentSource {
     this.localPath,
     this.privateMessageId,
     this.expires = 0,
+    this.viewOnly = false,
     this.size = 0,
   }) : name = chatFileExportName(name),
        assert(url != null || localPath != null);
@@ -35,7 +37,8 @@ class DocumentSource {
   final String? url, localPath;
   final int? privateMessageId;
   final int expires, size;
-  bool get sensitive => privateMessageId != null || expires > 0;
+  final bool viewOnly;
+  bool get sensitive => viewOnly || privateMessageId != null || expires > 0;
   String get type => extension(name);
   String get cacheKey => sha256
       .convert(
@@ -53,6 +56,10 @@ class DocumentSource {
   final token = CancelToken();
   bool _complete = false;
   Future<File> load(void Function(double) progress) async {
+    if (size > legacyTransferLimit ||
+        (localPath != null && await File(localPath!).length() > legacyTransferLimit)) {
+      throw const FormatException('too large');
+    }
     if (localPath != null) return File(localPath!);
     final temp = await getTemporaryDirectory();
     final root = Directory(
@@ -74,7 +81,7 @@ class DocumentSource {
         part.path,
         cancelToken: token,
         onReceiveProgress: (n, total) {
-          if (n > maxChatFileBytes) token.cancel();
+          if (total > legacyTransferLimit || n > legacyTransferLimit) token.cancel();
           if (total > 0) progress((n / total).clamp(0, 1));
         },
       );

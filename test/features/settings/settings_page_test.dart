@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_base/app/theme/app_effects_controller.dart';
 import 'package:flutter_base/features/settings/data/app_settings_repository.dart';
 import 'package:flutter_base/features/settings/presentation/settings_page.dart';
 import 'package:flutter_base/app/theme/app_theme_controller.dart';
@@ -135,6 +136,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.byKey(const Key('network_route')), findsOneWidget);
+    expect(find.text('重新检测'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('logout_button')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('logout_button')));
     await tester.pumpAndSettle();
     expect(find.text('退出后将返回登录页面，本地账号登录状态会被清除。'), findsOneWidget);
@@ -143,5 +148,55 @@ void main() {
     await tester.pumpAndSettle();
     expect(loggedOut, isTrue);
     expect(find.text('登录页面'), findsOneWidget);
+  });
+
+  testWidgets('支持关闭动态特效开关并恢复默认聊天背景', (tester) async {
+    final bools = <String, bool>{};
+    final strings = <String, String>{};
+    final repository = AppSettingsRepository(
+      ownerId: 'alice',
+      readBool: (key) => bools[key],
+      readString: (key) => strings[key],
+      writeBool: (key, value) async => bools[key] = value,
+      writeString: (key, value) async => strings[key] = value,
+      importFile: (ownerId, sourcePath) async => '/app/custom_bg.jpg',
+    );
+    final effectsController = AppEffectsController();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SettingsPage(
+          repository: repository,
+          effectsController: effectsController,
+          pickChatBackground: () async => '/gallery/custom.jpg',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('动态特效'), findsOneWidget);
+    expect(effectsController.enabled, isTrue);
+
+    await tester.tap(find.byKey(const Key('dynamic_effects_switch')));
+    await tester.pumpAndSettle();
+    expect(effectsController.enabled, isFalse);
+    expect((await repository.load()).dynamicEffectsEnabled, isFalse);
+
+    // 首次未设置自定义背景时，点击直接选择并保存自定义背景
+    await tester.tap(find.byKey(const Key('chat_background_settings_entry')));
+    await tester.pumpAndSettle();
+    expect(find.text('已设置'), findsOneWidget);
+    expect((await repository.load()).chatBackgroundPath, '/app/custom_bg.jpg');
+
+    // 已设置自定义背景后，再次点击弹出操作面板并可恢复默认背景
+    await tester.tap(find.byKey(const Key('chat_background_settings_entry')));
+    await tester.pumpAndSettle();
+    expect(find.text('从相册重新选择'), findsOneWidget);
+    expect(find.text('恢复默认背景'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('chat_background_reset_option')));
+    await tester.pumpAndSettle();
+    expect(find.text('默认'), findsOneWidget);
+    expect((await repository.load()).chatBackgroundPath, isEmpty);
   });
 }

@@ -26,14 +26,15 @@ void main() {
       expect(window.percent(12000), isNull);
     },
   );
-  for (final batch in [false, true]) {
+  for (final (batch, loopback) in [
+    (false, InternetAddress.loopbackIPv4),
+    (true, InternetAddress.loopbackIPv4),
+    (true, InternetAddress.loopbackIPv6),
+  ]) {
     test(
-      'batch=$batch UDP needs authenticated frames, rejects stale data and expires on loss',
+      '${loopback.address} batch=$batch UDP needs authenticated frames, rejects stale data and expires on loss',
       () async {
-        final server = await RawDatagramSocket.bind(
-          InternetAddress.loopbackIPv4,
-          0,
-        );
+        final server = await RawDatagramSocket.bind(loopback, 0);
         server.writeEventsEnabled = false;
         final random = Random.secure();
         final grant = List.generate(32, (_) => random.nextInt(26) + 65);
@@ -46,7 +47,7 @@ void main() {
             expired = Completer<void>();
         final frames = <String>[];
         final client = GameUdpChannel(
-          host: '127.0.0.1',
+          host: loopback.address,
           port: server.port,
           room: 'r',
           redundantInputs: batch,

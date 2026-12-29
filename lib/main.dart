@@ -1,3 +1,5 @@
+import 'package:flutter_base/features/star_shop/skin.dart';
+import 'package:flutter_base/features/star_shop/shop.dart';
 import 'features/updates/android_updates.dart';
 import 'features/games/game_session.dart';
 import 'features/account/application/safety_mode.dart';
@@ -7,14 +9,18 @@ import 'features/games/games_page.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'shared/widgets/app_modal.dart';
+import 'shared/widgets/jade_glass_scaffold.dart';
 import './routes/routeIndex.dart';
 import './utils/storageUtil.dart';
 import './utils/GlobalNavigatorKey.dart';
 import './core/config/app_config.dart';
 import './app/theme/app_theme.dart';
 import './app/theme/app_theme_controller.dart';
+import './app/theme/app_effects_controller.dart';
+import './app/widgets/app_launch_splash.dart';
 import './utils/gloabl.dart';
 import './utils/http.dart';
 import './utils/WebSocketManager.dart';
@@ -38,48 +44,88 @@ import './features/moments/application/moment_notification_center.dart';
 import './features/moments/domain/moment_interaction_notification.dart';
 import './features/settings/data/app_settings_repository.dart';
 
+class _AppBootstrapResult {
+  const _AppBootstrapResult({
+    required this.hasAuthenticatedSession,
+    required this.initiallyPrivacyLocked,
+  });
+
+  final bool hasAuthenticatedSession;
+  final bool initiallyPrivacyLocked;
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  SystemChrome.setSystemUIOverlayStyle(
+    const SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      systemNavigationBarColor: Colors.transparent,
+      systemNavigationBarDividerColor: Colors.transparent,
+    ),
+  );
   AppConfig.validate();
+  // Read lightweight local storage first (~10ms) so the UHD animated splash
+  // screen renders on Frame 1 with the user's last-worn suite & zero white wait.
   await StorageUtil.init();
-  AppConfig.sessionToken = () => GlobalUtil().token;
-  AppConfig.sessionAccount = () => GlobalUtil().userName;
-  SafetyMode.enabled = true;
-  var safetyReady = true;
-  try {
-    await SafetyMode.apply(await SafetyMode.fetch());
-  } catch (_) {
-    safetyReady = false;
-  }
-  await LanHistory.cleanInterrupted();
-  await AppThemeController.instance.load();
-  final hasAuthenticatedSession =
-      safetyReady && await StorageUtil.restoreAuthenticatedSession();
-  if (hasAuthenticatedSession) {
-    GlobalUtil().hydrateUserInfoFromLocal();
-  } else {
-    unawaited(PushNotificationService.instance.discardUnauthenticatedClick());
-  }
-  await PrivacySettingsService.instance.load();
-  await GroupNotificationSettingsService.instance.load();
-  final privacySettings = PrivacySettingsService.instance.settings;
+  final initialSuite = Wardrobe.cachedStartupSuite();
+  final initialWallFile = Wardrobe.cachedStartupWallpaperFile(initialSuite);
 
-  await purgePrivatePreviews();
   runApp(
-    MyApp(
-      initialRoute: appInitialRoute(hasAuthenticatedSession),
-      initiallyPrivacyLocked: appRequiresPrivacyUnlock(
-        hasAuthenticatedSession: hasAuthenticatedSession,
-        privacyEnabled: privacySettings.enabled,
+    AppLaunchGate<_AppBootstrapResult>(
+      initialSuite: initialSuite,
+      cachedWallpaperFile: initialWallFile,
+      bootstrap: () async {
+        final selection = AppConfig.autoRoute ? AppConfig.routes.start() : null;
+        await selection;
+        AppConfig.sessionToken = () => GlobalUtil().token;
+        AppConfig.sessionAccount = () => GlobalUtil().userName;
+        SafetyMode.enabled = true;
+        var safetyReady = true;
+        try {
+          await SafetyMode.apply(await SafetyMode.fetch());
+        } catch (_) {
+          safetyReady = false;
+        }
+        await LanHistory.cleanInterrupted();
+        await AppThemeController.instance.load();
+        final hasAuthenticatedSession =
+            safetyReady && await StorageUtil.restoreAuthenticatedSession();
+        if (hasAuthenticatedSession) {
+          GlobalUtil().hydrateUserInfoFromLocal();
+          unawaited(Wardrobe.sync());
+        } else {
+          unawaited(
+            PushNotificationService.instance.discardUnauthenticatedClick(),
+          );
+        }
+        await PrivacySettingsService.instance.load();
+        await GroupNotificationSettingsService.instance.load();
+        await AppEffectsController.instance.load(
+          ownerId: GlobalUtil().userName ?? '',
+        );
+        final privacySettings = PrivacySettingsService.instance.settings;
+        await purgePrivatePreviews();
+        return _AppBootstrapResult(
+          hasAuthenticatedSession: hasAuthenticatedSession,
+          initiallyPrivacyLocked: appRequiresPrivacyUnlock(
+            hasAuthenticatedSession: hasAuthenticatedSession,
+            privacyEnabled: privacySettings.enabled,
+          ),
+        );
+      },
+      onReady: (res) {
+        unawaited(InitialPermissionService.instance.requestOnFirstLaunch());
+        if (res.hasAuthenticatedSession) {
+          unawaited(PushNotificationService.instance.initialize());
+        }
+      },
+      builder: (context, res) => MyApp(
+        initialRoute: appInitialRoute(res.hasAuthenticatedSession),
+        initiallyPrivacyLocked: res.initiallyPrivacyLocked,
       ),
     ),
   );
-  WidgetsBinding.instance.addPostFrameCallback((_) {
-    unawaited(InitialPermissionService.instance.requestOnFirstLaunch());
-  });
-  if (hasAuthenticatedSession) {
-    unawaited(PushNotificationService.instance.initialize());
-  }
 }
 
 String appInitialRoute(bool hasAuthenticatedSession) =>
@@ -185,6 +231,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    AppConfig.routes.foreground(false);
     // 移除应用生命周期监听
     HttpUtil.onSafetyLock = null;
     WidgetsBinding.instance.removeObserver(this);
@@ -297,6 +344,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     } else {
       await StorageUtil.logout();
     }
+    Wardrobe.clearCachedStartup();
     _handlingSessionTermination = false;
     if (mounted) setState(() => _privacyLockPending = false);
     _scheduleUpdateCheck();
@@ -409,62 +457,175 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     if (overlay == null) return;
     _dismissMessageBanner();
     _messageBannerEntry = OverlayEntry(
-      builder: (context) => Positioned(
-        top: 0,
-        left: 12,
-        right: 12,
-        child: SafeArea(
-          bottom: false,
-          child: Material(
-            elevation: 8,
-            color: Theme.of(context).colorScheme.surface,
-            shadowColor: Colors.black26,
-            borderRadius: BorderRadius.circular(14),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () {
-                _dismissMessageBanner();
-                onTap();
-              },
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 11, 6, 11),
-                child: Row(
-                  children: [
-                    CircleAvatar(
-                      backgroundColor: const Color(0x1F07C160),
-                      child: Icon(icon, color: const Color(0xFF07C160)),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            title,
-                            style: const TextStyle(fontWeight: FontWeight.w600),
+      builder: (context) {
+        final palette = JadeGlassPalette.of(context);
+        final skin = ShopSkin.of(context);
+        final suite = skin.suite;
+        final spec = skin.spec;
+        final accent = palette.accentIcon;
+        final radius = BorderRadius.circular(18);
+        return Positioned(
+          top: 6,
+          left: 12,
+          right: 12,
+          child: SafeArea(
+            bottom: false,
+            child: Container(
+              key: ValueKey('in_app_message_banner_suite_$suite'),
+              decoration: BoxDecoration(
+                borderRadius: radius,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: palette.isDark
+                      ? [
+                          Color.alphaBlend(
+                            spec.accentLight.withValues(alpha: 0.22),
+                            spec.darkBg,
                           ),
-                          const SizedBox(height: 3),
-                          Text(
-                            body,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
+                          spec.darkBg.withValues(alpha: 0.96),
+                        ]
+                      : [
+                          Color.alphaBlend(
+                            spec.lightBg.withValues(alpha: 0.55),
+                            Colors.white,
                           ),
+                          Colors.white.withValues(alpha: 0.96),
                         ],
-                      ),
+                ),
+                border: Border.all(
+                  color: suite != 0
+                      ? spec.highlight.withValues(
+                          alpha: palette.isDark ? 0.45 : 0.70,
+                        )
+                      : palette.glassCardBorder,
+                  width: 1.2,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: (suite != 0 ? spec.accentLight : Colors.black)
+                        .withValues(alpha: palette.isDark ? 0.36 : 0.16),
+                    blurRadius: 20,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: () {
+                    _dismissMessageBanner();
+                    onTap();
+                  },
+                  child: IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Container(
+                          width: 4,
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                spec.accentLight,
+                                spec.highlight,
+                                spec.accentEndLight,
+                              ],
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 11, 6, 11),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 40,
+                                  height: 40,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                      colors: [
+                                        accent.withValues(alpha: 0.22),
+                                        spec.highlight.withValues(alpha: 0.32),
+                                      ],
+                                    ),
+                                    border: Border.all(
+                                      color: spec.highlight.withValues(
+                                        alpha: 0.42,
+                                      ),
+                                      width: 0.9,
+                                    ),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Icon(icon, color: accent, size: 20),
+                                ),
+                                const SizedBox(width: 11),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              title,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                color: palette.textPrimary,
+                                                fontWeight: FontWeight.w600,
+                                                fontSize: 14.5,
+                                              ),
+                                            ),
+                                          ),
+                                          if (suite > 0) ...[
+                                            const SizedBox(width: 6),
+                                            Charm(suite, size: 13),
+                                          ],
+                                        ],
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        body,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: palette.textSecondary,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: '关闭',
+                                  onPressed: _dismissMessageBanner,
+                                  icon: Icon(
+                                    Icons.close_rounded,
+                                    color: palette.textSecondary,
+                                    size: 20,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    IconButton(
-                      tooltip: '关闭',
-                      onPressed: _dismissMessageBanner,
-                      icon: const Icon(Icons.close_rounded),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
     overlay.insert(_messageBannerEntry!);
     _messageBannerTimer = Timer(
@@ -575,6 +736,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         _enterBackground();
         break;
       case AppLifecycleState.resumed:
+        AppConfig.routes.foreground(true);
         unawaited(_checkSafety());
         _isAppForeground = true;
         _scheduleUpdateCheck();
@@ -593,6 +755,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   }
 
   void _enterBackground() {
+    AppConfig.routes.foreground(false);
     _isAppForeground = false;
     GlobalUtil().setAppForeground(false);
     _dismissMessageBanner();
@@ -739,12 +902,18 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
-      animation: _themeController,
+      animation: Listenable.merge([
+        _themeController,
+        Wardrobe.applied,
+        ShopCatalog.version,
+      ]),
       builder: (context, _) => MaterialApp(
         title: "全信",
-        theme: AppTheme.light,
-        darkTheme: AppTheme.dark,
-        themeMode: _themeController.themeMode,
+        theme: ShopSkin(Wardrobe.applied.value).apply(AppTheme.light),
+        darkTheme: ShopSkin(Wardrobe.applied.value).apply(AppTheme.dark),
+        themeMode: isDarkLockedSuite(Wardrobe.applied.value.first)
+            ? ThemeMode.dark
+            : _themeController.themeMode,
         navigatorKey: GlobalNavigatorKey.navigatorKey,
         navigatorObservers: [appRouteObserver],
         locale: const Locale('zh', 'CN'),
@@ -772,7 +941,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
                       OverlayEntry(
                         builder: (context) => Stack(
                           children: [
-                            if (child != null) Positioned.fill(child: child),
+                            if (child != null) Positioned.fill(child: TapSparkles(child: child)),
                             const Positioned.fill(child: GameFloat()),
                             if (_connectionNoticeStatus != null)
                               _buildConnectionNotice(),

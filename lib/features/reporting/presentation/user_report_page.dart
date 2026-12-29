@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../../shared/widgets/app_modal.dart';
+import '../../../shared/widgets/jade_glass_scaffold.dart';
 import '../../../utils/http.dart';
-import '../../../app/theme/app_colors.dart';
-import '../../../app/theme/app_theme_context.dart';
-import '../../../shared/widgets/app_back_button.dart';
 
 typedef ReportSender =
     Future<int> Function(String target, String category, String description);
@@ -117,23 +115,22 @@ class _UserReportPageState extends State<UserReportPage> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     final displayName = widget.displayName.trim().isEmpty
         ? widget.userName
         : widget.displayName.trim();
     final initial = displayName.characters.isEmpty
         ? '?'
         : displayName.characters.first;
-    return Scaffold(
-      backgroundColor: context.appPageBackground,
-      appBar: AppBar(
-        leading: const AppBackButton(),
-        title: const Text('举报用户'),
-        centerTitle: true,
-        backgroundColor: context.appSurface,
-        elevation: 0,
-      ),
+    return JadeGlassPageScaffold(
+      title: '举报用户',
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+        padding: EdgeInsets.fromLTRB(
+          14,
+          10,
+          14,
+          MediaQuery.paddingOf(context).bottom + 32,
+        ),
         children: [
           _ReportCard(
             child: ListTile(
@@ -141,22 +138,50 @@ class _UserReportPageState extends State<UserReportPage> {
                 horizontal: 16,
                 vertical: 8,
               ),
-              leading: CircleAvatar(
-                backgroundColor: const Color(0x1F07C160),
+              leading: Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: palette.emeraldTileBg,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: palette.softChipBorder, width: 1),
+                ),
+                alignment: Alignment.center,
                 child: Text(
                   initial,
-                  style: const TextStyle(color: AppColors.primary),
+                  style: TextStyle(
+                    color: palette.accentIcon,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
               title: Text(
                 displayName,
-                style: const TextStyle(fontWeight: FontWeight.w600),
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 16,
+                ),
               ),
-              subtitle: Text('账号：${widget.userName}'),
+              subtitle: Text(
+                '账号：${widget.userName}',
+                style: TextStyle(color: palette.textSecondary, fontSize: 13),
+              ),
             ),
           ),
           const SizedBox(height: 16),
-          Text('请选择举报原因', style: TextStyle(color: context.appTextSecondary)),
+          Padding(
+            padding: const EdgeInsets.only(left: 4),
+            child: Text(
+              '请选择举报原因',
+              style: TextStyle(
+                color: palette.textSecondary,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
           const SizedBox(height: 8),
           _ReportCard(
             child: RadioGroup<String>(
@@ -169,18 +194,39 @@ class _UserReportPageState extends State<UserReportPage> {
                       key: Key('report_reason_$index'),
                       value: _reasons[index],
                       enabled: !_submitting,
-                      activeColor: AppColors.primary,
-                      title: Text(_reasons[index]),
+                      activeColor: palette.accentIcon,
+                      title: Text(
+                        _reasons[index],
+                        style: TextStyle(
+                          color: palette.textPrimary,
+                          fontSize: 15.5,
+                        ),
+                      ),
                     ),
                     if (index != _reasons.length - 1)
-                      Divider(height: 1, indent: 16, color: context.appDivider),
+                      Divider(
+                        height: 1,
+                        indent: 16,
+                        endIndent: 16,
+                        color: palette.divider,
+                      ),
                   ],
                 ],
               ),
             ),
           ),
           const SizedBox(height: 16),
-          Text('补充说明（选填）', style: TextStyle(color: context.appTextSecondary)),
+          Padding(
+            padding: const EdgeInsets.only(left: 4),
+            child: Text(
+              '补充说明（选填）',
+              style: TextStyle(
+                color: palette.textSecondary,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
           const SizedBox(height: 8),
           _ReportCard(
             child: TextField(
@@ -190,31 +236,42 @@ class _UserReportPageState extends State<UserReportPage> {
               minLines: 4,
               maxLines: 6,
               maxLength: 200,
-              decoration: const InputDecoration(
+              style: TextStyle(color: palette.textPrimary, fontSize: 15),
+              decoration: InputDecoration(
                 hintText: '请描述具体情况',
+                hintStyle: TextStyle(color: palette.textSecondary),
                 border: InputBorder.none,
-                contentPadding: EdgeInsets.all(16),
+                contentPadding: const EdgeInsets.all(16),
               ),
             ),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 22),
           FilledButton(
             key: const Key('report_submit_button'),
             onPressed: _submitting ? null : _submit,
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              minimumSize: const Size.fromHeight(48),
+              backgroundColor: palette.accentIcon,
+              foregroundColor: Colors.white,
+              minimumSize: const Size.fromHeight(52),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(18),
+              ),
+              textStyle: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
               ),
             ),
             child: Text(_submitting ? '提交中…' : '提交举报'),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Text(
             '管理员将看到双方账号、举报原因和补充说明。不会自动上传聊天记录，请勿填写密码等敏感信息。',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12, color: context.appTextSecondary),
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.5,
+              color: palette.textSecondary,
+            ),
           ),
         ],
       ),
@@ -229,11 +286,6 @@ class _ReportCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: context.appSurface,
-      borderRadius: BorderRadius.circular(12),
-      clipBehavior: Clip.antiAlias,
-      child: child,
-    );
+    return JadeGlassCard(radius: 20, child: child);
   }
 }

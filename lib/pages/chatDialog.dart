@@ -1,3 +1,8 @@
+import 'package:flutter_base/features/drive/drive.dart' show isDriveCard, DriveCard, saveChatToDrive;
+import "package:flutter_base/features/plans/plans.dart";
+import 'package:flutter_base/core/network/media_capacity.dart';
+import 'package:flutter_base/features/star_shop/skin.dart';
+import 'package:flutter_base/features/star_shop/themed_icons.dart';
 import 'package:flutter_base/features/points/point_message.dart';
 import 'package:flutter_base/features/points/point_gift.dart';
 import '../shared/widgets/app_modal.dart';
@@ -5,6 +10,10 @@ import '../features/lan/lan_page.dart';
 import '../features/lan/lan_history.dart';
 import '../features/games/game_room.dart';
 import '../features/games/invite_card.dart';
+import '../features/chat_effects/domain/chat_effect_sticker.dart';
+import '../features/chat_effects/presentation/chat_effect_bubble.dart';
+import '../features/chat_effects/presentation/chat_effect_overlay.dart';
+import '../features/chat_effects/presentation/chat_emoji_panel.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -24,7 +33,8 @@ import '../utils/http.dart';
 import '../utils/user_profile_navigator.dart';
 import '../utils/presence_event.dart';
 import '../shared/widgets/user_avatar.dart';
-import '../shared/widgets/app_back_button.dart';
+import '../shared/widgets/jade_glass_effects.dart';
+import '../shared/widgets/jade_glass_scaffold.dart';
 import '../shared/widgets/chat_more_actions_sheet.dart';
 import '../shared/widgets/chat_composer_panel.dart';
 import '../shared/widgets/chat_keyboard.dart';
@@ -55,9 +65,9 @@ import '../core/media/voice_message.dart';
 import '../core/media/voice_media.dart';
 import '../features/calls/application/call_coordinator.dart';
 import '../app/theme/app_colors.dart';
-import '../app/theme/app_theme_context.dart';
 import '../features/privacy/application/privacy_settings_service.dart';
 import '../core/navigation/app_route_observer.dart';
+import '../features/chat/application/chat_attachment_upload.dart';
 import '../features/chat/application/chat_image_send.dart';
 import '../features/chat/domain/private_delivery_failure.dart';
 
@@ -69,6 +79,7 @@ class ChatDialogPage extends StatefulWidget {
 
 class _ChatDialogPageState extends State<ChatDialogPage>
     with RouteAware, WidgetsBindingObserver {
+  final int _openedAtMs = DateTime.now().millisecondsSinceEpoch;
   PrivacySettingsService get _privacy => PrivacySettingsService.instance;
 
   bool _canSendInCurrentMode() {
@@ -107,21 +118,17 @@ class _ChatDialogPageState extends State<ChatDialogPage>
   bool _isLoadingMore = false;
   bool _refreshingHistory = false;
   bool _isUploadingImage = false;
-  bool _isUploadingVideo = false;
-  double _videoUploadProgress = 0;
-  CancelToken? _videoUploadCancelToken;
+  ChatAttachmentUpload? _attachment;
   final Map<int, String> _localVideoPaths = {};
-  final Map<int, double> _videoMessageProgress = {};
   final Set<int> _failedVideoMessageIds = {};
-  bool _isUploadingFile = false;
-  double _fileUploadProgress = 0;
-  CancelToken? _fileUploadCancelToken;
-  final Map<int, double> _fileMessageProgress = {};
   final Set<int> _failedFileMessageIds = {};
   CancelToken? _audioUploadCancelToken;
   bool _isUploadingAudio = false;
   bool _isResolvingLocation = false;
   bool _isMoreActionsVisible = false;
+  bool _isEmojiPanelVisible = false;
+  final ChatEffectOverlayController _effectController =
+      ChatEffectOverlayController();
   MessageQuote? _pendingQuote;
   Timer? _distanceTimer;
   String? _distanceStartedFor;
@@ -238,8 +245,13 @@ class _ChatDialogPageState extends State<ChatDialogPage>
   }
 
   void _handleComposerFocusChanged() {
-    if (_textFieldFocusNode.hasFocus && _isMoreActionsVisible && mounted) {
-      setState(() => _isMoreActionsVisible = false);
+    if (_textFieldFocusNode.hasFocus &&
+        (_isMoreActionsVisible || _isEmojiPanelVisible) &&
+        mounted) {
+      setState(() {
+        _isMoreActionsVisible = false;
+        _isEmojiPanelVisible = false;
+      });
     }
   }
 
@@ -264,7 +276,7 @@ class _ChatDialogPageState extends State<ChatDialogPage>
   }
 
   Future<void> _pickImage({ImageSource source = ImageSource.gallery}) async {
-    if (_isUploadingImage || _isUploadingVideo || _isUploadingFile) return;
+    if (_isUploadingImage || _attachment != null) return;
     final owner = GlobalUtil().userName;
     try {
       final image = await ImagePicker().pickImage(
@@ -305,7 +317,7 @@ class _ChatDialogPageState extends State<ChatDialogPage>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              error is FormatException ? error.message : '图片发送失败，请检查网络或图片大小后重试',
+              uploadFailure(error, error is FormatException ? error.message : '图片发送失败，请检查网络或图片大小后重试'),
             ),
             duration: const Duration(seconds: 2),
           ),
@@ -317,16 +329,53 @@ class _ChatDialogPageState extends State<ChatDialogPage>
     }
   }
 
+  Future<void> _sendAttachment(
+    String receiver,
+    Message message,
+    Future<void> Function(ChatAttachmentUpload) upload, {
+    String? videoPath,
+  }) async {
+    if (!mounted || _attachment != null || _isUploadingImage) return;
+    final global = GlobalUtil();
+    if (!global.addMessage(receiver, message)) return;
+    late final ChatAttachmentUpload task;
+    task = ChatAttachmentUpload(message, () {
+      if (!mounted || _attachment != task) return;
+      setState(() {
+        if (!task.active) _attachment = null;
+        if (task.token.isCancelled) _localVideoPaths.remove(message.msgId);
+      });
+    });
+    setState(() {
+      _attachment = task;
+      if (videoPath != null) _localVideoPaths[message.msgId] = videoPath;
+    });
+    _scrollToBottom();
+    await task.send(
+      upload: () {
+        if (!_wsManager.isConnected) throw Exception('当前网络未连接，请稍后重试');
+        return upload(task);
+      },
+      enqueue: () => _sendWebSocketMessage(
+        msgId: message.msgId,
+        content: message.content,
+        receiver: receiver,
+        conversationId: message.conversationId,
+        messageType: message.messageType,
+      ),
+    );
+  }
+
   Future<void> _pickVideo({ImageSource source = ImageSource.gallery}) async {
     if (!_canSendInCurrentMode()) return;
-    if (_isUploadingVideo || _isUploadingImage) return;
-    Message? pendingMessage;
+    if (_attachment != null || _isUploadingImage) return;
     int? pendingMessageId;
     String? privacyCoverPath;
     try {
       final video = await ImagePicker().pickVideo(source: source);
       if (video == null) return;
-      await validateVideoFile(video.path);
+      await validateVideoFile(video.path, privacy: _privacy.enabled);
+      if (!mounted) return;
       final receiver = friendInfo?.userName ?? '';
       if (receiver.isEmpty) throw Exception('无法获取接收者信息');
       final global = GlobalUtil();
@@ -334,7 +383,7 @@ class _ChatDialogPageState extends State<ChatDialogPage>
       pendingMessageId = msgId;
       final videoName =
           '${global.userName}_${receiver}_${msgId}.${videoExtension(video.path)}';
-      pendingMessage = Message(
+      final pendingMessage = Message(
         msgId: msgId,
         content: videoName,
         isMe: true,
@@ -348,104 +397,65 @@ class _ChatDialogPageState extends State<ChatDialogPage>
         privacyReadDelaySeconds: _privacy.settings.readDestroySeconds,
         privacyUnreadDelaySeconds: _privacy.settings.unreadDestroySeconds,
       );
-      global.addMessage(receiver, pendingMessage);
-      if (mounted) {
-        setState(() {
-          _isUploadingVideo = true;
-          _videoUploadProgress = 0;
-          _localVideoPaths[msgId] = video.path;
-          _videoMessageProgress[msgId] = 0;
-          _failedVideoMessageIds.remove(msgId);
-        });
-        _scrollToBottom();
-      }
-
-      if (!_wsManager.isConnected) throw Exception('当前网络未连接，请稍后重试');
-      final videoUrl = global.getVideoURL(global.userName ?? '', videoName);
-      final cachedVideoPath = _privacy.enabled
-          ? video.path
-          : await cacheUploadedVideo(
-              video.path,
-              videoUrl,
-              suggestedFileName: videoName,
-            );
-      if (cachedVideoPath == null) throw Exception('无法将视频保存到本地缓存');
-      final coverPath = await VideoThumbnailCache.resolve(cachedVideoPath);
-      if (coverPath == null) throw Exception('无法生成视频封面');
-      if (_privacy.enabled) privacyCoverPath = coverPath;
-      if (mounted) {
+      await _sendAttachment(receiver, pendingMessage, (task) async {
+        final videoUrl = global.getVideoURL(global.userName ?? '', videoName);
+        final cachedVideoPath = pendingMessage.isPrivacy
+            ? video.path
+            : await cacheUploadedVideo(
+                video.path,
+                videoUrl,
+                suggestedFileName: videoName,
+              );
+        if (!task.active) return;
+        if (cachedVideoPath == null) throw Exception('无法将视频保存到本地缓存');
+        final coverPath = await VideoThumbnailCache.resolve(cachedVideoPath);
+        if (pendingMessage.isPrivacy) privacyCoverPath = coverPath;
+        if (!task.active) return;
+        if (coverPath == null) throw Exception('无法生成视频封面');
         setState(() => _localVideoPaths[msgId] = cachedVideoPath);
-      }
-      final cancelToken = CancelToken();
-      _videoUploadCancelToken = cancelToken;
-      await HttpUtil().uploadImageFile(
-        videoCoverName(videoName),
-        coverPath,
-        queryParameters: _privacy.enabled ? {'privacy': '1'} : null,
-        cancelToken: cancelToken,
-      );
-      await HttpUtil().uploadVideoFile(
-        videoName,
-        cachedVideoPath,
-        privacy: _privacy.enabled,
-        cancelToken: cancelToken,
-        onSendProgress: (sent, total) {
-          if (mounted && total > 0) {
-            final progress = (sent / total).clamp(0.0, 1.0);
-            setState(() {
-              _videoUploadProgress = progress;
-              _videoMessageProgress[msgId] = progress;
-            });
-          }
-        },
-      );
-      if (mounted) setState(() => _videoMessageProgress[msgId] = 1);
-      final queued = _sendWebSocketMessage(
-        msgId: msgId,
-        content: videoName,
-        receiver: receiver,
-        conversationId: pendingMessage.conversationId,
-        messageType: MessageType.video,
-      );
-      if (!queued) {
-        throw Exception('消息发送失败，请检查网络连接');
-      }
+        await HttpUtil().uploadImageFile(
+          videoCoverName(videoName),
+          coverPath,
+          queryParameters: pendingMessage.isPrivacy ? {'privacy': '1'} : null,
+          cancelToken: task.token,
+        );
+        if (!task.active) return;
+        await HttpUtil().uploadVideoFile(
+          videoName,
+          cachedVideoPath,
+          userName: pendingMessage.senderId,
+          privacy: pendingMessage.isPrivacy,
+          cancelToken: task.token,
+          onSendProgress: task.update,
+        );
+      }, videoPath: video.path);
     } catch (error) {
-      if (pendingMessage != null) pendingMessage.status = MessageStatus.failed;
       if (mounted) {
         if (pendingMessageId != null) {
           setState(() {
-            _videoMessageProgress.remove(pendingMessageId);
             _failedVideoMessageIds.add(pendingMessageId!);
           });
         }
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('视频发送失败：$error'),
+            content: Text(uploadFailure(error, '视频发送失败：$error')),
             duration: const Duration(seconds: 2),
           ),
         );
       }
     } finally {
-      if (privacyCoverPath != null) {
+      final cover = privacyCoverPath;
+      if (cover != null) {
         try {
-          await File(privacyCoverPath).delete();
+          await File(cover).delete();
         } catch (_) {}
-      }
-      _videoUploadCancelToken = null;
-      if (mounted) {
-        setState(() {
-          _isUploadingVideo = false;
-          _videoUploadProgress = 0;
-        });
       }
     }
   }
 
   Future<void> _pickFile() async {
     if (!_canSendInCurrentMode()) return;
-    if (_isUploadingFile || _isUploadingVideo || _isUploadingImage) return;
-    Message? pendingMessage;
+    if (_attachment != null || _isUploadingImage) return;
     int? pendingMessageId;
     try {
       final result = await FilePicker.pickFiles(
@@ -456,7 +466,8 @@ class _ChatDialogPageState extends State<ChatDialogPage>
       final selected = result.files.single;
       final path = selected.path;
       if (path == null || path.isEmpty) throw Exception('无法读取所选文件');
-      final sizeBytes = await validateChatFile(path);
+      final sizeBytes = await validateChatFile(path, privacy: _privacy.enabled);
+      if (!mounted) return;
       final receiver = friendInfo?.userName ?? '';
       if (receiver.isEmpty) throw Exception('无法获取接收者信息');
       final global = GlobalUtil();
@@ -476,7 +487,7 @@ class _ChatDialogPageState extends State<ChatDialogPage>
         sizeBytes: sizeBytes,
         ownerId: owner,
       );
-      pendingMessage = Message(
+      final pendingMessage = Message(
         msgId: msgId,
         content: payload.encode(),
         isMe: true,
@@ -490,66 +501,29 @@ class _ChatDialogPageState extends State<ChatDialogPage>
         privacyReadDelaySeconds: _privacy.settings.readDestroySeconds,
         privacyUnreadDelaySeconds: _privacy.settings.unreadDestroySeconds,
       );
-      global.addMessage(receiver, pendingMessage);
-      if (mounted) {
-        setState(() {
-          _isUploadingFile = true;
-          _fileUploadProgress = 0;
-          _fileMessageProgress[msgId] = 0;
-          _failedFileMessageIds.remove(msgId);
-        });
-        _scrollToBottom();
-      }
-      if (!_wsManager.isConnected) throw Exception('当前网络未连接，请稍后重试');
-      final cancelToken = CancelToken();
-      _fileUploadCancelToken = cancelToken;
-      await HttpUtil().uploadChatFile(
-        storedName,
-        path,
-        userName: owner,
-        privacy: _privacy.enabled,
-        cancelToken: cancelToken,
-        onSendProgress: (sent, total) {
-          if (!mounted || total <= 0) return;
-          final progress = (sent / total).clamp(0.0, 1.0);
-          setState(() {
-            _fileUploadProgress = progress;
-            _fileMessageProgress[msgId] = progress;
-          });
-        },
-      );
-      if (mounted) setState(() => _fileMessageProgress[msgId] = 1);
-      final queued = _sendWebSocketMessage(
-        msgId: msgId,
-        content: payload.encode(),
-        receiver: receiver,
-        conversationId: pendingMessage.conversationId,
-        messageType: MessageType.file,
-      );
-      if (!queued) throw Exception('消息发送失败，请检查网络连接');
+      await _sendAttachment(receiver, pendingMessage, (task) async {
+        await HttpUtil().uploadChatFile(
+          storedName,
+          path,
+          userName: owner,
+          privacy: pendingMessage.isPrivacy,
+          cancelToken: task.token,
+          onSendProgress: task.update,
+        );
+      });
     } catch (error) {
-      if (pendingMessage != null) pendingMessage.status = MessageStatus.failed;
       if (mounted) {
         if (pendingMessageId != null) {
           setState(() {
-            _fileMessageProgress.remove(pendingMessageId);
             _failedFileMessageIds.add(pendingMessageId!);
           });
         }
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('文件发送失败：$error'),
+            content: Text(uploadFailure(error, '文件发送失败：$error')),
             duration: const Duration(seconds: 2),
           ),
         );
-      }
-    } finally {
-      _fileUploadCancelToken = null;
-      if (mounted) {
-        setState(() {
-          _isUploadingFile = false;
-          _fileUploadProgress = 0;
-        });
       }
     }
   }
@@ -738,6 +712,10 @@ class _ChatDialogPageState extends State<ChatDialogPage>
       debugPrint('在当前聊天界面，立即发送已读确认');
       // 在当前聊天界面，立即发送已读确认
       _acknowledgeVisibleUnreadMessages();
+      final effectSticker = ChatEffectSticker.parse(content);
+      if (effectSticker != null) {
+        _effectController.play(effectSticker);
+      }
     } else {
       debugPrint('不在当前聊天界面，添加到未读消息列表');
       // 不在当前聊天界面，添加到未读消息列表
@@ -759,7 +737,6 @@ class _ChatDialogPageState extends State<ChatDialogPage>
     if (data['type'] == 'privacyMessageRead') {
       GlobalUtil().markMessageAsRead(peer, messageId);
     }
-    _videoMessageProgress.remove(messageId);
     if (mounted) setState(() {});
   }
 
@@ -788,7 +765,6 @@ class _ChatDialogPageState extends State<ChatDialogPage>
           if (message.status != MessageStatus.read) {
             message.status = failed ? MessageStatus.failed : MessageStatus.sent;
           }
-          _videoMessageProgress.remove(msgId);
           if (failed && message.messageType == MessageType.video) {
             _failedVideoMessageIds.add(msgId);
           }
@@ -988,8 +964,11 @@ class _ChatDialogPageState extends State<ChatDialogPage>
   bool _isComposing = false;
 
   Future<void> _showMediaTypePicker(ImageSource source) async {
-    if (_isMoreActionsVisible && mounted) {
-      setState(() => _isMoreActionsVisible = false);
+    if ((_isMoreActionsVisible || _isEmojiPanelVisible) && mounted) {
+      setState(() {
+        _isMoreActionsVisible = false;
+        _isEmojiPanelVisible = false;
+      });
     }
     final mediaType = await showChatMediaPicker(
       context,
@@ -1006,7 +985,71 @@ class _ChatDialogPageState extends State<ChatDialogPage>
 
   void _toggleMoreActions() {
     dismissChatKeyboard(context, _textFieldFocusNode);
-    setState(() => _isMoreActionsVisible = !_isMoreActionsVisible);
+    setState(() {
+      _isEmojiPanelVisible = false;
+      _isMoreActionsVisible = !_isMoreActionsVisible;
+    });
+  }
+
+  void _toggleEmojiPanel() {
+    if (_isEmojiPanelVisible) {
+      setState(() => _isEmojiPanelVisible = false);
+      _textFieldFocusNode.requestFocus();
+    } else {
+      dismissChatKeyboard(context, _textFieldFocusNode);
+      setState(() {
+        _isMoreActionsVisible = false;
+        _isEmojiPanelVisible = true;
+      });
+    }
+  }
+
+  void _insertEmoji(String emoji) {
+    final text = _textController.text;
+    final selection = _textController.selection;
+    final start = selection.isValid ? selection.start : text.length;
+    final end = selection.isValid ? selection.end : text.length;
+    final updated = text.replaceRange(start, end, emoji);
+    _textController.value = TextEditingValue(
+      text: updated,
+      selection: TextSelection.collapsed(offset: start + emoji.length),
+    );
+    setState(() => _isComposing = updated.trim().isNotEmpty);
+  }
+
+  void _deleteLastEmojiOrChar() {
+    final text = _textController.text;
+    if (text.isEmpty) return;
+    final selection = _textController.selection;
+    if (selection.isValid && !selection.isCollapsed) {
+      final updated = text.replaceRange(selection.start, selection.end, '');
+      _textController.value = TextEditingValue(
+        text: updated,
+        selection: TextSelection.collapsed(offset: selection.start),
+      );
+      setState(() => _isComposing = updated.trim().isNotEmpty);
+      return;
+    }
+    final cursor = selection.isValid ? selection.baseOffset : text.length;
+    if (cursor <= 0) return;
+    final before = text.substring(0, cursor);
+    final after = text.substring(cursor);
+    final shortened = before.characters.skipLast(1).toString();
+    final updated = '$shortened$after';
+    _textController.value = TextEditingValue(
+      text: updated,
+      selection: TextSelection.collapsed(offset: shortened.length),
+    );
+    setState(() => _isComposing = updated.trim().isNotEmpty);
+  }
+
+  void _sendEffectSticker(ChatEffectSticker sticker) {
+    if (!_canSendInCurrentMode()) return;
+    if (_isEmojiPanelVisible) {
+      setState(() => _isEmojiPanelVisible = false);
+    }
+    _handleSubmitted(sticker.wireToken);
+    _effectController.play(sticker, force: true);
   }
 
   Future<void> _fillCurrentLocationDraft() async {
@@ -1193,8 +1236,19 @@ class _ChatDialogPageState extends State<ChatDialogPage>
     });
   }
 
-  String get _privateChatStatus {
-    final onlinePrefix = friendInfo?.isOnline == true ? '在线 · ' : '';
+  String _privateChatStatusFor(ShopSkin skin) {
+    final prefix = skin.suite > 0 ? skin.spec.distancePrefix : '';
+    final isOnline = friendInfo?.isOnline == true;
+    if (prefix.isNotEmpty) {
+      final signal = isOnline ? '$prefix在线' : prefix;
+      if (_distanceLoading) return '$signal · 测距中';
+      if (_distanceMeters != null) {
+        return '$signal · ${formatDistance(_distanceMeters!)}';
+      }
+      final status = _distanceStatus?.trim() ?? '';
+      return status.isEmpty ? signal : '$signal · $status';
+    }
+    final onlinePrefix = isOnline ? '在线 · ' : '';
     if (_distanceLoading) return '${onlinePrefix}距离计算中';
     if (_distanceMeters != null) {
       return '${onlinePrefix}距你 ${formatDistance(_distanceMeters!)}';
@@ -1218,128 +1272,239 @@ class _ChatDialogPageState extends State<ChatDialogPage>
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
+    final backTooltip = MaterialLocalizations.of(context).backButtonTooltip;
     final chat = GlobalUtil().getChatRecords(id ?? '');
     final friendMessages = _local.isEmpty
         ? chat
         : (<Message>[...chat, ..._local]
             ..sort((a, b) => a.timestamp.compareTo(b.timestamp)));
     return Scaffold(
-      backgroundColor: context.appPageBackground,
-      appBar: AppBar(
-        centerTitle: true,
-        titleSpacing: 0,
-        leadingWidth: 56,
-        leading: AppBackButton(
-          onPressed: () {
-            Navigator.pop(context);
-          },
-        ),
-        title: GestureDetector(
+      backgroundColor: palette.pageBg,
+      body: ChatEffectStage(
+        controller: _effectController,
+        child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: !_distanceLoading ? _refreshDistance : null,
+          onTap: () {
+            // 点击空白区域隐藏键盘
+            dismissChatKeyboard(context, _textFieldFocusNode);
+            if (_isMoreActionsVisible || _isEmojiPanelVisible) {
+              setState(() {
+                _isMoreActionsVisible = false;
+                _isEmojiPanelVisible = false;
+              });
+            }
+          },
+          child: ChatBackground(
+            peer: id,
           child: Column(
-            mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                _privateChatTitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: context.appTextPrimary,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.1,
+              Container(
+                decoration: BoxDecoration(
+                  color: palette.pageBg.withValues(
+                    alpha: palette.isDark ? 0.62 : 0.56,
+                  ),
+                  border: Border(
+                    bottom: BorderSide(
+                      color: palette.glassCardBorder.withValues(
+                        alpha: palette.isDark ? 0.55 : 0.72,
+                      ),
+                      width: 0.8,
+                    ),
+                  ),
+                ),
+                child: SafeArea(
+                  bottom: false,
+                  child: SizedBox(
+                    height: 56,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Row(
+                        children: [
+                          _buildGlassCircleAction(
+                            palette: palette,
+                            tooltip: backTooltip,
+                            icon: Icons.arrow_back_ios_new_rounded,
+                            iconSize: 16,
+                            onTap: () => Navigator.pop(context),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: !_distanceLoading ? _refreshDistance : null,
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    _privateChatTitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: palette.textPrimary,
+                                      fontSize: 16.5,
+                                      fontWeight: FontWeight.w600,
+                                      letterSpacing: 0.2,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Builder(
+                                    builder: (context) {
+                                      final skin = ShopSkin.of(context);
+                                      final spec = skin.spec;
+                                      final hasSuite = skin.suite > 0;
+                                      final isOnline =
+                                          friendInfo?.isOnline == true;
+                                      final accent = spec.accent(
+                                        palette.isDark,
+                                      );
+                                      final dotColor = hasSuite
+                                          ? (isOnline
+                                                ? spec.highlight
+                                                : accent.withValues(alpha: 0.8))
+                                          : const Color(0xFF10B981);
+                                      return Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 9,
+                                          vertical: 2.5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: hasSuite
+                                              ? (palette.isDark
+                                                    ? spec.deep.withValues(
+                                                        alpha: 0.72,
+                                                      )
+                                                    : Colors.white.withValues(
+                                                        alpha: 0.86,
+                                                      ))
+                                              : (palette.isDark
+                                                    ? const Color(0x2810B981)
+                                                    : const Color(0xC7FFFFFF)),
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                          border: hasSuite
+                                              ? Border.all(
+                                                  color: accent.withValues(
+                                                    alpha: palette.isDark
+                                                        ? 0.48
+                                                        : 0.30,
+                                                  ),
+                                                  width: 0.9,
+                                                )
+                                              : null,
+                                          boxShadow: hasSuite && palette.isDark
+                                              ? [
+                                                  BoxShadow(
+                                                    color: accent.withValues(
+                                                      alpha: 0.22,
+                                                    ),
+                                                    blurRadius: 8,
+                                                  ),
+                                                ]
+                                              : null,
+                                        ),
+                                        child: Row(
+                                          key: const Key(
+                                            'private_chat_online_status',
+                                          ),
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            if (hasSuite || isOnline) ...[
+                                              Container(
+                                                width: 6.5,
+                                                height: 6.5,
+                                                decoration: BoxDecoration(
+                                                  color: dotColor,
+                                                  shape: BoxShape.circle,
+                                                  boxShadow: hasSuite
+                                                      ? [
+                                                          BoxShadow(
+                                                            color: dotColor
+                                                                .withValues(
+                                                                  alpha: 0.75,
+                                                                ),
+                                                            blurRadius: 5,
+                                                          ),
+                                                        ]
+                                                      : null,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 5),
+                                            ],
+                                            if (!hasSuite) ...[
+                                              Icon(
+                                                Icons.location_on_outlined,
+                                                size: 12,
+                                                color: palette.accentIcon,
+                                              ),
+                                              const SizedBox(width: 2),
+                                            ],
+                                            Flexible(
+                                              child: Text(
+                                                _privateChatStatusFor(skin),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  color: hasSuite
+                                                      ? (palette.isDark
+                                                            ? spec.highlight
+                                                            : accent)
+                                                      : palette.textSecondary,
+                                                  fontSize: 11,
+                                                  fontWeight: hasSuite
+                                                      ? FontWeight.w600
+                                                      : FontWeight.w500,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          _buildGlassCircleAction(
+                            key: const ValueKey('private_video_call_button'),
+                            palette: palette,
+                            tooltip: '视频通话',
+                            icon: Icons.videocam_outlined,
+                            themedIcon: ShopThemedIconKind.videoCall,
+                            iconSize: 21,
+                            onTap: () async {
+                              final peerId = friendInfo?.userName ?? id ?? '';
+                              final peerName =
+                                  friendInfo?.remarks?.trim().isNotEmpty == true
+                                  ? friendInfo!.remarks!.trim()
+                                  : friendInfo?.nickName ?? peerId;
+                              final started = await CallCoordinator.instance
+                                  .startPrivateCall(
+                                    peerId: peerId,
+                                    peerName: peerName,
+                                  );
+                              if (!started && context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('当前无法发起视频通话，请检查网络或结束现有通话'),
+                                  ),
+                                );
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(height: 3),
-              Row(
-                key: const Key('private_chat_online_status'),
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (friendInfo?.isOnline == true) ...[
-                    const SizedBox.square(
-                      dimension: 7,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: AppColors.primary,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 5),
-                  ],
-                  Icon(
-                    Icons.location_on_outlined,
-                    size: 13,
-                    color: context.appTextSecondary,
-                  ),
-                  const SizedBox(width: 2),
-                  Flexible(
-                    child: Text(
-                      _privateChatStatus,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: context.appTextSecondary,
-                        fontSize: 11.5,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        backgroundColor: context.appSurface,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Divider(height: 1, color: context.appDivider),
-        ),
-        actions: [
-          IconButton(
-            key: const ValueKey('private_video_call_button'),
-            tooltip: '视频通话',
-            icon: Icon(
-              Icons.videocam_outlined,
-              color: context.appTextPrimary,
-              size: 25,
-            ),
-            onPressed: () async {
-              final peerId = friendInfo?.userName ?? id ?? '';
-              final peerName = friendInfo?.remarks?.trim().isNotEmpty == true
-                  ? friendInfo!.remarks!.trim()
-                  : friendInfo?.nickName ?? peerId;
-              final started = await CallCoordinator.instance.startPrivateCall(
-                peerId: peerId,
-                peerName: peerName,
-              );
-              if (!started && context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('当前无法发起视频通话，请检查网络或结束现有通话')),
-                );
-              }
-            },
-          ),
-        ],
-      ),
-      body: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          // 点击空白区域隐藏键盘
-          dismissChatKeyboard(context, _textFieldFocusNode);
-          if (_isMoreActionsVisible) {
-            setState(() => _isMoreActionsVisible = false);
-          }
-        },
-        child: ChatBackground(
-          child: Column(
-            //聊天气泡
-            children: [
               Expanded(
                 child: TopAlignedReversedList(
-                  padding: const EdgeInsets.fromLTRB(4, 12, 4, 16),
+                  padding: const EdgeInsets.fromLTRB(4, 12, 4, 14),
                   controller: _scrollController,
                   onLoadOlder: _loadMoreChatRecords,
                   // 使用当前聊天好友的全局消息列表，如果不存在则使用空列表
@@ -1366,26 +1531,29 @@ class _ChatDialogPageState extends State<ChatDialogPage>
                             onRemove: () => _removeTransfer(message),
                           )
                         else
-                          MessageBubble(
-                            message: message,
-                            friendInfo: friendInfo,
-                            currentUserAvatar: globalUtil.userInfoModel.avatar,
-                            onProfileUpdated: () {
-                              if (mounted) _fetchFriendInfo();
-                            },
-                            localVideoPath: _localVideoPaths[message.msgId],
-                            videoUploadProgress:
-                                _videoMessageProgress[message.msgId],
-                            videoUploadFailed: _failedVideoMessageIds.contains(
-                              message.msgId,
+                          JadeMessageEntrance(
+                            key: ValueKey('msg-enter-${message.msgId}'),
+                            animate: message.timestamp >= _openedAtMs,
+                            isMe: message.isMe,
+                            child: MessageBubble(
+                              message: message,
+                              friendInfo: friendInfo,
+                              currentUserAvatar:
+                                  globalUtil.userInfoModel.avatar,
+                              onProfileUpdated: () {
+                                if (mounted) _fetchFriendInfo();
+                              },
+                              localVideoPath: _localVideoPaths[message.msgId],
+                              videoUploadFailed: _failedVideoMessageIds
+                                  .contains(message.msgId),
+                              fileUploadFailed: _failedFileMessageIds.contains(
+                                message.msgId,
+                              ),
+                              onDelete: () => _deleteLocalMessage(message),
+                              onQuote: () => _quoteMessage(message),
+                              onReplayEffect: (sticker) =>
+                                  _effectController.play(sticker, force: true),
                             ),
-                            fileUploadProgress:
-                                _fileMessageProgress[message.msgId],
-                            fileUploadFailed: _failedFileMessageIds.contains(
-                              message.msgId,
-                            ),
-                            onDelete: () => _deleteLocalMessage(message),
-                            onQuote: () => _quoteMessage(message),
                           ),
                         if (message.isFriendVerification)
                           const FriendVerificationDivider(),
@@ -1395,21 +1563,91 @@ class _ChatDialogPageState extends State<ChatDialogPage>
                 ),
               ),
               if (_peerNoLongerFriend) _buildFriendshipInvalidNotice(),
-              Divider(height: 1, color: context.appDivider),
               ChatComposerPanel(
                 composer: _buildTextComposer(),
-                moreActionsVisible: _isMoreActionsVisible,
-                moreActions: ChatMoreActionsSheet(
-                  pointsLabel: _privacy.enabled || _peerNoLongerFriend
-                      ? null
-                      : '赠送星贝',
-                  onTransfer: _peerNoLongerFriend ? null : _transfer,
-                  onSelected: (action) {
-                    unawaited(_handleMoreAction(action));
-                  },
-                ),
+                moreActionsVisible:
+                    _isMoreActionsVisible || _isEmojiPanelVisible,
+                moreActions: _isEmojiPanelVisible
+                    ? ChatEmojiPanel(
+                        onEmojiSelected: _insertEmoji,
+                        onBackspace: _deleteLastEmojiOrChar,
+                        onEffectSelected: _sendEffectSticker,
+                      )
+                    : ChatMoreActionsSheet(
+                        pointsLabel: _privacy.enabled || _peerNoLongerFriend
+                            ? null
+                            : '赠送星贝',
+                        onTransfer: _peerNoLongerFriend ? null : _transfer,
+                        onSelected: (action) {
+                          unawaited(_handleMoreAction(action));
+                        },
+                      ),
               ),
             ],
+          ),
+        ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGlassCircleAction({
+    Key? key,
+    required JadeGlassPalette palette,
+    required String tooltip,
+    required IconData icon,
+    ShopThemedIconKind? themedIcon,
+    required double iconSize,
+    required VoidCallback onTap,
+  }) {
+    final skin = ShopSkin.of(context);
+    final hasSuite = skin.suite > 0;
+    final accent = skin.spec.accent(palette.isDark);
+    return Semantics(
+      button: true,
+      label: tooltip,
+      child: Tooltip(
+        message: tooltip,
+        child: Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            color: palette.glassCardBg,
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: hasSuite
+                  ? accent.withValues(alpha: palette.isDark ? 0.52 : 0.34)
+                  : palette.glassCardBorder,
+              width: 1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: hasSuite
+                    ? accent.withValues(alpha: palette.isDark ? 0.24 : 0.14)
+                    : palette.glassShadow,
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Material(
+            color: Colors.transparent,
+            shape: const CircleBorder(),
+            child: InkWell(
+              key: key,
+              customBorder: const CircleBorder(),
+              onTap: onTap,
+              child: Center(
+                child: themedIcon != null
+                    ? ShopThemedIcon(
+                        kind: themedIcon,
+                        fallback: icon,
+                        size: iconSize,
+                        color: hasSuite ? accent : palette.textPrimary,
+                      )
+                    : Icon(icon, size: iconSize, color: palette.textPrimary),
+              ),
+            ),
           ),
         ),
       ),
@@ -1417,25 +1655,32 @@ class _ChatDialogPageState extends State<ChatDialogPage>
   }
 
   Widget _buildFriendshipInvalidNotice() {
-    return Container(
-      key: const ValueKey('private_chat_friendship_invalid_notice'),
-      width: double.infinity,
-      color: context.appSurface.withValues(alpha: 0.96),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              '对方已不是你的好友，消息无法送达',
-              style: TextStyle(color: context.appTextSecondary, fontSize: 12.5),
+    final palette = JadeGlassPalette.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+      child: JadeGlassCard(
+        key: const ValueKey('private_chat_friendship_invalid_notice'),
+        radius: 16,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                '对方已不是你的好友，消息无法送达',
+                style: TextStyle(color: palette.textSecondary, fontSize: 12.5),
+              ),
             ),
-          ),
-          TextButton(
-            key: const ValueKey('private_chat_readd_friend_button'),
-            onPressed: _openReaddFriendPage,
-            child: const Text('添加对方为好友'),
-          ),
-        ],
+            TextButton(
+              key: const ValueKey('private_chat_readd_friend_button'),
+              onPressed: _openReaddFriendPage,
+              style: TextButton.styleFrom(
+                foregroundColor: palette.accentIcon,
+                textStyle: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              child: const Text('添加对方为好友'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1455,14 +1700,28 @@ class _ChatDialogPageState extends State<ChatDialogPage>
   }
 
   Widget _buildTextComposer() {
+    final palette = JadeGlassPalette.of(context);
     return Container(
-      margin: const EdgeInsets.fromLTRB(12, 7, 6, 7),
+      margin: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+      padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
+      decoration: BoxDecoration(
+        color: palette.glassCardBg,
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(color: palette.glassCardBorder, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: palette.glassShadow,
+            blurRadius: 20,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (_pendingQuote != null)
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
               child: QuoteComposerPreview(
                 quote: _pendingQuote!,
                 onClose: () => setState(() => _pendingQuote = null),
@@ -1482,12 +1741,12 @@ class _ChatDialogPageState extends State<ChatDialogPage>
             isComposing: _isComposing,
             isUploadingAudio: _isUploadingAudio,
             imageUploadActive: _isUploadingImage,
-            isUploadingMedia: _isUploadingVideo || _isUploadingFile,
-            mediaProgress: _isUploadingVideo && _videoUploadProgress > 0
-                ? _videoUploadProgress
-                : _isUploadingFile && _fileUploadProgress > 0
-                ? _fileUploadProgress
+            isUploadingMedia: _attachment != null,
+            mediaProgress: (_attachment?.progress ?? 0) > 0
+                ? _attachment?.progress
                 : null,
+            onEmoji: _toggleEmojiPanel,
+            emojiPanelVisible: _isEmojiPanelVisible,
             onMedia: () => _showMediaTypePicker(ImageSource.gallery),
             onMore: _toggleMoreActions,
             onSend: () => _handleSubmitted(_textController.text),
@@ -1563,7 +1822,7 @@ class _ChatDialogPageState extends State<ChatDialogPage>
       }
     } catch (error) {
       if (error is! DioException || !CancelToken.isCancel(error)) {
-        _showVoiceError('语音发送失败，请稍后重试');
+        _showVoiceError(uploadFailure(error, '语音发送失败，请稍后重试'));
       }
     } finally {
       _audioUploadCancelToken = null;
@@ -1723,10 +1982,15 @@ class _ChatDialogPageState extends State<ChatDialogPage>
     CallCoordinator.instance.recordRevision.removeListener(_refreshMessages);
     GlobalUtil().privacyMessagesRevision.removeListener(_refreshMessages);
     GlobalUtil().friendshipRevision.removeListener(_handleFriendshipChanged);
-    _videoUploadCancelToken?.cancel('聊天页面已关闭');
+    final pending = _attachment;
+    _attachment = null;
+    if (pending != null) {
+      pending.message.status = MessageStatus.failed;
+      pending.cancel();
+    }
     _audioUploadCancelToken?.cancel('聊天页面已关闭');
-    _fileUploadCancelToken?.cancel('聊天页面已关闭');
     _distanceTimer?.cancel();
+    _effectController.dispose();
     _messageSubscription?.cancel();
     _statusSubscription?.cancel();
     _lanCleared?.cancel();
@@ -1749,12 +2013,11 @@ class MessageBubble extends StatelessWidget {
   final String? currentUserAvatar;
   final VoidCallback? onProfileUpdated;
   final String? localVideoPath;
-  final double? videoUploadProgress;
   final bool videoUploadFailed;
-  final double? fileUploadProgress;
   final bool fileUploadFailed;
   final VoidCallback onDelete;
   final VoidCallback onQuote;
+  final ValueChanged<ChatEffectSticker>? onReplayEffect;
   final globalUtil = GlobalUtil();
   final dio = Dio();
   // 头像 URL 缓存，用于避免重复加载
@@ -1765,12 +2028,11 @@ class MessageBubble extends StatelessWidget {
     required this.currentUserAvatar,
     this.onProfileUpdated,
     this.localVideoPath,
-    this.videoUploadProgress,
     this.videoUploadFailed = false,
-    this.fileUploadProgress,
     this.fileUploadFailed = false,
     required this.onDelete,
     required this.onQuote,
+    this.onReplayEffect,
   });
 
   void _startVideoCall() {
@@ -1812,11 +2074,21 @@ class MessageBubble extends StatelessWidget {
           (message.messageType == MessageType.file &&
               !message.isPrivacy &&
               !fileUploadFailed &&
-              (fileUploadProgress == null || fileUploadProgress! >= 1)))
+              ChatAttachmentUpload.of(message) == null))
         MessageActionItem(
           type: MessageActionType.save,
           label: message.messageType == MessageType.file ? '保存文件' : '保存到本地',
           icon: Icons.download_rounded,
+        ),
+      if (!message.isPrivacy &&
+          message.status != MessageStatus.sending &&
+          message.status != MessageStatus.failed &&
+          !fileUploadFailed &&
+          const {MessageType.image, MessageType.video, MessageType.file}.contains(message.messageType))
+        const MessageActionItem(
+          type: MessageActionType.drive,
+          label: '存入云盘',
+          icon: Icons.cloud_upload_outlined,
         ),
       const MessageActionItem(
         type: MessageActionType.delete,
@@ -1837,6 +2109,16 @@ class MessageBubble extends StatelessWidget {
     switch (action) {
       case MessageActionType.copy:
         await Clipboard.setData(ClipboardData(text: pointPreview(message.content)));
+      case MessageActionType.drive:
+        if (message.isPrivacy) return;
+        if (message.messageType == MessageType.file) {
+          final payload = ChatFilePayload.parse(message.content);
+          final owner = payload.ownerId.isNotEmpty ? payload.ownerId : message.senderId ?? globalUtil.userName ?? '';
+          await saveChatToDrive(context, globalUtil.getFileURL(owner, payload.storedName), payload.originalName);
+        } else {
+          final source = message.messageType == MessageType.image ? _resolveImageUrl() : _resolveVideoUrl();
+          await saveChatToDrive(context, source, Uri.tryParse(source)?.queryParameters[message.messageType == MessageType.image ? 'imageName' : 'videoName'] ?? message.content);
+        }
       case MessageActionType.save:
         await _saveMedia(context);
       case MessageActionType.delete:
@@ -2018,7 +2300,7 @@ class MessageBubble extends StatelessWidget {
 
       // 下载图片
       final response = await dio.get(
-        imageURL,
+        AppConfig.requestUrl(imageURL),
         options: Options(
           responseType: ResponseType.bytes,
           headers: AppConfig.mediaHeaders(imageURL),
@@ -2194,6 +2476,7 @@ class MessageBubble extends StatelessWidget {
       _avatarCache[userName] = newAvatarUrl;
     }
 
+    final palette = JadeGlassPalette.of(context);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: userName.isEmpty
@@ -2205,15 +2488,28 @@ class MessageBubble extends StatelessWidget {
               fallbackAvatarName: avatarName,
               onProfileUpdated: onProfileUpdated,
             ),
-      child: Padding(
-        padding: const EdgeInsets.all(2),
-        child: UserAvatar(imageUrl: avatarUrl, radius: 20),
+      child: Container(
+        padding: const EdgeInsets.all(1.5),
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(color: palette.glassCardBorder, width: 1),
+          boxShadow: [
+            BoxShadow(
+              color: palette.glassShadow,
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: DressedAvatar(style: PeerLooks.slot(context, userName, 3, mine: message.isMe),
+        child: UserAvatar(imageUrl: avatarUrl, radius: 20)),
       ),
     );
   }
 
   // 构建自己的头像
-  Widget _buildSelfAvatar() {
+  Widget _buildSelfAvatar(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     String userName = globalUtil.userInfoModel.userName ?? "";
     String avatarName = currentUserAvatar ?? "head.jpg";
     String newAvatarUrl = globalUtil.getImageURL(userName, avatarName);
@@ -2236,7 +2532,22 @@ class MessageBubble extends StatelessWidget {
       _avatarCache[userName] = newAvatarUrl;
     }
 
-    return UserAvatar(imageUrl: avatarUrl, radius: 20);
+    return Container(
+      padding: const EdgeInsets.all(1.5),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: palette.glassCardBorder, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: palette.glassShadow,
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: DressedAvatar(style: PeerLooks.slot(context, userName, 3, mine: message.isMe),
+        child: UserAvatar(imageUrl: avatarUrl, radius: 20)),
+    );
   }
 
   // 构建图片消息
@@ -2294,23 +2605,65 @@ class MessageBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
+    final upload = ChatAttachmentUpload.of(message);
     final pointsCard = PointMessageCard.parse(message, group: false);
     final invite = GameInvite.parse(message.content);
-    final normalBubbleColor = message.isMe
-        ? AppColors.primary
-        : context.appSurface;
-    final bubbleColor = message.isPrivacy
-        ? Color.alphaBlend(
-            Colors.black.withValues(alpha: message.isMe ? .28 : .14),
-            normalBubbleColor,
+    final effectSticker = ChatEffectSticker.parse(message.content);
+    final custom = message.isPrivacy ? 0 :
+        PeerLooks.slot(context, message.senderId, 2, mine: message.isMe);
+    final skin = ShopSkin.of(context);
+    final incomingBg = skin.suite != 0
+        ? palette.glassCardBg
+        : palette.isDark
+        ? const Color(0xDC182520)
+        : const Color(0xEBFFFFFF);
+    final defaultSentColors = skin.suite != 0
+        ? [skin.spec.accentLight, skin.spec.accentEndLight]
+        : const [Color(0xFF07C160), Color(0xFF10B981)];
+    final bubbleColor = message.isMe
+        ? (message.isPrivacy
+              ? const Color(0xFF067A40)
+              : defaultSentColors.last)
+        : (message.isPrivacy
+              ? Color.alphaBlend(
+                  Colors.black.withValues(alpha: 0.12),
+                  incomingBg,
+                )
+              : incomingBg);
+    final bubbleGradient = message.isMe
+        ? LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: message.isPrivacy
+                ? const [Color(0xFF066B39), Color(0xFF0B825B)]
+                : defaultSentColors,
           )
-        : normalBubbleColor;
-    final textColor = message.isMe ? Colors.white : context.appTextPrimary;
+        : null;
+    final bubbleBorder = message.isMe
+        ? null
+        : Border.all(color: palette.glassCardBorder, width: 1);
+    final bubbleShadow = message.isMe
+        ? [
+            BoxShadow(
+              color: defaultSentColors.first.withValues(alpha: 0.22),
+              blurRadius: 14,
+              offset: const Offset(0, 5),
+            ),
+          ]
+        : [
+            BoxShadow(
+              color: palette.glassShadow,
+              blurRadius: 14,
+              offset: const Offset(0, 4),
+            ),
+          ];
+    final textColor = message.isMe ? Colors.white : palette.textPrimary;
     final borderRadius = BorderRadius.only(
-      topLeft: const Radius.circular(16),
-      topRight: const Radius.circular(16),
-      bottomLeft: Radius.circular(message.isMe ? 16 : 5),
-      bottomRight: Radius.circular(message.isMe ? 5 : 16),
+      topLeft: const Radius.circular(18),
+      topRight: const Radius.circular(18),
+      bottomLeft: Radius.circular(message.isMe ? 18 : 5),
+      bottomRight: Radius.circular(message.isMe ? 5 : 18),
     );
 
     return Container(
@@ -2325,8 +2678,17 @@ class MessageBubble extends StatelessWidget {
           if (!message.isMe) _buildOtherAvatar(context),
 
           // 对方消息：头像和消息之间的间距
-          if (!message.isMe) SizedBox(width: 8),
+          if (!message.isMe) const SizedBox(width: 8),
 
+          if (upload != null)
+            IconButton(
+              tooltip: '取消发送',
+              icon: const Icon(Icons.cancel_outlined),
+              color: palette.textSecondary,
+              onPressed: () {
+                if (upload.active) onDelete();
+              },
+            ),
           // 消息内容区域
           Flexible(
             child: Column(
@@ -2346,50 +2708,95 @@ class MessageBubble extends StatelessWidget {
                       ? null
                       : (_) => _showMessageActions(context),
                   child: message.videoCallRecord != null
-                      ? Container(
-                          constraints: BoxConstraints(
-                            maxWidth: MediaQuery.of(context).size.width * 0.68,
-                          ),
-                          margin: const EdgeInsets.symmetric(vertical: 2),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 11,
-                          ),
-                          decoration: BoxDecoration(
-                            color: bubbleColor,
-                            borderRadius: borderRadius,
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x10000000),
-                                blurRadius: 5,
-                                offset: Offset(0, 2),
-                              ),
-                            ],
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  message.videoCallRecord!.displayText(
-                                    isMe: message.isMe,
+                      ? (custom > 0
+                            ? Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 2,
+                                ),
+                                child: StyledBubble(
+                                  style: custom,
+                                  mine: message.isMe,
+                                  maxWidth:
+                                      MediaQuery.of(context).size.width * 0.68,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 11,
                                   ),
-                                  style: TextStyle(
-                                    color: textColor,
-                                    fontSize: 15.5,
-                                    height: 1.25,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          message.videoCallRecord!.displayText(
+                                            isMe: message.isMe,
+                                          ),
+                                          style: TextStyle(
+                                            color: StyledBubble.ink(custom),
+                                            fontSize: 15.5,
+                                            height: 1.25,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 9),
+                                      ShopThemedIcon(
+                                        kind: ShopThemedIconKind.videoCall,
+                                        fallback: Icons.videocam_outlined,
+                                        size: 22,
+                                        color: StyledBubble.ink(custom),
+                                        onSolidBackground:
+                                            ShopSkin.suiteSpec(
+                                              custom,
+                                            ).darkLocked,
+                                      ),
+                                    ],
                                   ),
                                 ),
-                              ),
-                              const SizedBox(width: 9),
-                              Icon(
-                                Icons.videocam_outlined,
-                                size: 23,
-                                color: textColor,
-                              ),
-                            ],
-                          ),
-                        )
+                              )
+                            : Container(
+                                constraints: BoxConstraints(
+                                  maxWidth:
+                                      MediaQuery.of(context).size.width * 0.68,
+                                ),
+                                margin: const EdgeInsets.symmetric(vertical: 2),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 11,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: bubbleGradient == null
+                                      ? bubbleColor
+                                      : null,
+                                  gradient: bubbleGradient,
+                                  borderRadius: borderRadius,
+                                  border: bubbleBorder,
+                                  boxShadow: bubbleShadow,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        message.videoCallRecord!.displayText(
+                                          isMe: message.isMe,
+                                        ),
+                                        style: TextStyle(
+                                          color: textColor,
+                                          fontSize: 15.5,
+                                          height: 1.25,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 9),
+                                    ShopThemedIcon(
+                                      kind: ShopThemedIconKind.videoCall,
+                                      fallback: Icons.videocam_outlined,
+                                      size: 22,
+                                      color: textColor,
+                                      onSolidBackground: message.isMe,
+                                    ),
+                                  ],
+                                ),
+                              ))
                       : message.messageType == MessageType.video
                       ? Padding(
                           padding: const EdgeInsets.symmetric(vertical: 2),
@@ -2399,9 +2806,10 @@ class MessageBubble extends StatelessWidget {
                             coverSource: localVideoPath == null
                                 ? _resolveVideoCoverUrl()
                                 : null,
-                            autoCacheRemote: !message.isPrivacy,
+                            cacheBeforePlay: !message.isPrivacy,
                             allowSave: !message.isPrivacy,
-                            uploadProgress: videoUploadProgress,
+                            uploadProgress: upload?.progress,
+                            uploadSpeedBytesPerSecond: upload?.bytesPerSecond,
                             uploadFailed: videoUploadFailed,
                           ),
                         )
@@ -2411,6 +2819,7 @@ class MessageBubble extends StatelessWidget {
                           payload: VoiceMessagePayload.parse(message.content),
                           isMe: message.isMe,
                           cacheEnabled: !message.isPrivacy,
+                          bubbleStyle: custom,
                           onDelete: onDelete,
                           onQuote: onQuote,
                         )
@@ -2422,7 +2831,8 @@ class MessageBubble extends StatelessWidget {
                           fallbackOwner:
                               message.senderId ?? globalUtil.userName ?? '',
                           payload: ChatFilePayload.parse(message.content),
-                          uploadProgress: fileUploadProgress,
+                          uploadProgress: upload?.progress,
+                          uploadSpeedBytesPerSecond: upload?.bytesPerSecond,
                           uploadFailed: fileUploadFailed,
                         )
                       : message.messageType == MessageType.image
@@ -2436,35 +2846,49 @@ class MessageBubble extends StatelessWidget {
                         )
                       : pointsCard != null
                       ? pointsCard
+                      : isDriveCard(message.content)
+                      ? DriveCard(message.content)
+                      : isPlanCard(message.content)
+                      ? PlanCard(message.content)
                       : invite != null
                       ? GameInviteCard(invite, privateInvite: message.isPrivacy)
+                      : effectSticker != null
+                      ? ChatEffectStickerBubble(
+                          sticker: effectSticker,
+                          isMe: message.isMe,
+                          onReplay: () => onReplayEffect?.call(effectSticker),
+                        )
                       : message.quote != null
                       ? QuotedTextMessageBubble(
                           quote: message.quote!,
                           text: message.content,
                           bubbleColor: bubbleColor,
-                          textColor: textColor,
+                          gradient: custom == 0 ? bubbleGradient : LinearGradient(colors: StyledBubble.gradients[custom]),
+                          border: bubbleBorder,
+                          boxShadow: bubbleShadow,
+                          textColor: custom == 0 ? textColor : StyledBubble.ink(custom),
                           borderRadius: borderRadius,
                         )
+                      : custom != 0
+                      ? StyledBubble(style: custom, mine: message.isMe,
+                          maxWidth: MediaQuery.sizeOf(context).width * .68,
+                          child: AppSelectableText(message.content, onDelete: onDelete, onQuote: onQuote,
+                            style: TextStyle(color: StyledBubble.ink(custom), fontSize: 15.5, height: 1.38)))
                       : Container(
                           constraints: BoxConstraints(
                             maxWidth: MediaQuery.of(context).size.width * 0.68,
                           ),
                           margin: const EdgeInsets.symmetric(vertical: 2),
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 13,
-                            vertical: 10,
+                            horizontal: 14,
+                            vertical: 10.5,
                           ),
                           decoration: BoxDecoration(
-                            color: bubbleColor,
+                            color: bubbleGradient == null ? bubbleColor : null,
+                            gradient: bubbleGradient,
                             borderRadius: borderRadius,
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x10000000),
-                                blurRadius: 5,
-                                offset: Offset(0, 2),
-                              ),
-                            ],
+                            border: bubbleBorder,
+                            boxShadow: bubbleShadow,
                           ),
                           child: AppSelectableText(
                             message.content,
@@ -2473,7 +2897,7 @@ class MessageBubble extends StatelessWidget {
                             style: TextStyle(
                               color: textColor,
                               fontSize: 15.5,
-                              height: 1.35,
+                              height: 1.38,
                             ),
                           ),
                         ),
@@ -2487,13 +2911,13 @@ class MessageBubble extends StatelessWidget {
                       Icon(
                         Icons.shield_moon_outlined,
                         size: 12,
-                        color: context.appTextSecondary,
+                        color: palette.textSecondary,
                       ),
                       const SizedBox(width: 3),
                       Text(
                         '隐私消息 · 阅后销毁',
                         style: TextStyle(
-                          color: context.appTextSecondary,
+                          color: palette.textSecondary,
                           fontSize: 10.5,
                         ),
                       ),
@@ -2503,36 +2927,63 @@ class MessageBubble extends StatelessWidget {
 
                 if (message.isMe) ...[
                   const SizedBox(height: 4),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      if (message.status == MessageStatus.failed)
-                        const Icon(
-                          Icons.error_outline_rounded,
-                          size: 12,
-                          color: AppColors.danger,
-                        ),
-                      if (message.status == MessageStatus.failed)
-                        const SizedBox(width: 2),
-                      Text(
-                        message.status == MessageStatus.failed
-                            ? '发送失败'
-                            : (message.videoCallRecord != null ||
-                                      message.messageType ==
-                                          MessageType.image) &&
-                                  message.status == MessageStatus.sending &&
-                                  !message.isRead
-                            ? '发送中'
-                            : (message.isRead ? '已读' : '未读'),
-                        style: TextStyle(
-                          color: message.status == MessageStatus.failed
-                              ? AppColors.danger
-                              : context.appTextSecondary,
-                          fontSize: 10.5,
-                        ),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 240),
+                    switchInCurve: Curves.easeOutBack,
+                    transitionBuilder: (child, animation) => ScaleTransition(
+                      scale: Tween<double>(
+                        begin: 0.72,
+                        end: 1.0,
+                      ).animate(animation),
+                      child: FadeTransition(opacity: animation, child: child),
+                    ),
+                    child: Row(
+                      key: ValueKey(
+                        '${message.status.name}-${message.isRead}',
                       ),
-                    ],
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        if (message.status == MessageStatus.failed) ...[
+                          const Icon(
+                            Icons.error_outline_rounded,
+                            size: 12,
+                            color: AppColors.danger,
+                          ),
+                          const SizedBox(width: 2),
+                        ] else if (message.isRead) ...[
+                          Icon(
+                            Icons.done_rounded,
+                            size: 12,
+                            color: palette.accentIcon,
+                          ),
+                          const SizedBox(width: 2),
+                        ],
+                        Text(
+                          message.status == MessageStatus.failed
+                              ? '发送失败'
+                              : (upload != null ||
+                                        message.videoCallRecord != null ||
+                                        message.messageType ==
+                                            MessageType.image) &&
+                                    message.status == MessageStatus.sending &&
+                                    !message.isRead
+                              ? '发送中'
+                              : (message.isRead ? '已读' : '未读'),
+                          style: TextStyle(
+                            color: message.status == MessageStatus.failed
+                                ? AppColors.danger
+                                : (message.isRead
+                                      ? palette.accentIcon
+                                      : palette.textSecondary),
+                            fontSize: 10.5,
+                            fontWeight: message.isRead
+                                ? FontWeight.w500
+                                : FontWeight.w400,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ],
@@ -2540,10 +2991,10 @@ class MessageBubble extends StatelessWidget {
           ),
 
           // 自己消息：消息和头像之间的间距
-          if (message.isMe) SizedBox(width: 8),
+          if (message.isMe) const SizedBox(width: 8),
 
           // 自己消息：头像在右
-          if (message.isMe) _buildSelfAvatar(),
+          if (message.isMe) _buildSelfAvatar(context),
         ],
       ),
     );

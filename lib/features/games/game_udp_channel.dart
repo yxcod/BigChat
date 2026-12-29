@@ -89,12 +89,17 @@ class GameUdpChannel {
 
   Future<void> start() async {
     try {
-      _address = (await InternetAddress.lookup(
+      final address = (await InternetAddress.lookup(
         host,
-        type: InternetAddressType.IPv4,
       ).timeout(const Duration(seconds: 2))).first;
+      _address = address;
       if (_closed) return;
-      final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+      final socket = await RawDatagramSocket.bind(
+        address.type == InternetAddressType.IPv6
+            ? InternetAddress.anyIPv6
+            : InternetAddress.anyIPv4,
+        0,
+      );
       if (_closed) {
         socket.close();
         return;

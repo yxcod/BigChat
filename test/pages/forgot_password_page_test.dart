@@ -115,7 +115,7 @@ void main() {
       find.byKey(const Key('forgot_password_form_card')),
     );
     final decoration = card.decoration! as BoxDecoration;
-    expect(decoration.color, AppTheme.dark.colorScheme.surface);
+    expect(decoration.color, const Color(0xC7182520));
     expect(decoration.color, isNot(Colors.white));
   });
 }

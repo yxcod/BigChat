@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../../shared/widgets/app_modal.dart';
+import '../../../shared/widgets/jade_glass_scaffold.dart';
 import '../../../app/theme/app_colors.dart';
-import '../../../app/theme/app_theme_context.dart';
 import '../../../utils/WebSocketManager.dart';
 import '../../../utils/gloabl.dart';
 import '../../../utils/storageUtil.dart';
@@ -106,14 +106,26 @@ class _AccountDeletionPageState extends State<AccountDeletionPage> {
     }
   }
 
-  Widget _impactRow(IconData icon, String title, String description) {
+  Widget _impactRow(
+    JadeGlassPalette palette,
+    IconData icon,
+    String title,
+    String description,
+  ) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 22, color: context.appTextSecondary),
-          const SizedBox(width: 14),
+          JadeGlassIconBox(
+            icon: icon,
+            background: palette.dangerTileBg,
+            color: palette.dangerFg,
+            size: 36,
+            radius: 11,
+            iconSize: 19,
+          ),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -121,9 +133,9 @@ class _AccountDeletionPageState extends State<AccountDeletionPage> {
                 Text(
                   title,
                   style: TextStyle(
-                    fontSize: 16,
+                    fontSize: 15.5,
                     fontWeight: FontWeight.w600,
-                    color: context.appTextPrimary,
+                    color: palette.textPrimary,
                   ),
                 ),
                 const SizedBox(height: 4),
@@ -132,7 +144,7 @@ class _AccountDeletionPageState extends State<AccountDeletionPage> {
                   style: TextStyle(
                     height: 1.45,
                     fontSize: 13,
-                    color: context.appTextSecondary,
+                    color: palette.textSecondary,
                   ),
                 ),
               ],
@@ -144,30 +156,32 @@ class _AccountDeletionPageState extends State<AccountDeletionPage> {
   }
 
   Widget _inputField({
+    required JadeGlassPalette palette,
     required Key key,
     required TextEditingController controller,
     required String hintText,
     bool obscureText = false,
   }) {
-    return TextField(
-      key: key,
-      controller: controller,
-      obscureText: obscureText,
-      enableSuggestions: !obscureText,
-      autocorrect: false,
-      onChanged: (_) => setState(() {}),
-      decoration: InputDecoration(
-        hintText: hintText,
-        hintStyle: TextStyle(color: context.appTextSecondary),
-        filled: true,
-        fillColor: context.appSurface,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide.none,
-        ),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 16,
+    return JadeGlassCard(
+      radius: 18,
+      child: TextField(
+        key: key,
+        controller: controller,
+        obscureText: obscureText,
+        enableSuggestions: !obscureText,
+        autocorrect: false,
+        onChanged: (_) => setState(() {}),
+        style: TextStyle(color: palette.textPrimary, fontSize: 15.5),
+        decoration: InputDecoration(
+          hintText: hintText,
+          hintStyle: TextStyle(color: palette.textSecondary, fontSize: 15),
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 16,
+          ),
         ),
       ),
     );
@@ -175,60 +189,86 @@ class _AccountDeletionPageState extends State<AccountDeletionPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.appPageBackground,
-      appBar: AppBar(title: const Text('账户注销')),
+    final palette = JadeGlassPalette.of(context);
+    return JadeGlassPageScaffold(
+      title: '账户注销',
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 18, 16, 32),
+        padding: EdgeInsets.fromLTRB(
+          14,
+          12,
+          14,
+          MediaQuery.paddingOf(context).bottom + 32,
+        ),
         children: [
-          const Icon(
-            Icons.person_off_outlined,
-            size: 48,
-            color: AppColors.danger,
+          Center(
+            child: JadeGlassIconBox(
+              icon: Icons.person_off_outlined,
+              background: palette.dangerTileBg,
+              color: palette.dangerFg,
+              size: 64,
+              radius: 22,
+              iconSize: 34,
+            ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Text(
             '注销前请确认以下事项',
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: 21,
+              fontSize: 20.5,
               fontWeight: FontWeight.w700,
-              color: context.appTextPrimary,
+              color: palette.textPrimary,
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Text(
             '此操作立即生效且无法撤销',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 14, color: context.appTextSecondary),
+            style: TextStyle(fontSize: 13.5, color: palette.textSecondary),
           ),
-          const SizedBox(height: 20),
-          Container(
-            decoration: BoxDecoration(
-              color: context.appSurface,
-              borderRadius: BorderRadius.circular(18),
-            ),
+          const SizedBox(height: 18),
+          JadeGlassCard(
+            radius: 22,
             child: Column(
               children: [
                 _impactRow(
+                  palette,
                   Icons.groups_outlined,
                   '先处理由你创建的群聊',
                   '请先解散群聊或转让群主，否则账户无法注销。',
                 ),
-                Divider(height: 1, indent: 54, color: context.appDivider),
+                Divider(
+                  height: 1,
+                  indent: 64,
+                  endIndent: 16,
+                  color: palette.divider,
+                ),
                 _impactRow(
+                  palette,
                   Icons.delete_forever_outlined,
                   '个人数据将永久删除',
                   '好友关系、动态、空间、点评、位置信息和推送设备等数据将被清除。',
                 ),
-                Divider(height: 1, indent: 54, color: context.appDivider),
+                Divider(
+                  height: 1,
+                  indent: 64,
+                  endIndent: 16,
+                  color: palette.divider,
+                ),
                 _impactRow(
+                  palette,
                   Icons.history_outlined,
                   '对方的历史记录会保留',
                   '其他用户已有的聊天记录不会被代为删除，其中你的身份将显示为“已注销用户”。',
                 ),
-                Divider(height: 1, indent: 54, color: context.appDivider),
+                Divider(
+                  height: 1,
+                  indent: 64,
+                  endIndent: 16,
+                  color: palette.divider,
+                ),
                 _impactRow(
+                  palette,
                   Icons.no_accounts_outlined,
                   '账号将无法再次登录',
                   '所有设备会退出登录，原账号不能恢复或重新注册。',
@@ -236,19 +276,34 @@ class _AccountDeletionPageState extends State<AccountDeletionPage> {
               ],
             ),
           ),
-          const SizedBox(height: 18),
-          CheckboxListTile(
-            key: const Key('account_deletion_acknowledgement'),
-            contentPadding: EdgeInsets.zero,
-            controlAffinity: ListTileControlAffinity.leading,
-            value: _acknowledged,
-            onChanged: _submitting
-                ? null
-                : (value) => setState(() => _acknowledged = value ?? false),
-            title: const Text('我已阅读并了解账户注销的全部影响'),
+          const SizedBox(height: 14),
+          JadeGlassCard(
+            radius: 18,
+            child: CheckboxListTile(
+              key: const Key('account_deletion_acknowledgement'),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 2,
+              ),
+              controlAffinity: ListTileControlAffinity.leading,
+              activeColor: palette.accentIcon,
+              value: _acknowledged,
+              onChanged: _submitting
+                  ? null
+                  : (value) => setState(() => _acknowledged = value ?? false),
+              title: Text(
+                '我已阅读并了解账户注销的全部影响',
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
           _inputField(
+            palette: palette,
             key: const Key('account_deletion_password_field'),
             controller: _passwordController,
             hintText: '请输入当前登录密码',
@@ -256,13 +311,14 @@ class _AccountDeletionPageState extends State<AccountDeletionPage> {
           ),
           const SizedBox(height: 12),
           _inputField(
+            palette: palette,
             key: const Key('account_deletion_phrase_field'),
             controller: _confirmationController,
             hintText: '请输入“$_confirmationPhrase”确认',
           ),
-          const SizedBox(height: 22),
+          const SizedBox(height: 20),
           SizedBox(
-            height: 50,
+            height: 52,
             child: FilledButton(
               key: const Key('delete_account_button'),
               onPressed: _canSubmit ? _requestDeletion : null,
@@ -271,8 +327,13 @@ class _AccountDeletionPageState extends State<AccountDeletionPage> {
                 disabledBackgroundColor: AppColors.danger.withValues(
                   alpha: 0.25,
                 ),
+                foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                textStyle: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
               child: _submitting

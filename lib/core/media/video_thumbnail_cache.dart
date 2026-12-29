@@ -56,7 +56,7 @@ class VideoThumbnailCache {
       for (final timeMs in const [0, 250]) {
         try {
           generated = await VideoThumbnail.thumbnailFile(
-            video: source,
+            video: AppConfig.requestUrl(source),
             headers: AppConfig.mediaHeaders(source),
             thumbnailPath: directory.path,
             imageFormat: ImageFormat.JPEG,

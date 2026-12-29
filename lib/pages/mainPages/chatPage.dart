@@ -1,8 +1,12 @@
+import 'package:flutter_base/features/drive/drive.dart' show isDriveCard;
+import 'package:flutter_base/features/plans/plans.dart' show isPlanCard;
+import '../../features/star_shop/skin.dart';
 import 'package:flutter_base/features/points/point_message.dart';
 import '../../features/notices/system_inbox.dart';
 import '../../features/notices/system_notice_page.dart';
 import '../../features/calls/application/call_coordinator.dart';
 import '../../features/games/game_room.dart';
+import '../../features/chat_effects/domain/chat_effect_sticker.dart';
 import 'package:flutter/material.dart';
 import 'dart:async';
 import '../../model/conversationModel.dart';
@@ -18,7 +22,6 @@ import '../../model/groupInfoModel.dart';
 import '../../model/groupMemberModel.dart';
 import '../../utils/chat_search_util.dart';
 import '../../utils/WebSocketManager.dart';
-import '../../shared/widgets/app_search_field.dart';
 import '../../shared/widgets/user_avatar.dart';
 import '../../core/config/refresh_intervals.dart';
 import '../../features/chat/domain/chat_realtime_event.dart';
@@ -27,8 +30,11 @@ import '../../features/chat/domain/read_all_policy.dart';
 import '../../features/chat/data/hidden_conversations_store.dart';
 import '../../features/chat/data/conversation_snapshot_store.dart';
 import '../../shared/widgets/swipe_action_cell.dart';
+import '../../shared/widgets/jade_glass_effects.dart';
+import '../../shared/widgets/jade_glass_scaffold.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_theme_context.dart';
+import 'package:flutter/services.dart';
 import '../../utils/presence_event.dart';
 import '../../features/groups/data/group_data_cache.dart';
 import '../../features/groups/application/group_notification_settings_service.dart';
@@ -1118,7 +1124,7 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
           .where(
             (message) =>
                 message.messageType == MessageType.text &&
-                ChatSearchUtil.matches(pointPreview(message.content), keyword),
+                ChatSearchUtil.matches(_chatPreview(message.content), keyword),
           )
           .toList();
       if (matches.isNotEmpty) {
@@ -1166,8 +1172,8 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
           content: preview,
           keyword: _searchQuery,
           normalStyle: TextStyle(color: Colors.grey[600], fontSize: 13),
-          highlightedStyle: const TextStyle(
-            color: Color(0xFF07C160),
+          highlightedStyle: TextStyle(
+            color: JadeGlassPalette.of(context).accentIcon,
             fontSize: 13,
             fontWeight: FontWeight.w600,
           ),
@@ -1178,7 +1184,7 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildSearchResults() {
+  Widget _buildSearchResults(_ChatGlassPalette palette) {
     final results = _getSearchResults();
     final notice = _inbox.active ? _inbox.latest : null;
     final showNotice =
@@ -1191,9 +1197,24 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.search_off, size: 52, color: Colors.grey[300]),
+            Container(
+              width: 58,
+              height: 58,
+              decoration: BoxDecoration(
+                color: palette.iconTileBg,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.search_off_rounded,
+                size: 28,
+                color: palette.accentIcon,
+              ),
+            ),
             const SizedBox(height: 12),
-            Text('没有找到相关聊天记录', style: TextStyle(color: Colors.grey[500])),
+            Text(
+              '没有找到相关聊天记录',
+              style: TextStyle(color: palette.textSecondary, fontSize: 14),
+            ),
           ],
         ),
       );
@@ -1201,72 +1222,110 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
 
     return ListView.separated(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: EdgeInsets.only(
-        top: 8,
-        bottom: MediaQuery.paddingOf(context).bottom,
+      padding: EdgeInsets.fromLTRB(
+        10,
+        4,
+        10,
+        MediaQuery.paddingOf(context).bottom + 18,
       ),
       itemCount: results.length + 1 + (showNotice ? 1 : 0),
-      separatorBuilder: (_, index) => index == 0
-          ? const SizedBox.shrink()
-          : const Divider(height: 1, indent: 72, color: Color(0xFFE5E5E5)),
+      separatorBuilder: (_, index) => SizedBox(height: index == 0 ? 6 : 8),
       itemBuilder: (context, index) {
-        if (showNotice && index == 1) return _noticeTile(notice);
+        if (showNotice && index == 1) return _noticeTile(notice, palette);
         if (showNotice && index > 1) index--;
         if (index == 0) {
           return Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+            padding: const EdgeInsets.fromLTRB(4, 2, 4, 2),
             child: Text(
               '聊天记录（${results.length + (showNotice ? 1 : 0)}）',
-              style: TextStyle(color: Colors.grey[600], fontSize: 14),
+              style: TextStyle(
+                color: palette.textSecondary,
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           );
         }
 
         final result = results[index - 1];
-        return ListTile(
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 5,
-          ),
-          leading: UserAvatar(
-            imageUrl: result.chat.avatar,
-            radius: 20,
-            isGroup: result.chat.isGroup,
-          ),
-          title: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  result.chat.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w500),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                result.latestMatch.time,
-                style: TextStyle(color: Colors.grey[400], fontSize: 11),
+        return Container(
+          decoration: BoxDecoration(
+            color: palette.glassCardBg,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: palette.glassCardBorder, width: 1),
+            boxShadow: [
+              BoxShadow(
+                color: palette.glassShadow,
+                blurRadius: 18,
+                offset: const Offset(0, 6),
               ),
             ],
           ),
-          subtitle: Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildHighlightedMessage(pointPreview(result.latestMatch.content)),
-                if (result.matchCount > 1) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    '共 ${result.matchCount} 条相关聊天记录',
-                    style: TextStyle(color: Colors.grey[400], fontSize: 12),
-                  ),
-                ],
-              ],
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(18),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: () => _openChat(result.chat),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                child: Row(
+                  children: [
+                    _buildConversationAvatar(result.chat, palette, radius: 21),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  result.chat.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: palette.textPrimary,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                result.latestMatch.time,
+                                style: TextStyle(
+                                  color: palette.textSecondary,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          _buildHighlightedMessage(
+                            _chatPreview(result.latestMatch.content),
+                          ),
+                          if (result.matchCount > 1) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              '共 ${result.matchCount} 条相关聊天记录',
+                              style: TextStyle(
+                                color: palette.textSecondary,
+                                fontSize: 11.5,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
-          onTap: () => _openChat(result.chat),
         );
       },
     );
@@ -1524,68 +1583,158 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
     }
   }
 
-  Widget _buildUnreadSummary() {
+  Widget _buildSearchBar(_ChatGlassPalette palette) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
+      child: Container(
+        height: 42,
+        decoration: BoxDecoration(
+          color: palette.glassCardBg,
+          borderRadius: BorderRadius.circular(21),
+          border: Border.all(color: palette.glassCardBorder, width: 1),
+          boxShadow: [
+            BoxShadow(
+              color: palette.glassShadow,
+              blurRadius: 18,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: TextField(
+          controller: _searchController,
+          onChanged: (value) => setState(() => _searchQuery = value),
+          onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+          onSubmitted: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+          textInputAction: TextInputAction.search,
+          textAlignVertical: TextAlignVertical.center,
+          style: TextStyle(color: palette.textPrimary, fontSize: 14),
+          decoration: InputDecoration(
+            hintText: '搜索聊天记录',
+            hintStyle: TextStyle(color: palette.textSecondary, fontSize: 13.5),
+            isCollapsed: true,
+            filled: false,
+            prefixIcon: Icon(
+              Icons.search_rounded,
+              color: palette.textSecondary,
+              size: 19,
+            ),
+            prefixIconConstraints: const BoxConstraints(
+              minWidth: 42,
+              minHeight: 42,
+            ),
+            suffixIcon: _searchQuery.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: '清除',
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(
+                      Icons.cancel_rounded,
+                      color: palette.textSecondary,
+                      size: 18,
+                    ),
+                    onPressed: () {
+                      _searchController.clear();
+                      setState(() => _searchQuery = '');
+                    },
+                  ),
+            suffixIconConstraints: const BoxConstraints(
+              minWidth: 38,
+              minHeight: 42,
+            ),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(21),
+              borderSide: BorderSide.none,
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(21),
+              borderSide: BorderSide.none,
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(21),
+              borderSide: BorderSide(
+                color: palette.accentIcon,
+                width: 1.2,
+              ),
+            ),
+            contentPadding: const EdgeInsets.only(right: 14),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildUnreadSummary(_ChatGlassPalette palette) {
     final total = _calculateTotalUnreadCount();
     if (total <= 0) return const SizedBox.shrink();
+    final radius = BorderRadius.circular(18);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 6, 16, 12),
-      child: Material(
-        key: const ValueKey('chat_unread_summary'),
-        color: context.appSurface,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: _isMarkingAllRead
-              ? null
-              : () => unawaited(_markAllUnreadAsRead()),
-          child: Container(
-            height: 58,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            decoration: BoxDecoration(
-              border: Border.all(color: context.appDivider),
-              borderRadius: BorderRadius.circular(16),
+      padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+      child: Container(
+        decoration: BoxDecoration(
+          color: palette.glassCardBg,
+          borderRadius: radius,
+          border: Border.all(color: palette.glassCardBorder, width: 1),
+          boxShadow: [
+            BoxShadow(
+              color: palette.glassShadow,
+              blurRadius: 16,
+              offset: const Offset(0, 5),
             ),
-            child: Row(
-              children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFEAF8F0),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.cleaning_services_outlined,
-                    color: AppColors.primary,
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 11),
-                Expanded(
-                  child: Text(
-                    '已收到 $total 条新消息',
-                    style: TextStyle(
-                      color: context.appTextPrimary,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
+          ],
+        ),
+        child: Material(
+          key: const ValueKey('chat_unread_summary'),
+          color: Colors.transparent,
+          borderRadius: radius,
+          child: InkWell(
+            borderRadius: radius,
+            onTap: _isMarkingAllRead
+                ? null
+                : () => unawaited(_markAllUnreadAsRead()),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: Row(
+                children: [
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: palette.iconTileBg,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.done_all_rounded,
+                      color: palette.accentIcon,
+                      size: 17,
                     ),
                   ),
-                ),
-                Text(
-                  _isMarkingAllRead ? '处理中' : '一键已读',
-                  style: const TextStyle(
-                    color: AppColors.primary,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      '已收到 $total 条新消息',
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 2),
-                const Icon(
-                  Icons.chevron_right_rounded,
-                  color: AppColors.primary,
-                  size: 20,
-                ),
-              ],
+                  Text(
+                    _isMarkingAllRead ? '处理中' : '一键已读',
+                    style: TextStyle(
+                      color: palette.accentIcon,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    color: palette.accentIcon,
+                    size: 18,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -1593,31 +1742,129 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildConversationAvatar(Chat chat) {
-    return SizedBox(
-      width: 52,
-      height: 52,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          UserAvatar(imageUrl: chat.avatar, radius: 26, isGroup: chat.isGroup),
-          if (!chat.isGroup && chat.isOnline)
-            Positioned(
-              key: ValueKey('chat_online_${chat.userName}'),
-              right: -1,
-              bottom: -1,
-              child: Container(
-                width: 14,
-                height: 14,
-                decoration: BoxDecoration(
-                  color: AppColors.primary,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: context.appSurface, width: 2),
-                ),
+  String _chatAvatarGlyph(Chat chat) {
+    final trimmed = chat.name.trim();
+    if (trimmed.isEmpty) return '';
+    return String.fromCharCode(trimmed.runes.first).toUpperCase();
+  }
+
+  Widget _buildConversationAvatar(
+    Chat chat,
+    _ChatGlassPalette palette, {
+    double radius = 24,
+  }) {
+    final isDefault = UserAvatar.isDefault(chat.avatar);
+    final glyph = _chatAvatarGlyph(chat);
+    final gradIndex = chat.userName.hashCode.abs() % 4;
+    final lightPalettes = const <List<Color>>[
+      [Color(0xFFD9F7E9), Color(0xFFBBEFD7)],
+      [Color(0xFFD6F4F0), Color(0xFFB5E9E2)],
+      [Color(0xFFE0F7DF), Color(0xFFC2EEBF)],
+      [Color(0xFFDDF5EC), Color(0xFFC0EAD9)],
+    ];
+    final darkPalettes = const <List<Color>>[
+      [Color(0xFF1A3A2E), Color(0xFF132A21)],
+      [Color(0xFF163835), Color(0xFF112826)],
+      [Color(0xFF1D3A26), Color(0xFF142A1C)],
+      [Color(0xFF19372E), Color(0xFF122721)],
+    ];
+    final colors = palette.isDark
+        ? darkPalettes[gradIndex]
+        : lightPalettes[gradIndex];
+
+    final core = isDefault
+        ? Container(
+            width: radius * 2,
+            height: radius * 2,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: colors,
+              ),
+              border: Border.all(
+                color: palette.isDark
+                    ? const Color(0x336EE7B7)
+                    : const Color(0x2E10B981),
+                width: 0.8,
               ),
             ),
-        ],
-      ),
+            alignment: Alignment.center,
+            child: chat.isGroup || glyph.isEmpty
+                ? Icon(
+                    chat.isGroup
+                        ? Icons.groups_rounded
+                        : Icons.person_rounded,
+                    size: radius * 1.08,
+                    color: palette.isDark
+                        ? const Color(0xFF6EE7B7)
+                        : const Color(0xFF0F766E),
+                  )
+                : CustomPaint(
+                    size: Size.square(radius * 2),
+                    painter: _ChatAvatarGlyphPainter(
+                      glyph: glyph,
+                      color: palette.isDark
+                          ? const Color(0xFFD1FAE5)
+                          : const Color(0xFF065F46),
+                      fontSize: radius * 0.72,
+                    ),
+                  ),
+          )
+        : UserAvatar(
+            imageUrl: chat.avatar,
+            radius: radius,
+            isGroup: chat.isGroup,
+          );
+
+    final showOnline = !chat.isGroup && chat.isOnline;
+    final framed = showOnline
+        ? Container(
+            padding: const EdgeInsets.all(2),
+            decoration: const BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color(0xFF10B981),
+                  Color(0xFF34D399),
+                  Color(0xFF86EFAC),
+                ],
+              ),
+            ),
+            child: Container(
+              padding: const EdgeInsets.all(1.5),
+              decoration: BoxDecoration(
+                color: palette.ringInner,
+                shape: BoxShape.circle,
+              ),
+              child: core,
+            ),
+          )
+        : core;
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        framed,
+        if (showOnline)
+          Positioned(
+            key: ValueKey('chat_online_${chat.userName}'),
+            right: -1,
+            bottom: 0,
+            child: Container(
+              width: 11.5,
+              height: 11.5,
+              decoration: BoxDecoration(
+                color: const Color(0xFF10B981),
+                shape: BoxShape.circle,
+                border: Border.all(color: palette.ringInner, width: 2),
+              ),
+            ),
+          ),
+      ],
     );
   }
 
@@ -1625,14 +1872,20 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
     return conversationPreviewText(chat);
   }
 
-  Widget _buildConversationPreview(Chat chat) {
+  Widget _buildConversationPreview(Chat chat, _ChatGlassPalette palette) {
     final preview = _conversationPreview(chat);
+    final isPoints =
+        preview.contains('[星贝赠礼]') || preview.contains('[星贝福袋]');
     if (!chat.mentionedMe) {
       return Text(
         preview,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: TextStyle(color: context.appTextSecondary, fontSize: 13),
+        style: TextStyle(
+          color: isPoints ? palette.accentIcon : palette.textSecondary,
+          fontSize: 13,
+          fontWeight: isPoints ? FontWeight.w500 : FontWeight.w400,
+        ),
       );
     }
     return Text.rich(
@@ -1647,7 +1900,7 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
           ),
           TextSpan(
             text: preview,
-            style: TextStyle(color: context.appTextSecondary),
+            style: TextStyle(color: palette.textSecondary),
           ),
         ],
       ),
@@ -1661,46 +1914,63 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
     final label = chat.unreadCount > 99 ? '99+' : chat.unreadCount.toString();
     return Container(
       key: ValueKey('chat_unread_badge_${chat.userName}'),
-      constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      constraints: const BoxConstraints(minWidth: 19, minHeight: 19),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: AppColors.danger,
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: BorderRadius.circular(10),
       ),
       child: Text(
         label,
         style: const TextStyle(
           color: Colors.white,
-          fontSize: 11.5,
-          fontWeight: FontWeight.w600,
-          height: 1.15,
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          height: 1.1,
         ),
       ),
     );
   }
 
-  Widget _buildMutedUnreadDot(Chat chat) {
+  Widget _buildMutedUnreadDot(Chat chat, _ChatGlassPalette palette) {
     return Container(
       key: ValueKey('chat_muted_unread_dot_${chat.userName}'),
-      width: 12,
-      height: 12,
+      width: 9,
+      height: 9,
       decoration: BoxDecoration(
-        color: const Color(0xFFB8BBC2),
+        color: palette.accentIcon.withValues(alpha: 0.65),
         shape: BoxShape.circle,
-        border: Border.all(color: context.appSurface, width: 1.5),
       ),
     );
   }
 
-  Widget _buildConversationTile(Chat chat) {
-    return SwipeActionCell(
-      key: ValueKey('chat_${chat.isGroup}_${chat.userName}'),
-      onDelete: () => _hideConversation(chat),
-      child: _conversationRow(
-        chat,
-        _buildConversationAvatar(chat),
-        () => _openChat(chat),
+  Widget _buildConversationTile(Chat chat, _ChatGlassPalette palette) {
+    final radius = BorderRadius.circular(18);
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        border: Border.all(color: palette.glassCardBorder, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: palette.glassShadow,
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: SwipeActionCell(
+        key: ValueKey('chat_${chat.isGroup}_${chat.userName}'),
+        backgroundColor: palette.glassCardBg,
+        borderRadius: radius,
+        collapseBeforeDelete: true,
+        onDelete: () => _hideConversation(chat),
+        child: _conversationRow(
+          chat,
+          _buildConversationAvatar(chat, palette),
+          () => _openChat(chat),
+          palette: palette,
+        ),
       ),
     );
   }
@@ -1709,21 +1979,23 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
     Chat chat,
     Widget avatar,
     VoidCallback open, {
+    required _ChatGlassPalette palette,
     bool official = false,
   }) {
     return InkWell(
       onTap: open,
+      borderRadius: BorderRadius.circular(18),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 78),
+        constraints: const BoxConstraints(minHeight: 72),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
           child: Row(
             children: [
               avatar,
               const SizedBox(width: 13),
               Expanded(
                 child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
@@ -1737,7 +2009,7 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    color: context.appTextPrimary,
+                                    color: palette.textPrimary,
                                     fontSize: 16,
                                     fontWeight: FontWeight.w600,
                                   ),
@@ -1745,11 +2017,33 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
                               ),
                               if (official) ...[
                                 const SizedBox(width: 4),
-                                const Icon(
+                                Icon(
                                   Icons.verified_rounded,
-                                  color: AppColors.primary,
-                                  size: 16,
+                                  color: palette.accentIcon,
+                                  size: 15.5,
                                   semanticLabel: '全信官方',
+                                ),
+                              ],
+                              if (chat.isGroup) ...[
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 5.5,
+                                    vertical: 1.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: palette.groupTagBg,
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: Text(
+                                    '群',
+                                    style: TextStyle(
+                                      color: palette.groupTagFg,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w600,
+                                      height: 1.1,
+                                    ),
+                                  ),
                                 ),
                               ],
                             ],
@@ -1758,30 +2052,32 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
                         const SizedBox(width: 8),
                         Text(
                           chat.time,
-                          style: const TextStyle(
-                            color: Color(0xFFA4A7AC),
+                          style: TextStyle(
+                            color: palette.textSecondary,
                             fontSize: 11,
                           ),
                         ),
-                        if (chat.isGroup && chat.isMuted) ...[
-                          const SizedBox(width: 5),
-                          const Icon(
-                            Icons.notifications_off_outlined,
-                            color: Color(0xFFB5B8BE),
-                            size: 16,
-                          ),
-                        ],
                       ],
                     ),
-                    const SizedBox(height: 7),
+                    const SizedBox(height: 5),
                     Row(
                       children: [
-                        Expanded(child: _buildConversationPreview(chat)),
+                        Expanded(
+                          child: _buildConversationPreview(chat, palette),
+                        ),
+                        if (chat.isGroup && chat.isMuted) ...[
+                          const SizedBox(width: 6),
+                          Icon(
+                            Icons.notifications_off_outlined,
+                            color: palette.textSecondary.withValues(alpha: 0.7),
+                            size: 14.5,
+                          ),
+                        ],
                         if (chat.hasMutedUnread) ...[
-                          const SizedBox(width: 10),
-                          _buildMutedUnreadDot(chat),
+                          const SizedBox(width: 6),
+                          _buildMutedUnreadDot(chat, palette),
                         ] else if (chat.unreadCount > 0) ...[
-                          const SizedBox(width: 10),
+                          const SizedBox(width: 8),
                           _buildUnreadBadge(chat),
                         ],
                       ],
@@ -1796,7 +2092,7 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _noticeTile(SystemNotice notice) {
+  Widget _noticeTile(SystemNotice notice, _ChatGlassPalette palette) {
     final chat = Chat(
       name: '系统通知',
       avatar: '',
@@ -1807,19 +2103,44 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
       isOnline: false,
       updateTime: notice.at,
     );
-    return Material(
-      key: const ValueKey('system_notice_conversation'),
-      color: context.appPageBackground,
-      child: _conversationRow(chat, const NoticeAvatar(), () {
-        FocusScope.of(context).unfocus();
-        Navigator.of(
-          context,
-        ).push(MaterialPageRoute(builder: (_) => SystemNoticePage(_inbox)));
-      }, official: true),
+    final radius = BorderRadius.circular(18);
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        border: Border.all(color: palette.glassCardBorder, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: palette.glassShadow,
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Material(
+        key: const ValueKey('system_notice_conversation'),
+        color: palette.glassCardBg,
+        borderRadius: radius,
+        clipBehavior: Clip.antiAlias,
+        child: _conversationRow(
+          chat,
+          const SizedBox.square(
+            dimension: 48,
+            child: FittedBox(child: NoticeAvatar()),
+          ),
+          () {
+            FocusScope.of(context).unfocus();
+            Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => SystemNoticePage(_inbox)),
+            );
+          },
+          palette: palette,
+          official: true,
+        ),
+      ),
     );
   }
 
-  Widget _buildConversationList() {
+  Widget _buildConversationList(_ChatGlassPalette palette) {
     final last = _inbox.active ? _inbox.latest : null;
     final indexOfOlder = last == null
         ? -1
@@ -1830,15 +2151,23 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              Icons.chat_bubble_outline_rounded,
-              size: 46,
-              color: Color(0xFFC6C8CC),
+            Container(
+              width: 60,
+              height: 60,
+              decoration: BoxDecoration(
+                color: palette.iconTileBg,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.chat_bubble_outline_rounded,
+                size: 28,
+                color: palette.accentIcon,
+              ),
             ),
-            SizedBox(height: 12),
+            const SizedBox(height: 12),
             Text(
               '暂无聊天会话',
-              style: TextStyle(color: context.appTextSecondary, fontSize: 14),
+              style: TextStyle(color: palette.textSecondary, fontSize: 14),
             ),
             if (_inbox.active && _inbox.failed)
               TextButton.icon(
@@ -1851,26 +2180,30 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
       );
     }
     return RefreshIndicator(
-      color: AppColors.primary,
+      color: palette.accentIcon,
       onRefresh: () async {
         await Future.wait([fetchConversations(), _inbox.refresh()]);
       },
       child: ListView.separated(
         key: const ValueKey('chat_conversation_list'),
         controller: _conversationScrollController,
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         physics: const AlwaysScrollableScrollPhysics(),
-        itemCount: _chats.length + (last == null ? 0 : 1),
-        separatorBuilder: (_, _) => Divider(
-          height: 1,
-          thickness: 0.6,
-          indent: 81,
-          endIndent: 16,
-          color: context.appDivider,
+        padding: EdgeInsets.fromLTRB(
+          10,
+          4,
+          10,
+          MediaQuery.paddingOf(context).bottom + 18,
         ),
+        itemCount: _chats.length + (last == null ? 0 : 1),
+        separatorBuilder: (_, _) => const SizedBox(height: 9),
         itemBuilder: (context, index) {
-          if (last != null && index == position) return _noticeTile(last);
+          if (last != null && index == position) {
+            return _noticeTile(last, palette);
+          }
           return _buildConversationTile(
             _chats[last != null && index > position ? index - 1 : index],
+            palette,
           );
         },
       ),
@@ -1879,55 +2212,187 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.appPageBackground,
-      appBar: AppBar(
-        backgroundColor: context.appSurface,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        toolbarHeight: 56,
-        centerTitle: true,
-        title: Text(
-          '聊天',
-          style: TextStyle(
-            color: context.appTextPrimary,
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0.2,
-          ),
-        ),
-      ),
-      body: Column(
-        children: [
-          Container(
-            color: context.appSurface,
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
-            child: AppSearchField(
-              controller: _searchController,
-              query: _searchQuery,
-              hintText: '搜索聊天记录',
-              onChanged: (value) => setState(() => _searchQuery = value),
-              height: 44,
-            ),
-          ),
-          if (_searchQuery.trim().isEmpty) _buildUnreadSummary(),
-          Expanded(
-            child: Container(
-              key: const ValueKey('chat_list_surface'),
-              decoration: BoxDecoration(
-                color: context.appSurface,
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(18),
+    final palette = _ChatGlassPalette.of(context);
+    final jadePalette = JadeGlassPalette.of(context);
+    final searching = _searchQuery.trim().isNotEmpty;
+    final overlayStyle =
+        (jadePalette.isDark
+                ? SystemUiOverlayStyle.light
+                : SystemUiOverlayStyle.dark)
+            .copyWith(
+              statusBarColor: Colors.transparent,
+              systemNavigationBarColor: Colors.transparent,
+            );
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlayStyle,
+      child: Scaffold(
+        backgroundColor: palette.pageBg,
+        body: Stack(
+          children: [
+            Positioned.fill(child: JadeAmbientBackdrop(palette: jadePalette)),
+            SafeArea(
+            bottom: false,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                  child: Center(
+                    child: Text(
+                      '聊天',
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 17.5,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: _searchQuery.trim().isNotEmpty
-                  ? _buildSearchResults()
-                  : _buildConversationList(),
+                _buildSearchBar(palette),
+                if (!searching) _buildUnreadSummary(palette),
+                Expanded(
+                  child: KeyedSubtree(
+                    key: const ValueKey('chat_list_surface'),
+                    child: searching
+                        ? _buildSearchResults(palette)
+                        : _buildConversationList(palette),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
       ),
+    ),
+    );
+  }
+}
+
+class _ChatAvatarGlyphPainter extends CustomPainter {
+  const _ChatAvatarGlyphPainter({
+    required this.glyph,
+    required this.color,
+    required this.fontSize,
+  });
+
+  final String glyph;
+  final Color color;
+  final double fontSize;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: glyph,
+        style: TextStyle(
+          color: color,
+          fontSize: fontSize,
+          fontWeight: FontWeight.w600,
+          height: 1,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final offset = Offset(
+      (size.width - painter.width) / 2,
+      (size.height - painter.height) / 2,
+    );
+    painter.paint(canvas, offset);
+  }
+
+  @override
+  bool shouldRepaint(_ChatAvatarGlyphPainter oldDelegate) =>
+      oldDelegate.glyph != glyph ||
+      oldDelegate.color != color ||
+      oldDelegate.fontSize != fontSize;
+}
+
+class _ChatGlassPalette {
+  const _ChatGlassPalette({
+    required this.isDark,
+    required this.pageBg,
+    required this.ringInner,
+    required this.glassCardBg,
+    required this.glassCardBorder,
+    required this.glassShadow,
+    required this.ambientGlowLeft,
+    required this.ambientGlowRight,
+    required this.textPrimary,
+    required this.textSecondary,
+    required this.accentIcon,
+    required this.iconTileBg,
+    required this.groupTagBg,
+    required this.groupTagFg,
+  });
+
+  final bool isDark;
+  final Color pageBg;
+  final Color ringInner;
+  final Color glassCardBg;
+  final Color glassCardBorder;
+  final Color glassShadow;
+  final Color ambientGlowLeft;
+  final Color ambientGlowRight;
+  final Color textPrimary;
+  final Color textSecondary;
+  final Color accentIcon;
+  final Color iconTileBg;
+  final Color groupTagBg;
+  final Color groupTagFg;
+
+  factory _ChatGlassPalette.of(BuildContext context) {
+    if (ShopSkin.of(context).suite != 0) {
+      final p = JadeGlassPalette.of(context);
+      return _ChatGlassPalette(
+        isDark: p.isDark,
+        pageBg: p.pageBg,
+        glassCardBg: p.glassCardBg,
+        glassCardBorder: p.glassCardBorder,
+        glassShadow: p.glassShadow,
+        ambientGlowLeft: p.ambientGlowLeft,
+        ambientGlowRight: p.ambientGlowRight,
+        textPrimary: p.textPrimary,
+        textSecondary: p.textSecondary,
+        accentIcon: p.accentIcon,
+        iconTileBg: p.emeraldTileBg,
+        ringInner: p.glassCardBg,
+        groupTagBg: p.tealTileBg,
+        groupTagFg: p.tealIcon,
+      );
+    }
+    if (context.isDarkMode) {
+      return const _ChatGlassPalette(
+        isDark: true,
+        pageBg: Color(0xFF0B1210),
+        ringInner: Color(0xFF16231E),
+        glassCardBg: Color(0xC2182520),
+        glassCardBorder: Color(0x266EE7B7),
+        glassShadow: Color(0x3D000000),
+        ambientGlowLeft: Color(0x3810B981),
+        ambientGlowRight: Color(0x242DD4BF),
+        textPrimary: Color(0xFFEDF8F3),
+        textSecondary: Color(0xFF89A599),
+        accentIcon: Color(0xFF34D399),
+        iconTileBg: Color(0x3310B981),
+        groupTagBg: Color(0x3314B8A6),
+        groupTagFg: Color(0xFF5EEAD4),
+      );
+    }
+    return const _ChatGlassPalette(
+      isDark: false,
+      pageBg: Color(0xFFF3F8F6),
+      ringInner: Color(0xFFFFFFFF),
+      glassCardBg: Color(0xE0FFFFFF),
+      glassCardBorder: Color(0xFFFFFFFF),
+      glassShadow: Color(0x120F4C36),
+      ambientGlowLeft: Color(0x4D6EE7B7),
+      ambientGlowRight: Color(0x4099F6E4),
+      textPrimary: Color(0xFF11241D),
+      textSecondary: Color(0xFF677D74),
+      accentIcon: Color(0xFF059669),
+      iconTileBg: Color(0xFFE6F9F0),
+      groupTagBg: Color(0xFFE6F7F4),
+      groupTagFg: Color(0xFF0D9488),
     );
   }
 }
@@ -2017,7 +2482,7 @@ class Chat {
     return Chat(
       name: json['name']?.toString() ?? '',
       avatar: json['avatar']?.toString() ?? '',
-      lastMessage: pointPreview(json['lastMessage']?.toString() ?? ''),
+      lastMessage: _chatPreview(json['lastMessage']?.toString() ?? ''),
       time: json['time']?.toString() ?? '',
       unreadCount: readInt('unreadCount'),
       rawUnreadCount: readInt('rawUnreadCount'),
@@ -2104,5 +2569,9 @@ String conversationPreviewText(Chat chat) {
 }
 
 String _chatPreview(String content) {
-  return chatVoicePreview(GameInvite.preview(pointPreview(content)));
+  if (isDriveCard(content)) return '[全信云盘]';
+  if (isPlanCard(content)) return '[计划导图]';
+  return chatVoicePreview(
+    ChatEffectSticker.formatPreview(GameInvite.preview(pointPreview(content))),
+  );
 }

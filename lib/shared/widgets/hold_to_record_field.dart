@@ -5,8 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/media/voice_message.dart';
-import '../../app/theme/app_theme_context.dart';
+import '../../features/star_shop/skin.dart';
+import '../../features/star_shop/themed_icons.dart';
 import 'chat_keyboard.dart';
+import 'jade_glass_effects.dart';
+import 'jade_glass_scaffold.dart';
 
 class HoldToRecordField extends StatefulWidget {
   const HoldToRecordField({
@@ -193,8 +196,26 @@ class _HoldToRecordFieldState extends State<HoldToRecordField> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
+    final skin = ShopSkin.of(context);
+    final spec = skin.spec;
+    final idleFill = skin.suite != 0
+        ? (palette.isDark
+              ? Color.alphaBlend(
+                  spec.accentDark.withValues(alpha: 0.12),
+                  spec.darkBg,
+                ).withValues(alpha: 0.78)
+              : Color.alphaBlend(
+                  spec.accentLight.withValues(alpha: 0.08),
+                  Colors.white,
+                ).withValues(alpha: 0.86))
+        : (palette.isDark
+              ? const Color(0x990B1210)
+              : const Color(0xBFEAF5F0));
+    final showVoiceHintIcon = !_isFocused && widget.controller.text.isEmpty;
+
     return SizedBox(
-      height: 46,
+      height: 44,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
@@ -205,44 +226,87 @@ class _HoldToRecordFieldState extends State<HoldToRecordField> {
             onPointerUp: (_) => _pointerUp(),
             onPointerCancel: (_) => _pointerCancel(),
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 120),
-              height: 46,
+              duration: const Duration(milliseconds: 140),
+              height: 44,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: _cancelRequested
-                    ? Colors.red.shade50
-                    : (_recording
-                          ? (context.isDarkMode
-                                ? const Color(0xFF183326)
-                                : Colors.green.shade50)
-                          : context.appSearchBackground),
-                borderRadius: BorderRadius.circular(20),
+                    ? palette.dangerTileBg
+                    : (_recording ? palette.emeraldTileBg : idleFill),
+                borderRadius: BorderRadius.circular(22),
+                border: _recording
+                    ? Border.all(
+                        color: _cancelRequested
+                            ? palette.dangerFg.withValues(alpha: 0.45)
+                            : palette.accentIcon.withValues(alpha: 0.45),
+                        width: 1.2,
+                      )
+                    : skin.suite != 0
+                    ? Border.all(
+                        color: palette.softChipBorder,
+                        width: 0.8,
+                      )
+                    : null,
               ),
-              padding: const EdgeInsets.symmetric(horizontal: 15),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
               child: _recording
                   ? Center(
-                      child: Icon(
-                        _cancelRequested ? Icons.delete_outline : Icons.mic,
-                        size: 22,
-                        color: _cancelRequested ? Colors.red : Colors.green,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _cancelRequested ? Icons.delete_outline : Icons.mic,
+                            size: 20,
+                            color: _cancelRequested
+                                ? palette.dangerFg
+                                : palette.accentIcon,
+                          ),
+                          const SizedBox(width: 8),
+                          JadeEmeraldWaveform(
+                            active: _recording,
+                            danger: _cancelRequested,
+                          ),
+                        ],
                       ),
                     )
-                  : TextField(
-                      controller: widget.controller,
-                      focusNode: widget.focusNode,
-                      enabled: widget.enabled && !_starting && !_recording,
-                      onChanged: widget.onChanged,
-                      onSubmitted: widget.onSubmitted,
-                      onTapOutside: (_) =>
-                          dismissChatKeyboard(context, widget.focusNode),
-                      enableInteractiveSelection: true,
-                      enableSuggestions: true,
-                      autocorrect: true,
-                      style: TextStyle(color: context.appTextPrimary),
-                      decoration: InputDecoration.collapsed(
-                        hintText: _isFocused ? null : '长按发送语音',
-                        hintStyle: TextStyle(color: context.appTextSecondary),
-                      ),
+                  : Row(
+                      children: [
+                        if (showVoiceHintIcon) ...[
+                          ShopThemedIcon(
+                            kind: ShopThemedIconKind.mic,
+                            fallback: Icons.mic_none_rounded,
+                            size: 18,
+                            color: palette.accentIcon,
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        Expanded(
+                          child: TextField(
+                            controller: widget.controller,
+                            focusNode: widget.focusNode,
+                            enabled:
+                                widget.enabled && !_starting && !_recording,
+                            onChanged: widget.onChanged,
+                            onSubmitted: widget.onSubmitted,
+                            onTapOutside: (_) =>
+                                dismissChatKeyboard(context, widget.focusNode),
+                            enableInteractiveSelection: true,
+                            enableSuggestions: true,
+                            autocorrect: true,
+                            style: TextStyle(
+                              color: palette.textPrimary,
+                              fontSize: 15,
+                            ),
+                            decoration: InputDecoration.collapsed(
+                              hintText: _isFocused ? null : '长按发送语音',
+                              hintStyle: TextStyle(
+                                color: palette.textSecondary,
+                                fontSize: 14.5,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
             ),
           ),
@@ -250,46 +314,75 @@ class _HoldToRecordFieldState extends State<HoldToRecordField> {
             Positioned(
               left: 0,
               right: 0,
-              bottom: 78,
-              child: Center(child: _buildRecordingIndicator()),
+              bottom: 76,
+              child: Center(child: _buildRecordingIndicator(palette)),
             ),
         ],
       ),
     );
   }
 
-  Widget _buildRecordingIndicator() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: BoxDecoration(
-        color: _cancelRequested ? Colors.red : const Color(0xFF333333),
-        borderRadius: BorderRadius.circular(10),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x33000000),
-            blurRadius: 12,
-            offset: Offset(0, 4),
+  Widget _buildRecordingIndicator(JadeGlassPalette palette) {
+    final skin = ShopSkin.of(context);
+    final spec = skin.spec;
+    final hudBg = skin.suite != 0
+        ? spec.deep.withValues(alpha: 0.94)
+        : const Color(0xEC0E261E);
+    final hudBorder = skin.suite != 0
+        ? spec.highlight.withValues(alpha: 0.48)
+        : const Color(0x4534D399);
+    final hudShadow = skin.suite != 0
+        ? spec.accentLight.withValues(alpha: 0.36)
+        : const Color(0x3807C160);
+    return AnimatedScale(
+      scale: _cancelRequested ? 1.07 : 1.0,
+      duration: const Duration(milliseconds: 160),
+      curve: Curves.easeOutBack,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        decoration: BoxDecoration(
+          color: _cancelRequested ? palette.dangerFg : hudBg,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: _cancelRequested ? const Color(0x55FFFFFF) : hudBorder,
+            width: 1,
           ),
-        ],
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            _cancelRequested ? Icons.delete_outline : Icons.mic,
-            size: 16,
-            color: Colors.white,
-          ),
-          const SizedBox(width: 6),
-          Text(
-            _cancelRequested ? '松开手指 取消发送' : '${_elapsedSeconds.clamp(0, 60)}″',
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
+          boxShadow: [
+            BoxShadow(
+              color: _cancelRequested ? const Color(0x40EF4444) : hudShadow,
+              blurRadius: 18,
+              offset: const Offset(0, 6),
             ),
-          ),
-        ],
+          ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              _cancelRequested ? Icons.delete_outline : Icons.mic,
+              size: 16,
+              color: Colors.white,
+            ),
+            const SizedBox(width: 8),
+            JadeEmeraldWaveform(
+              active: _recording,
+              danger: _cancelRequested,
+              color: skin.suite != 0 ? spec.highlight : null,
+            ),
+            const SizedBox(width: 8),
+            Text(
+              _cancelRequested
+                  ? '松开手指 取消发送'
+                  : '${_elapsedSeconds.clamp(0, 60)}″',
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -1,14 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../../shared/widgets/app_modal.dart';
+import '../../shared/widgets/jade_glass_scaffold.dart';
 import '../../api/delete_chat_history_api.dart';
 import '../../api/getFriendRequestsAPI.dart';
 import '../../app/theme/app_colors.dart';
-import '../../app/theme/app_theme_context.dart';
 import '../../core/parsing/json_value_parser.dart';
 import '../../features/blacklist/data/blacklist_repository.dart';
 import '../../features/reporting/presentation/user_report_page.dart';
-import '../../shared/widgets/app_back_button.dart';
 import '../../utils/gloabl.dart';
 import 'editFriendRemarkPage.dart';
 
@@ -281,57 +280,68 @@ class _FriendSettingsPageState extends State<FriendSettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.appPageBackground,
-      appBar: AppBar(
-        leading: AppBackButton(onPressed: _close),
-        title: const Text('设置'),
-        backgroundColor: context.appSurface,
-        elevation: 0,
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Divider(height: 1, color: context.appDivider),
-        ),
-      ),
+    final palette = JadeGlassPalette.of(context);
+    return JadeGlassPageScaffold(
+      title: '设置',
+      onBack: _close,
       body: Stack(
         children: [
           ListView(
-            padding: const EdgeInsets.fromLTRB(16, 18, 16, 32),
+            padding: EdgeInsets.fromLTRB(
+              14,
+              10,
+              14,
+              MediaQuery.paddingOf(context).bottom + 32,
+            ),
             children: [
               _SettingsCard(
                 children: [
                   _SettingsTile(
+                    icon: Icons.edit_note_rounded,
+                    iconBg: palette.emeraldTileBg,
+                    iconColor: palette.accentIcon,
                     label: '备注',
                     value: _remark.isEmpty ? '未设置' : _remark,
                     onTap: _isBusy ? null : _editRemark,
                   ),
                 ],
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 14),
               _SettingsCard(
                 key: const Key('friend_settings_actions_card'),
                 children: [
                   _SettingsActionTile(
                     key: const Key('delete_chat_history_button'),
+                    icon: Icons.cleaning_services_outlined,
+                    iconBg: palette.tealTileBg,
+                    iconColor: palette.tealIcon,
                     label: '删除聊天记录',
                     onTap: _isBusy ? null : _deleteChatHistory,
                   ),
-                  Divider(height: 1, indent: 16, color: context.appDivider),
+                  Divider(
+                    height: 1,
+                    indent: 64,
+                    endIndent: 16,
+                    color: palette.divider,
+                  ),
                   _SettingsActionTile(
                     key: const Key('block_friend_button'),
+                    icon: Icons.block_rounded,
+                    iconBg: palette.slateTileBg,
+                    iconColor: palette.slateIcon,
                     label: '加入黑名单',
                     onTap: _isBusy ? null : _blockFriend,
                   ),
                 ],
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 16),
               _CenteredActionButton(
                 key: const Key('delete_friend_button'),
                 label: '删除好友',
-                color: AppColors.danger,
+                color: palette.dangerFg,
                 onTap: _isBusy ? null : _deleteFriend,
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
               _TextActionButton(
                 key: const Key('report_user_button'),
                 label: '被骚扰了？举报该用户',
@@ -343,7 +353,9 @@ class _FriendSettingsPageState extends State<FriendSettingsPage> {
             const Positioned.fill(
               child: ColoredBox(
                 color: Color(0x22000000),
-                child: Center(child: CircularProgressIndicator()),
+                child: Center(
+                  child: CircularProgressIndicator(color: AppColors.primary),
+                ),
               ),
             ),
         ],
@@ -359,10 +371,8 @@ class _SettingsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: context.appSurface,
-      borderRadius: BorderRadius.circular(12),
-      clipBehavior: Clip.antiAlias,
+    return JadeGlassCard(
+      radius: 20,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: children,
@@ -372,53 +382,86 @@ class _SettingsCard extends StatelessWidget {
 }
 
 class _SettingsTile extends StatelessWidget {
-  const _SettingsTile({required this.label, this.value, this.onTap});
+  const _SettingsTile({
+    required this.icon,
+    required this.iconBg,
+    required this.iconColor,
+    required this.label,
+    this.value,
+    this.onTap,
+  });
 
+  final IconData icon;
+  final Color iconBg;
+  final Color iconColor;
   final String label;
   final String? value;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      key: const Key('friend_remark_tile'),
-      onTap: onTap,
-      child: SizedBox(
-        width: double.infinity,
-        height: 58,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(label, style: const TextStyle(fontSize: 17)),
-              ),
-              if (value != null)
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: MediaQuery.sizeOf(context).width * 0.5,
-                  ),
+    final palette = JadeGlassPalette.of(context);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        key: const Key('friend_remark_tile'),
+        onTap: onTap,
+        child: SizedBox(
+          width: double.infinity,
+          height: 64,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                JadeGlassIconBox(
+                  icon: icon,
+                  background: iconBg,
+                  color: iconColor,
+                  size: 36,
+                  radius: 11,
+                  iconSize: 20,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
                   child: Text(
-                    value!,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.grey, fontSize: 16),
+                    label,
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
-              const SizedBox(width: 8),
-              const SizedBox(
-                width: 18,
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: Icon(
-                    Icons.arrow_forward_ios,
-                    key: Key('friend_remark_arrow'),
-                    size: 16,
-                    color: Colors.grey,
+                if (value != null)
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: MediaQuery.sizeOf(context).width * 0.42,
+                    ),
+                    child: Text(
+                      value!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 18,
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: Icon(
+                      Icons.arrow_forward_ios,
+                      key: const Key('friend_remark_arrow'),
+                      size: 15,
+                      color: palette.textSecondary,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -429,28 +472,58 @@ class _SettingsTile extends StatelessWidget {
 class _SettingsActionTile extends StatelessWidget {
   const _SettingsActionTile({
     super.key,
+    required this.icon,
+    required this.iconBg,
+    required this.iconColor,
     required this.label,
     required this.onTap,
   });
 
+  final IconData icon;
+  final Color iconBg;
+  final Color iconColor;
   final String label;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      child: SizedBox(
-        height: 62,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(label, style: const TextStyle(fontSize: 17)),
-              ),
-              const Icon(Icons.arrow_forward_ios, size: 16, color: Colors.grey),
-            ],
+    final palette = JadeGlassPalette.of(context);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: SizedBox(
+          height: 64,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                JadeGlassIconBox(
+                  icon: icon,
+                  background: iconBg,
+                  color: iconColor,
+                  size: 36,
+                  radius: 11,
+                  iconSize: 19,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: palette.textSecondary,
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -472,16 +545,31 @@ class _CenteredActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: context.appSurface,
-      borderRadius: BorderRadius.circular(12),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: SizedBox(
-          height: 58,
-          child: Center(
-            child: Text(label, style: TextStyle(color: color, fontSize: 17)),
+    return JadeGlassCard(
+      radius: 20,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            height: 58,
+            child: Center(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.person_remove_outlined, size: 19, color: color),
+                  const SizedBox(width: 8),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      color: color,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -501,15 +589,18 @@ class _TextActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     return Center(
-      child: TextButton(
+      child: TextButton.icon(
         onPressed: onTap,
         style: TextButton.styleFrom(
-          foregroundColor: const Color(0xFF3F9BFF),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-          textStyle: const TextStyle(fontSize: 16),
+          foregroundColor: palette.accentIcon,
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+          shape: const StadiumBorder(),
+          textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500),
         ),
-        child: Text(label),
+        icon: const Icon(Icons.flag_outlined, size: 17),
+        label: Text(label),
       ),
     );
   }

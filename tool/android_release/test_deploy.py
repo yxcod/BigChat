@@ -42,7 +42,7 @@ def exercise(root, samples):
              abi='arm64-v8a', deltaFormat='QX01', patches=[p], **info(target))
     (stage/'release.json').write_text(json.dumps(m))
     script = (Path(__file__).parent/'windows/Publish.ps1').read_text()
-    fixed = r"$root='D:\BigChatRelease\android'"
+    fixed = r"$root='C:\BigChatServer\BigChatRelease\android'"
     if script.count(fixed) != 1:
         raise RuntimeError('Unable to isolate test path')
     (stage/'Publish.ps1').write_text(script.replace(fixed,"$root='"+str(origin).replace("'","''")+"'"))

@@ -1,19 +1,20 @@
 import 'package:flutter/material.dart';
-import '../../shared/widgets/app_modal.dart';
-import '../../model/groupMemberModel.dart';
+
 import '../../api/getGroupMemberAPI.dart';
-import '../../utils/gloabl.dart';
-import '../../core/cache/app_image_cache.dart';
-import '../../features/groups/presentation/group_route_registry.dart';
-import '../../features/groups/domain/group_role_policy.dart';
+import '../../app/theme/app_colors.dart';
 import '../../features/groups/application/group_membership_verifier.dart';
-import '../../app/theme/app_theme_context.dart';
+import '../../features/groups/domain/group_role_policy.dart';
+import '../../features/groups/presentation/group_route_registry.dart';
+import '../../model/groupMemberModel.dart';
+import '../../shared/widgets/app_modal.dart';
+import '../../shared/widgets/jade_glass_scaffold.dart';
+import '../../shared/widgets/user_avatar.dart';
+import '../../utils/gloabl.dart';
 
 class SelectGroupMembersToRemovePage extends StatefulWidget {
   final String groupId;
 
-  const SelectGroupMembersToRemovePage({Key? key, required this.groupId})
-    : super(key: key);
+  const SelectGroupMembersToRemovePage({super.key, required this.groupId});
 
   @override
   _SelectGroupMembersToRemovePageState createState() =>
@@ -22,11 +23,11 @@ class SelectGroupMembersToRemovePage extends StatefulWidget {
 
 class _SelectGroupMembersToRemovePageState
     extends State<SelectGroupMembersToRemovePage> {
-  TextEditingController _searchController = TextEditingController();
-  ScrollController _scrollController = ScrollController();
+  final TextEditingController _searchController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
   List<GroupMemberModel> _allMembers = [];
   List<GroupMemberModel> _filteredMembers = [];
-  List<GroupMemberModel> _selectedMembers = [];
+  final List<GroupMemberModel> _selectedMembers = [];
   List<String> _alphabetList = [];
   Map<String, List<GroupMemberModel>> _membersByAlphabet = {};
   Map<String, GlobalKey> _alphabetKeys = {};
@@ -59,7 +60,6 @@ class _SelectGroupMembersToRemovePageState
 
   Future<void> _fetchGroupMembers() async {
     try {
-      // 转换 groupId 为 int 类型，处理可能的格式异常
       int? groupIdInt = int.tryParse(widget.groupId);
       if (groupIdInt == null) {
         throw Exception('无效的群 ID 格式');
@@ -67,7 +67,6 @@ class _SelectGroupMembersToRemovePageState
 
       List<GroupMemberModel> members = await getGroupMembers(groupIdInt);
 
-      // 检查当前用户是否在群成员列表中
       final currentUserName = GlobalUtil().userName?.trim() ?? '';
       if (currentUserName.isEmpty) return;
       final membership = await resolveGroupMembership(
@@ -76,22 +75,19 @@ class _SelectGroupMembersToRemovePageState
         members: members,
       );
       if (membership.removalConfirmed) {
-        // 用户不在群成员列表中，说明已被移除出群聊
         if (mounted) {
-          // 显示弹窗提示
           showAppDialog(
             context: context,
             barrierDismissible: false,
             builder: (context) => AppDialog(
-              title: Text('提示'),
-              content: Text('您已被移除出群聊'),
+              title: const Text('提示'),
+              content: const Text('您已被移除出群聊'),
               actions: [
                 AppModalAction(
                   onPressed: () {
-                    // 退出所有群聊相关界面，返回最上级
                     Navigator.of(context).popUntil((route) => route.isFirst);
                   },
-                  child: Text('确定'),
+                  child: const Text('确定'),
                 ),
               ],
             ),
@@ -111,30 +107,17 @@ class _SelectGroupMembersToRemovePageState
         _allMembers = members;
       });
     } catch (e) {
-      print('获取群成员列表失败: $e');
+      debugPrint('获取群成员列表失败: $e');
       _allMembers = [];
     }
   }
 
-  void _loadMembers() {
-    // 获取当前用户的用户名
-    String? currentUserName = GlobalUtil().userName;
-
-    // 过滤出不是当前用户的群成员
-    List<GroupMemberModel> filteredMembers = _allMembers.where((member) {
-      return member.userId != currentUserName &&
-          GroupRolePolicy.canRemove(
-            actorRole: _actorRole,
-            targetRole: member.role,
-          );
-    }).toList();
-
-    // 按字母分组
+  void _groupByAlphabet(List<GroupMemberModel> list) {
     _membersByAlphabet = {};
     _alphabetList = [];
     _alphabetKeys = {};
 
-    for (var member in filteredMembers) {
+    for (var member in list) {
       String firstChar = member.groupNickName.isNotEmpty
           ? member.groupNickName[0].toUpperCase()
           : '#';
@@ -150,96 +133,45 @@ class _SelectGroupMembersToRemovePageState
       _membersByAlphabet[firstChar]!.add(member);
     }
 
-    // 排序字母列表
     _alphabetList.sort((a, b) {
       if (a == '#') return 1;
       if (b == '#') return -1;
       return a.compareTo(b);
     });
+  }
+
+  void _loadMembers() {
+    String? currentUserName = GlobalUtil().userName;
+
+    List<GroupMemberModel> filteredMembers = _allMembers.where((member) {
+      return member.userId != currentUserName &&
+          GroupRolePolicy.canRemove(
+            actorRole: _actorRole,
+            targetRole: member.role,
+          );
+    }).toList();
 
     _filteredMembers = filteredMembers;
+    _groupByAlphabet(_filteredMembers);
   }
 
   void _filterMembers(String query) {
-    if (query.isEmpty) {
-      // 恢复原始的按字母分组
-      _membersByAlphabet = {};
-      _alphabetList = [];
-      _alphabetKeys = {};
+    final currentUserName = GlobalUtil().userName;
+    final trimmed = query.trim().toLowerCase();
+    _filteredMembers = _allMembers.where((member) {
+      final eligible =
+          member.userId != currentUserName &&
+          GroupRolePolicy.canRemove(
+            actorRole: _actorRole,
+            targetRole: member.role,
+          );
+      if (!eligible) return false;
+      if (trimmed.isEmpty) return true;
+      return member.groupNickName.toLowerCase().contains(trimmed) ||
+          member.userId.toLowerCase().contains(trimmed);
+    }).toList();
 
-      // 获取当前用户的用户名
-      String? currentUserName = GlobalUtil().userName;
-
-      // 过滤出不是当前用户的群成员
-      List<GroupMemberModel> filteredMembers = _allMembers.where((member) {
-        return member.userId != currentUserName &&
-            GroupRolePolicy.canRemove(
-              actorRole: _actorRole,
-              targetRole: member.role,
-            );
-      }).toList();
-
-      for (var member in filteredMembers) {
-        String firstChar = member.groupNickName.isNotEmpty
-            ? member.groupNickName[0].toUpperCase()
-            : '#';
-        if (!RegExp(r'[A-Z]').hasMatch(firstChar)) {
-          firstChar = '#';
-        }
-
-        if (!_membersByAlphabet.containsKey(firstChar)) {
-          _membersByAlphabet[firstChar] = [];
-          _alphabetList.add(firstChar);
-          _alphabetKeys[firstChar] = GlobalKey();
-        }
-        _membersByAlphabet[firstChar]!.add(member);
-      }
-
-      // 排序字母列表
-      _alphabetList.sort((a, b) {
-        if (a == '#') return 1;
-        if (b == '#') return -1;
-        return a.compareTo(b);
-      });
-    } else {
-      // 根据搜索结果重新分组，只显示不是当前用户的群成员
-      String? currentUserName = GlobalUtil().userName;
-      _filteredMembers = _allMembers.where((member) {
-        return member.userId != currentUserName &&
-            GroupRolePolicy.canRemove(
-              actorRole: _actorRole,
-              targetRole: member.role,
-            ) &&
-            member.groupNickName.toLowerCase().contains(query.toLowerCase());
-      }).toList();
-
-      _membersByAlphabet = {};
-      _alphabetList = [];
-      _alphabetKeys = {};
-
-      for (var member in _filteredMembers) {
-        String firstChar = member.groupNickName.isNotEmpty
-            ? member.groupNickName[0].toUpperCase()
-            : '#';
-        if (!RegExp(r'[A-Z]').hasMatch(firstChar)) {
-          firstChar = '#';
-        }
-
-        if (!_membersByAlphabet.containsKey(firstChar)) {
-          _membersByAlphabet[firstChar] = [];
-          _alphabetList.add(firstChar);
-          _alphabetKeys[firstChar] = GlobalKey();
-        }
-        _membersByAlphabet[firstChar]!.add(member);
-      }
-
-      // 排序字母列表
-      _alphabetList.sort((a, b) {
-        if (a == '#') return 1;
-        if (b == '#') return -1;
-        return a.compareTo(b);
-      });
-    }
+    _groupByAlphabet(_filteredMembers);
     setState(() {});
   }
 
@@ -255,67 +187,46 @@ class _SelectGroupMembersToRemovePageState
 
   void _confirmSelection() async {
     try {
-      // 从选中的成员中提取 userId 列表
       List<String> selectedUserIds = _selectedMembers
           .map((member) => member.userId)
           .toList();
 
-      // 检查是否有选中的成员
       if (selectedUserIds.isEmpty) {
         throw Exception('请至少选择一个成员');
       }
 
-      // 转换 groupId 为 int 类型，处理可能的格式异常
-      int? groupIdInt;
-      try {
-        groupIdInt = int.tryParse(widget.groupId);
-        if (groupIdInt == null) {
-          throw Exception('无效的群 ID 格式');
-        }
-      } catch (e) {
-        throw Exception('无效的群 ID 格式: $e');
+      final groupIdInt = int.tryParse(widget.groupId);
+      if (groupIdInt == null) {
+        throw Exception('无效的群 ID 格式');
       }
 
-      // 调用 removeGroupMember 接口
       int code = await minuGroup(groupIdInt, selectedUserIds);
 
       if (code == 100) {
-        // 检查页面是否仍然可见
         if (mounted) {
-          // 显示成功提示
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
+            const SnackBar(
               content: Text('移除群成员成功'),
-              duration: const Duration(seconds: 2),
+              duration: Duration(seconds: 2),
             ),
           );
 
-          // 更新群成员列表，确保下次打开页面时能正确显示
           setState(() {
-            // 从所有成员列表中移除已选择的成员
             _allMembers.removeWhere(
               (member) => _selectedMembers.contains(member),
             );
-
-            // 重新加载成员列表，确保正确过滤
             _loadMembers();
-
-            // 清空选中的成员列表
             _selectedMembers.clear();
           });
 
-          // 返回上一页
           Navigator.pop(context, _selectedMembers);
         }
       } else {
         throw Exception('移除群成员失败，错误码: $code');
       }
     } catch (e) {
-      print('移除群成员失败: $e');
-
-      // 检查页面是否仍然可见
+      debugPrint('移除群成员失败: $e');
       if (mounted) {
-        // 显示错误提示
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('移除群成员失败: $e'),
@@ -329,223 +240,393 @@ class _SelectGroupMembersToRemovePageState
   void _scrollToAlphabet(String alphabet) {
     if (_alphabetKeys.containsKey(alphabet)) {
       final key = _alphabetKeys[alphabet];
-      final context = key?.currentContext;
-      if (context != null) {
-        final box = context.findRenderObject() as RenderBox?;
-        if (box != null) {
-          final offset = box.localToGlobal(Offset.zero);
-          _scrollController.animateTo(
-            offset.dy - 100, // 减去状态栏和搜索框的高度
-            duration: Duration(milliseconds: 300),
-            curve: Curves.easeInOut,
-          );
-        }
+      final targetContext = key?.currentContext;
+      if (targetContext != null) {
+        Scrollable.ensureVisible(
+          targetContext,
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOut,
+        );
       }
+    }
+  }
+
+  String _memberAvatarUrl(GroupMemberModel member) {
+    final avatarName = member.avatar.isNotEmpty ? member.avatar : 'head.jpg';
+    try {
+      return GlobalUtil().getImageURL(member.userId, avatarName);
+    } catch (_) {
+      return '';
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.appPageBackground,
-      appBar: AppBar(
-        title: Text('选择要移除的成员'),
-        leading: IconButton(
-          icon: Icon(Icons.close),
-          onPressed: () {
-            Navigator.pop(context);
-          },
+    final palette = JadeGlassPalette.of(context);
+    final hasSelection = _selectedMembers.isNotEmpty;
+
+    return JadeGlassPageScaffold(
+      title: '选择要移除的成员',
+      leading: Tooltip(
+        message: '关闭',
+        child: Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: palette.glassCardBg,
+            shape: BoxShape.circle,
+            border: Border.all(color: palette.glassCardBorder, width: 1),
+            boxShadow: [
+              BoxShadow(
+                color: palette.glassShadow,
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Material(
+            color: Colors.transparent,
+            shape: const CircleBorder(),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: () => Navigator.pop(context),
+              child: Icon(
+                Icons.close_rounded,
+                size: 18,
+                color: palette.textPrimary,
+              ),
+            ),
+          ),
         ),
-        backgroundColor: context.appSurface,
-        elevation: 0,
       ),
       body: _isLoading
-          ? Center(child: CircularProgressIndicator())
+          ? const Center(
+              child: CircularProgressIndicator(color: AppColors.primary),
+            )
           : Column(
               children: [
-                // 搜索框
-                Container(
-                  padding: EdgeInsets.all(12.0),
-                  color: context.appSurface,
-                  child: TextField(
-                    controller: _searchController,
-                    onChanged: _filterMembers,
-                    decoration: InputDecoration(
-                      hintText: '搜索',
-                      prefixIcon: Icon(Icons.search, color: Colors.grey[400]),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8.0),
-                        borderSide: BorderSide.none,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+                  child: Container(
+                    height: 44,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    decoration: BoxDecoration(
+                      color: palette.glassCardBg,
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(
+                        color: palette.glassCardBorder,
+                        width: 1,
                       ),
-                      filled: true,
-                      fillColor: context.appSearchBackground,
+                      boxShadow: [
+                        BoxShadow(
+                          color: palette.glassShadow,
+                          blurRadius: 14,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.search_rounded,
+                          size: 20,
+                          color: palette.textSecondary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextField(
+                            controller: _searchController,
+                            onChanged: _filterMembers,
+                            style: TextStyle(
+                              color: palette.textPrimary,
+                              fontSize: 15,
+                            ),
+                            decoration: InputDecoration(
+                              hintText: '搜索成员昵称或账号',
+                              hintStyle: TextStyle(
+                                color: palette.textSecondary,
+                                fontSize: 15,
+                              ),
+                              isCollapsed: true,
+                              border: InputBorder.none,
+                            ),
+                          ),
+                        ),
+                        if (_searchController.text.isNotEmpty)
+                          GestureDetector(
+                            onTap: () {
+                              _searchController.clear();
+                              _filterMembers('');
+                            },
+                            child: Icon(
+                              Icons.cancel_rounded,
+                              size: 18,
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ),
-
-                // 成员列表
                 Expanded(
-                  child: Stack(
-                    children: [
-                      ListView.builder(
-                        controller: _scrollController,
-                        itemCount: _alphabetList.length,
-                        itemBuilder: (context, index) {
-                          String alphabet = _alphabetList[index];
-                          List<GroupMemberModel> members =
-                              _membersByAlphabet[alphabet]!;
-
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              // 字母标题
-                              Container(
-                                key: _alphabetKeys[alphabet],
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: 16.0,
-                                  vertical: 8.0,
-                                ),
-                                color: Colors.grey[200],
-                                child: Text(
-                                  alphabet,
-                                  style: TextStyle(
-                                    fontSize: 14.0,
-                                    fontWeight: FontWeight.w500,
+                  child: _alphabetList.isEmpty
+                      ? Center(
+                          child: JadeGlassCard(
+                            radius: 22,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 28,
+                              vertical: 26,
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 56,
+                                  height: 56,
+                                  decoration: BoxDecoration(
+                                    color: palette.slateTileBg,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Icon(
+                                    Icons.person_off_outlined,
+                                    size: 28,
+                                    color: palette.slateIcon,
                                   ),
                                 ),
-                              ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  _searchController.text.trim().isNotEmpty
+                                      ? '未找到可移除的成员'
+                                      : '暂无可移除的群成员',
+                                  style: TextStyle(
+                                    color: palette.textSecondary,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      : Stack(
+                          children: [
+                            ListView.builder(
+                              controller: _scrollController,
+                              padding: const EdgeInsets.fromLTRB(12, 4, 24, 16),
+                              itemCount: _alphabetList.length,
+                              itemBuilder: (context, index) {
+                                final alphabet = _alphabetList[index];
+                                final members = _membersByAlphabet[alphabet]!;
 
-                              // 成员列表
-                              Column(
-                                children: members.map((member) {
-                                  return Container(
-                                    color: Colors.white,
-                                    child: ListTile(
-                                      leading: Checkbox(
-                                        value: _selectedMembers.contains(
-                                          member,
-                                        ),
-                                        onChanged: (value) {
-                                          _toggleMemberSelection(member);
-                                        },
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Padding(
+                                      key: _alphabetKeys[alphabet],
+                                      padding: const EdgeInsets.fromLTRB(
+                                        8,
+                                        8,
+                                        8,
+                                        6,
                                       ),
-                                      title: Row(
+                                      child: Text(
+                                        alphabet,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                          color: palette.accentIcon,
+                                        ),
+                                      ),
+                                    ),
+                                    JadeGlassCard(
+                                      radius: 20,
+                                      child: Column(
                                         children: [
-                                          Container(
-                                            width: 40.0,
-                                            height: 40.0,
-                                            margin: EdgeInsets.only(
-                                              right: 12.0,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              shape: BoxShape.circle,
-                                              image: DecorationImage(
-                                                image: AppImageCache.thumbnailProvider(
-                                                  GlobalUtil().getImageURL(
-                                                    member.userId,
-                                                    'head.jpg',
-                                                  ),
-                                                  side: 128,
-                                                ),
-                                                fit: BoxFit.cover,
+                                          for (
+                                            var i = 0;
+                                            i < members.length;
+                                            i++
+                                          ) ...[
+                                            if (i > 0)
+                                              Divider(
+                                                height: 1,
+                                                indent: 66,
+                                                endIndent: 16,
+                                                color: palette.divider,
                                               ),
+                                            _buildMemberRow(
+                                              members[i],
+                                              palette,
                                             ),
-                                          ),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  member.groupNickName,
-                                                  style: TextStyle(
-                                                    fontSize: 16.0,
-                                                  ),
-                                                ),
-                                                Text(
-                                                  'ID: ${member.userId}',
-                                                  style: TextStyle(
-                                                    fontSize: 12.0,
-                                                    color: Colors.grey[500],
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
+                                          ],
                                         ],
                                       ),
-                                      onTap: () {
-                                        _toggleMemberSelection(member);
-                                      },
                                     ),
-                                  );
-                                }).toList(),
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-
-                      // 字母索引
-                      Positioned(
-                        right: 0,
-                        top: 0,
-                        bottom: 0,
-                        child: Container(
-                          width: 24.0,
-                          color: Colors.transparent,
-                          child: ListView.builder(
-                            itemCount: _alphabetList.length,
-                            itemBuilder: (context, index) {
-                              return GestureDetector(
-                                onTap: () {
-                                  _scrollToAlphabet(_alphabetList[index]);
-                                },
-                                child: Container(
-                                  height: 20.0,
-                                  alignment: Alignment.center,
-                                  child: Text(
-                                    _alphabetList[index],
-                                    style: TextStyle(
-                                      fontSize: 12.0,
-                                      color: Colors.grey[600],
-                                    ),
-                                  ),
+                                  ],
+                                );
+                              },
+                            ),
+                            Positioned(
+                              right: 2,
+                              top: 8,
+                              bottom: 8,
+                              child: SizedBox(
+                                width: 20,
+                                child: ListView.builder(
+                                  itemCount: _alphabetList.length,
+                                  itemBuilder: (context, index) {
+                                    return GestureDetector(
+                                      onTap: () => _scrollToAlphabet(
+                                        _alphabetList[index],
+                                      ),
+                                      child: SizedBox(
+                                        height: 20,
+                                        child: Center(
+                                          child: Text(
+                                            _alphabetList[index],
+                                            style: TextStyle(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: palette.textSecondary,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    );
+                                  },
                                 ),
-                              );
-                            },
-                          ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                    ],
-                  ),
                 ),
-
-                // 底部操作栏
-                Container(
-                  padding: EdgeInsets.all(12.0),
-                  color: Colors.white,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      TextButton(
-                        onPressed: _selectedMembers.isNotEmpty
-                            ? _confirmSelection
-                            : null,
-                        child: Text(
-                          '完成',
-                          style: TextStyle(
-                            color: _selectedMembers.isNotEmpty
-                                ? Colors.black
-                                : Colors.grey[400],
-                          ),
-                        ),
+                SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+                    child: JadeGlassCard(
+                      radius: 22,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
                       ),
-                    ],
+                      child: Row(
+                        children: [
+                          Text(
+                            hasSelection
+                                ? '已选择 ${_selectedMembers.length} 位成员'
+                                : '请选择要移除的成员',
+                            style: TextStyle(
+                              color: hasSelection
+                                  ? palette.dangerFg
+                                  : palette.textSecondary,
+                              fontSize: 14,
+                              fontWeight: hasSelection
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                            ),
+                          ),
+                          const Spacer(),
+                          FilledButton(
+                            onPressed: hasSelection ? _confirmSelection : null,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: palette.dangerFg,
+                              foregroundColor: Colors.white,
+                              disabledBackgroundColor: palette.slateTileBg,
+                              disabledForegroundColor: palette.textSecondary,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 20,
+                                vertical: 10,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                            ),
+                            child: const Text(
+                              '完成',
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ],
             ),
+    );
+  }
+
+  Widget _buildMemberRow(GroupMemberModel member, JadeGlassPalette palette) {
+    final selected = _selectedMembers.contains(member);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => _toggleMemberSelection(member),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 140),
+                width: 23,
+                height: 23,
+                decoration: BoxDecoration(
+                  color: selected ? palette.dangerFg : Colors.transparent,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: selected
+                        ? palette.dangerFg
+                        : palette.textSecondary.withValues(alpha: 0.35),
+                    width: 1.6,
+                  ),
+                ),
+                alignment: Alignment.center,
+                child: selected
+                    ? const Icon(
+                        Icons.check_rounded,
+                        color: Colors.white,
+                        size: 15,
+                      )
+                    : null,
+              ),
+              const SizedBox(width: 12),
+              UserAvatar(imageUrl: _memberAvatarUrl(member), radius: 22),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      member.groupNickName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '账号：${member.userId}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

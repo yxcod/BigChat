@@ -1,3 +1,4 @@
+import 'package:flutter_base/core/network/media_capacity.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -6,8 +7,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../api/getGroupInfoAPI.dart';
 import '../../app/theme/app_colors.dart';
-import '../../app/theme/app_theme_context.dart';
-import '../../shared/widgets/app_back_button.dart';
+import '../../shared/widgets/jade_glass_scaffold.dart';
 import '../../utils/gloabl.dart';
 import '../../utils/http.dart';
 import '../../core/media/image_file_format.dart';
@@ -149,18 +149,20 @@ class _GroupCreatePageState extends State<GroupCreatePage> {
       }
 
       var avatarUpdated = false;
+      var avatarError = '群聊已创建，但群头像上传失败，可稍后在群设置中修改';
       try {
         avatarUpdated = await _uploadGroupAvatar(
           groupId: groupId,
           groupName: groupName,
           avatar: _groupAvatar!,
         );
-      } catch (_) {
+      } catch (error) {
+        if (serverStorageFull(error)) avatarError = '群聊已创建，$mediaFullMessage';
         avatarUpdated = false;
       }
       if (!mounted) return;
       if (!avatarUpdated) {
-        _showMessage('群聊已创建，但群头像上传失败，可稍后在群设置中修改');
+        _showMessage(avatarError);
         Navigator.of(context).pop(true);
         return;
       }
@@ -184,82 +186,47 @@ class _GroupCreatePageState extends State<GroupCreatePage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.appSurface,
-      appBar: AppBar(
-        title: Text(
-          '创建群聊',
-          style: TextStyle(
-            color: context.appTextPrimary,
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        centerTitle: true,
-        backgroundColor: context.appSurface,
-        surfaceTintColor: context.appSurface,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        shadowColor: Colors.transparent,
-        systemOverlayStyle: SystemUiOverlayStyle(
-          statusBarColor: context.appSurface,
-          statusBarIconBrightness: context.isDarkMode
-              ? Brightness.light
-              : Brightness.dark,
-          statusBarBrightness: context.isDarkMode
-              ? Brightness.dark
-              : Brightness.light,
-        ),
-        leading: const AppBackButton(),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(0.5),
-          child: Divider(
-            height: 0.5,
-            thickness: 0.5,
-            color: context.appDivider,
-          ),
-        ),
-      ),
-      body: SafeArea(
-        top: false,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(24, 32, 24, 20),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: constraints.maxHeight - 52,
-                ),
-                child: IntrinsicHeight(
-                  child: Column(
-                    children: [
-                      _GroupAvatarPicker(
-                        avatar: _groupAvatar,
-                        onTap: _isCreating ? null : _pickGroupAvatar,
-                      ),
-                      const SizedBox(height: 38),
-                      _buildFormCard(),
-                      const Spacer(),
-                      const SizedBox(height: 48),
-                      _buildCreateButton(),
-                    ],
-                  ),
+    final palette = JadeGlassPalette.of(context);
+    return JadeGlassPageScaffold(
+      title: '创建群聊',
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          return SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              18,
+              22,
+              18,
+              MediaQuery.paddingOf(context).bottom + 20,
+            ),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: (constraints.maxHeight - 42).clamp(0, 9999),
+              ),
+              child: IntrinsicHeight(
+                child: Column(
+                  children: [
+                    _GroupAvatarPicker(
+                      avatar: _groupAvatar,
+                      onTap: _isCreating ? null : _pickGroupAvatar,
+                    ),
+                    const SizedBox(height: 28),
+                    _buildFormCard(palette),
+                    const Spacer(),
+                    const SizedBox(height: 36),
+                    _buildCreateButton(),
+                  ],
                 ),
               ),
-            );
-          },
-        ),
+            ),
+          );
+        },
       ),
     );
   }
 
-  Widget _buildFormCard() {
-    return Container(
-      decoration: BoxDecoration(
-        color: context.appSurface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: context.appDivider),
-      ),
+  Widget _buildFormCard(JadeGlassPalette palette) {
+    return JadeGlassCard(
+      radius: 22,
       child: Column(
         children: [
           _GroupFormField(
@@ -273,9 +240,13 @@ class _GroupCreatePageState extends State<GroupCreatePage> {
             errorText: _groupIdError,
             onChanged: _validateGroupId,
           ),
-          const Padding(
-            padding: EdgeInsets.only(left: 22, right: 18),
-            child: Divider(height: 0.5, thickness: 0.5),
+          Padding(
+            padding: const EdgeInsets.only(left: 20, right: 18),
+            child: Divider(
+              height: 0.5,
+              thickness: 0.5,
+              color: palette.divider,
+            ),
           ),
           _GroupFormField(
             key: const ValueKey('group_name_field'),
@@ -299,10 +270,11 @@ class _GroupCreatePageState extends State<GroupCreatePage> {
         onPressed: _canCreate ? _createGroup : null,
         style: FilledButton.styleFrom(
           backgroundColor: AppColors.primary,
-          disabledBackgroundColor: AppColors.primary.withValues(alpha: 0.42),
+          disabledBackgroundColor: AppColors.primary.withValues(alpha: 0.38),
           foregroundColor: Colors.white,
+          disabledForegroundColor: Colors.white.withValues(alpha: 0.85),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(13),
+            borderRadius: BorderRadius.circular(18),
           ),
           elevation: 0,
         ),
@@ -317,7 +289,7 @@ class _GroupCreatePageState extends State<GroupCreatePage> {
               )
             : const Text(
                 '创建群聊',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+                style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600),
               ),
       ),
     );
@@ -332,58 +304,82 @@ class _GroupAvatarPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     return Semantics(
       button: true,
       label: '上传群头像',
       child: InkWell(
         key: const ValueKey('group_avatar_picker'),
         onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(24),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
           child: Column(
             children: [
               Stack(
                 clipBehavior: Clip.none,
                 children: [
                   Container(
-                    width: 104,
-                    height: 104,
+                    width: 108,
+                    height: 108,
                     clipBehavior: Clip.antiAlias,
                     decoration: BoxDecoration(
-                      color: context.appSearchBackground,
-                      borderRadius: BorderRadius.circular(24),
+                      color: palette.glassCardBg,
+                      borderRadius: BorderRadius.circular(28),
+                      border: Border.all(
+                        color: palette.glassCardBorder,
+                        width: 1.5,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: palette.glassShadow,
+                          blurRadius: 18,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
                     ),
                     child: avatar == null
-                        ? const Icon(
-                            Icons.groups_rounded,
-                            size: 56,
-                            color: AppColors.primary,
+                        ? Center(
+                            child: JadeGlassIconBox(
+                              icon: Icons.groups_rounded,
+                              background: palette.emeraldTileBg,
+                              color: palette.accentIcon,
+                              size: 62,
+                              radius: 20,
+                              iconSize: 34,
+                            ),
                           )
                         : Image.file(File(avatar!.path), fit: BoxFit.cover),
                   ),
                   Positioned(
-                    right: -5,
-                    bottom: -5,
+                    right: -4,
+                    bottom: -4,
                     child: Container(
                       width: 36,
                       height: 36,
                       decoration: BoxDecoration(
-                        color: context.appSurface,
+                        gradient: const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [Color(0xFF07C160), Color(0xFF10B981)],
+                        ),
                         shape: BoxShape.circle,
-                        border: Border.all(color: context.appDivider),
+                        border: Border.all(
+                          color: palette.glassCardBorder,
+                          width: 2,
+                        ),
                         boxShadow: const [
                           BoxShadow(
-                            color: Color(0x14000000),
+                            color: Color(0x3307C160),
                             blurRadius: 8,
-                            offset: Offset(0, 2),
+                            offset: Offset(0, 3),
                           ),
                         ],
                       ),
                       child: const Icon(
                         Icons.photo_camera_rounded,
-                        color: AppColors.primary,
-                        size: 20,
+                        color: Colors.white,
+                        size: 18,
                       ),
                     ),
                   ),
@@ -393,8 +389,8 @@ class _GroupAvatarPicker extends StatelessWidget {
               Text(
                 avatar == null ? '上传群头像' : '更换群头像',
                 style: TextStyle(
-                  color: context.appTextSecondary,
-                  fontSize: 15,
+                  color: palette.textSecondary,
+                  fontSize: 14.5,
                   fontWeight: FontWeight.w500,
                 ),
               ),
@@ -430,8 +426,9 @@ class _GroupFormField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(22, 6, 18, 6),
+      padding: const EdgeInsets.fromLTRB(20, 6, 18, 6),
       child: Row(
         crossAxisAlignment: errorText == null
             ? CrossAxisAlignment.center
@@ -440,12 +437,12 @@ class _GroupFormField extends StatelessWidget {
           Padding(
             padding: EdgeInsets.only(top: errorText == null ? 0 : 14),
             child: SizedBox(
-              width: 82,
+              width: 80,
               child: Text(
                 label,
                 style: TextStyle(
-                  color: context.appTextPrimary,
-                  fontSize: 16,
+                  color: palette.textPrimary,
+                  fontSize: 15.5,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -458,12 +455,12 @@ class _GroupFormField extends StatelessWidget {
               inputFormatters: inputFormatters,
               maxLength: maxLength,
               onChanged: onChanged,
-              style: TextStyle(color: context.appTextPrimary, fontSize: 16),
+              style: TextStyle(color: palette.textPrimary, fontSize: 15.5),
               decoration: InputDecoration(
                 hintText: hintText,
-                hintStyle: const TextStyle(
-                  color: Color(0xFFAAAAAA),
-                  fontSize: 16,
+                hintStyle: TextStyle(
+                  color: palette.textSecondary.withValues(alpha: 0.72),
+                  fontSize: 15.5,
                 ),
                 errorText: errorText,
                 errorStyle: const TextStyle(fontSize: 12, height: 1),

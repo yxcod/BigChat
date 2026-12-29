@@ -1,12 +1,20 @@
+import "package:flutter_base/features/plans/plans.dart";
+import 'package:flutter_base/core/network/media_capacity.dart';
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 
 import '../../../shared/widgets/app_modal.dart';
-import '../../../app/theme/app_colors.dart';
+import '../../../shared/widgets/jade_glass_effects.dart';
+import '../../../shared/widgets/jade_glass_scaffold.dart';
+import '../../star_shop/shop.dart';
+import '../../star_shop/skin.dart';
+import '../../star_shop/space_theme_fx.dart';
+import '../../star_shop/themed_icons.dart';
 import '../../../app/theme/app_theme_context.dart';
 import '../../../core/cache/app_image_cache.dart';
 import '../../../shared/widgets/photo_preview.dart';
@@ -149,30 +157,68 @@ class _MyMomentsPageState extends State<MyMomentsPage> {
     if (mounted) setState(() {});
   }
 
-  Widget _buildNotificationAction() {
-    return IconButton(
-      key: const ValueKey('moment_notifications_button'),
-      tooltip: '动态互动',
-      onPressed: () => Navigator.pushNamed(context, '/momentNotifications'),
-      icon: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          const Icon(Icons.notifications_none_rounded),
-          if (_notificationCenter.hasUnread)
-            Positioned(
-              right: -1,
-              top: -1,
-              child: Container(
-                key: const ValueKey('moment_notifications_appbar_dot'),
-                width: 9,
-                height: 9,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFFF3B30),
-                  shape: BoxShape.circle,
-                ),
+  Widget _buildNotificationAction(JadeGlassPalette palette, int activeSuite) {
+    final spec = ShopSkin.suiteSpec(activeSuite);
+    return Tooltip(
+      message: '动态互动',
+      child: Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          color: activeSuite > 0
+              ? spec.deep.withValues(alpha: 0.44)
+              : Colors.black.withValues(alpha: 0.30),
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: activeSuite > 0
+                ? spec.highlight.withValues(alpha: 0.56)
+                : Colors.white.withValues(alpha: 0.32),
+            width: 1,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: (activeSuite > 0 ? spec.accentLight : Colors.black)
+                  .withValues(alpha: 0.22),
+              blurRadius: 10,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          shape: const CircleBorder(),
+          child: InkWell(
+            key: const ValueKey('moment_notifications_button'),
+            customBorder: const CircleBorder(),
+            onTap: () => Navigator.pushNamed(context, '/momentNotifications'),
+            child: Center(
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  const Icon(
+                    Icons.notifications_none_rounded,
+                    size: 19,
+                    color: Colors.white,
+                  ),
+                  if (_notificationCenter.hasUnread)
+                    Positioned(
+                      right: -1,
+                      top: -1,
+                      child: Container(
+                        key: const ValueKey('moment_notifications_appbar_dot'),
+                        width: 9,
+                        height: 9,
+                        decoration: const BoxDecoration(
+                          color: Color(0xFFFF3B30),
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
-        ],
+          ),
+        ),
       ),
     );
   }
@@ -323,7 +369,7 @@ class _MyMomentsPageState extends State<MyMomentsPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('更换封面失败：$error')));
+      ).showSnackBar(SnackBar(content: Text(uploadFailure(error, '更换封面失败：$error'))));
     } finally {
       if (mounted) setState(() => _isUpdatingCover = false);
     }
@@ -620,137 +666,486 @@ class _MyMomentsPageState extends State<MyMomentsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.appPageBackground,
-      appBar: AppBar(
-        title: Text(
-          widget.pageTitle ?? (_isOwner ? '我的空间' : '$_displayName的空间'),
-        ),
-        actions: _isOwner ? [_buildNotificationAction()] : null,
-      ),
-      floatingActionButton: widget.allowPublishing
-          ? FloatingActionButton.extended(
-              key: const Key('moment_publish_fab'),
-              onPressed: _openComposer,
-              backgroundColor: AppColors.primary,
-              foregroundColor: Colors.white,
-              icon: const Icon(Icons.add),
-              label: const Text('发动态'),
-            )
-          : null,
-      body: RefreshIndicator(
-        onRefresh: () async {
-          await Future.wait([_loadMoments(), _loadSpace()]);
-        },
-        child: CustomScrollView(
-          controller: _scrollController,
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            SliverToBoxAdapter(
-              child: _SpaceProfileHeader(
-                userId: _userId,
-                displayName: _displayName,
-                avatarUrl: _avatarUrl,
-                momentCount: _moments.length,
-                isOwner: _isOwner,
-                gender:
-                    widget.gender ??
-                    (_isOwner
-                        ? userGenderLabel(GlobalUtil().userInfoModel.gender)
-                        : null),
-                region:
-                    widget.region ??
-                    (_isOwner ? GlobalUtil().userInfoModel.region : null),
-                signature:
-                    widget.signature ??
-                    (_isOwner ? GlobalUtil().userInfoModel.signature : null),
-                coverImageUrl: _space?.coverImageUrl ?? '',
-                messages: _space?.messages ?? const [],
-                loadingSpace: _isLoadingSpace,
-                updatingCover: _isUpdatingCover,
-                onChangeCover: _changeCover,
-                onLeaveMessage: _leaveMessage,
-                onManageMessages: _manageMessages,
-                onOpenMoments: _scrollToMoments,
-                onOpenReviews: _openReviews,
+    return PeerSpaceThemeHost(
+      targetUserName: _userId,
+      isOwner: _isOwner,
+      ownerDisplayName: _displayName,
+      builder: (context, effectiveLook, replayEntrance) {
+        final palette = JadeGlassPalette.of(context);
+        final skin = ShopSkin.of(context);
+        final frameStyle = effectiveLook.length > 3 ? effectiveLook[3] : 0;
+        final activeSuite = skin.suite;
+        final coverImageUrl = _space?.coverImageUrl ?? '';
+        final pageTitle =
+            widget.pageTitle ?? (_isOwner ? '我的空间' : '$_displayName的空间');
+        final topPadding = MediaQuery.paddingOf(context).top;
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+
+        return Scaffold(
+          backgroundColor: isDark ? skin.spec.darkBg : skin.spec.lightBg,
+          body: Stack(
+            fit: StackFit.expand,
+            children: [
+              // Layer 0: Full-bleed persistent suite / cover backdrop with subtle
+              // scroll parallax so starships, butterflies, and UHD artwork shine
+              // continuously behind the translucent stage and moment stream.
+              Positioned.fill(
+                child: AnimatedBuilder(
+                  animation: _scrollController,
+                  builder: (context, child) {
+                    final offset = _scrollController.positions.length == 1
+                        ? _scrollController.offset
+                        : 0.0;
+                    final stretch = offset < 0
+                        ? (1 + (-offset / 420)).clamp(1.0, 1.16)
+                        : 1.0;
+                    final parallaxY = offset > 0
+                        ? (-offset * 0.07).clamp(-36.0, 0.0)
+                        : 0.0;
+                    return Transform.translate(
+                      offset: Offset(0, parallaxY),
+                      child: Transform.scale(scale: stretch, child: child),
+                    );
+                  },
+                  child: SpaceCover(
+                    imageUrl: coverImageUrl,
+                    loading: _isLoadingSpace,
+                    alignment: Alignment.center,
+                  ),
+                ),
               ),
-            ),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 18, 16, 2),
-                child: Row(
-                  children: [
-                    Text(
-                      _isOwner ? '我的动态' : '他的动态',
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
+              // Gentle readability gradient that keeps the top Theater Stage crisp
+              // while softly misting the lower scrolling feed.
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        stops: const [0.0, 0.24, 0.56, 1.0],
+                        colors: [
+                          Colors.black.withValues(alpha: 0.22),
+                          Colors.transparent,
+                          (isDark ? skin.spec.darkBg : skin.spec.lightBg)
+                              .withValues(alpha: isDark ? 0.34 : 0.26),
+                          (isDark ? skin.spec.darkBg : skin.spec.lightBg)
+                              .withValues(alpha: isDark ? 0.64 : 0.52),
+                        ],
                       ),
                     ),
-                    const Spacer(),
-                    Text(
-                      '${_moments.length} 条',
-                      style: TextStyle(
-                        color: context.appTextSecondary,
-                        fontSize: 12.5,
+                  ),
+                ),
+              ),
+
+              // Layer 1: Scrollable Theater Stage + Floating Dome Card + Translucent Feed
+              RefreshIndicator(
+                edgeOffset: topPadding + 56,
+                color: palette.accentIcon,
+                onRefresh: () async {
+                  await Future.wait([_loadMoments(), _loadSpace()]);
+                },
+                child: CustomScrollView(
+                  controller: _scrollController,
+                  physics: const BouncingScrollPhysics(
+                    parent: AlwaysScrollableScrollPhysics(),
+                  ),
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: _SpaceStageHeader(
+                        topPadding: topPadding,
+                        userId: _userId,
+                        displayName: _displayName,
+                        avatarUrl: _avatarUrl,
+                        momentCount: _moments.length,
+                        isOwner: _isOwner,
+                        frameStyle: frameStyle,
+                        activeSuite: activeSuite,
+                        onReplayFx: replayEntrance,
+                        gender:
+                            widget.gender ??
+                            (_isOwner
+                                ? userGenderLabel(
+                                    GlobalUtil().userInfoModel.gender,
+                                  )
+                                : null),
+                        region:
+                            widget.region ??
+                            (_isOwner
+                                ? GlobalUtil().userInfoModel.region
+                                : null),
+                        signature:
+                            widget.signature ??
+                            (_isOwner
+                                ? GlobalUtil().userInfoModel.signature
+                                : null),
+                        coverImageUrl: coverImageUrl,
+                        messages: _space?.messages ?? const [],
+                        loadingSpace: _isLoadingSpace,
+                        onLeaveMessage: _leaveMessage,
+                        onManageMessages: _manageMessages,
+                        onOpenMoments: _scrollToMoments,
+                        onOpenReviews: _openReviews,
                       ),
                     ),
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 18, 14, 4),
+                        child: Row(
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(999),
+                              child: BackdropFilter(
+                                filter: ImageFilter.blur(
+                                  sigmaX: 12,
+                                  sigmaY: 12,
+                                ),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 13,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: activeSuite > 0
+                                        ? skin.spec.deep.withValues(alpha: 0.46)
+                                        : Colors.black.withValues(alpha: 0.34),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: (activeSuite > 0
+                                              ? skin.spec.highlight
+                                              : Colors.white)
+                                          .withValues(alpha: 0.42),
+                                      width: 0.9,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (activeSuite > 0) ...[
+                                        Charm(activeSuite, size: 14),
+                                        const SizedBox(width: 6),
+                                      ] else ...[
+                                        const Icon(
+                                          Icons.auto_awesome_rounded,
+                                          size: 14,
+                                          color: Color(0xFFA7F3D0),
+                                        ),
+                                        const SizedBox(width: 5),
+                                      ],
+                                      Text(
+                                        _isOwner ? '我的动态' : '他的动态',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: 0.2,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const Spacer(),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: (isDark
+                                        ? skin.spec.darkBg
+                                        : Colors.white)
+                                    .withValues(alpha: isDark ? 0.62 : 0.78),
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: (activeSuite > 0
+                                          ? skin.spec.highlight
+                                          : palette.glassCardBorder)
+                                      .withValues(alpha: 0.60),
+                                  width: 0.9,
+                                ),
+                              ),
+                              child: Text(
+                                '${_moments.length} 条',
+                                style: TextStyle(
+                                  color: palette.accentIcon,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (_isLoading)
+                      const SliverToBoxAdapter(
+                        child: JadeCardListSkeleton(itemCount: 3),
+                      )
+                    else if (_moments.isEmpty && _olderCursor == null)
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: _EmptyMoments(
+                          allowCreate: widget.allowPublishing,
+                          onCreate: _openComposer,
+                          activeSuite: activeSuite,
+                        ),
+                      )
+                    else
+                      SliverPadding(
+                        padding: EdgeInsets.fromLTRB(
+                          12,
+                          10,
+                          12,
+                          MediaQuery.paddingOf(context).bottom + 98,
+                        ),
+                        sliver: SliverList.separated(
+                          itemCount:
+                              _moments.length + (_olderCursor == null ? 0 : 1),
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(height: 12),
+                          itemBuilder: (context, index) {
+                            if (index == _moments.length) {
+                              return Center(
+                                child: _SpaceThemedActionButton(
+                                  suite: activeSuite,
+                                  primary: false,
+                                  icon: Icons.expand_more_rounded,
+                                  label: _loadingOlder ? '加载中…' : '查看更早动态',
+                                  onTap: _loadingOlder ? null : _loadOlder,
+                                ),
+                              );
+                            }
+                            final moment = _moments[index];
+                            return JadeStaggeredEntrance(
+                              index: index,
+                              child: _MomentCard(
+                                key: ValueKey('moment-card-${moment.id}'),
+                                moment: moment,
+                                viewer: _viewerId,
+                                activeSuite: activeSuite,
+                                onDeleteComment: (comment) =>
+                                    _deleteComment(moment, comment),
+                                onLike: () => _toggleLike(moment),
+                                onComment: () => _openCommentComposer(moment),
+                                onDelete: widget.allowPublishing
+                                    ? () => _deleteMoment(moment)
+                                    : null,
+                                isDeleting: _deletingMomentIds.contains(
+                                  moment.id,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
                   ],
                 ),
               ),
-            ),
-            if (_isLoading)
-              const SliverFillRemaining(
-                hasScrollBody: false,
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else if (_moments.isEmpty && _olderCursor == null)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: _EmptyMoments(
-                  allowCreate: widget.allowPublishing,
-                  onCreate: _openComposer,
-                ),
-              )
-            else
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
-                sliver: SliverList.separated(
-                  itemCount: _moments.length + (_olderCursor == null ? 0 : 1),
-                  separatorBuilder: (_, _) => const SizedBox(height: 10),
-                  itemBuilder: (context, index) {
-                    if (index == _moments.length) {
-                      return TextButton(
-                        onPressed: _loadingOlder ? null : _loadOlder,
-                        child: Text(_loadingOlder ? '加载中…' : '查看更早动态'),
-                      );
-                    }
-                    final moment = _moments[index];
-                    return _MomentCard(
-                      key: ValueKey('moment-card-${moment.id}'),
-                      moment: moment,
-                      viewer: _viewerId,
-                      onDeleteComment: (comment) =>
-                          _deleteComment(moment, comment),
-                      onLike: () => _toggleLike(moment),
-                      onComment: () => _openCommentComposer(moment),
-                      onDelete: widget.allowPublishing
-                          ? () => _deleteMoment(moment)
-                          : null,
-                      isDeleting: _deletingMomentIds.contains(moment.id),
-                    );
-                  },
+
+              // Layer 2: Floating Scroll-Reactive Glass Top Navigation Bar
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: _SpaceFloatingTopBar(
+                  scrollController: _scrollController,
+                  title: pageTitle,
+                  activeSuite: activeSuite,
+                  isOwner: _isOwner,
+                  updatingCover: _isUpdatingCover,
+                  onChangeCover: _changeCover,
+                  notificationButton: _isOwner
+                      ? _buildNotificationAction(palette, activeSuite)
+                      : null,
                 ),
               ),
-          ],
-        ),
+
+              // Layer 3: Suite-Bespoke Floating Publish CTA
+              if (widget.allowPublishing)
+                Positioned(
+                  right: 16,
+                  bottom: MediaQuery.paddingOf(context).bottom + 18,
+                  child: _SpaceThemedActionButton(
+                    key: const Key('moment_publish_fab'),
+                    suite: activeSuite,
+                    primary: true,
+                    large: true,
+                    icon: Icons.add_rounded,
+                    themedIconKind: ShopThemedIconKind.plus,
+                    label: '发动态',
+                    onTap: _openComposer,
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _SpaceFloatingTopBar extends StatelessWidget {
+  const _SpaceFloatingTopBar({
+    required this.scrollController,
+    required this.title,
+    required this.activeSuite,
+    required this.isOwner,
+    required this.updatingCover,
+    required this.onChangeCover,
+    this.notificationButton,
+  });
+
+  final ScrollController scrollController;
+  final String title;
+  final int activeSuite;
+  final bool isOwner;
+  final bool updatingCover;
+  final VoidCallback onChangeCover;
+  final Widget? notificationButton;
+
+  @override
+  Widget build(BuildContext context) {
+    final spec = ShopSkin.suiteSpec(activeSuite);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final topPad = MediaQuery.paddingOf(context).top;
+
+    return AnimatedBuilder(
+      animation: scrollController,
+      builder: (context, child) {
+        final offset = scrollController.positions.length == 1
+            ? scrollController.offset
+            : 0.0;
+        final t = ((offset - 40) / 140).clamp(0.0, 1.0);
+        return Container(
+          padding: EdgeInsets.fromLTRB(12, topPad + 6, 12, 8),
+          decoration: BoxDecoration(
+            color: (isDark ? spec.darkBg : spec.deep).withValues(
+              alpha: t * (isDark ? 0.78 : 0.42),
+            ),
+            border: t > 0.2
+                ? Border(
+                    bottom: BorderSide(
+                      color: (activeSuite > 0 ? spec.highlight : Colors.white)
+                          .withValues(alpha: 0.18 * t),
+                      width: 0.6,
+                    ),
+                  )
+                : null,
+          ),
+          child: child,
+        );
+      },
+      child: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: activeSuite > 0
+                  ? spec.deep.withValues(alpha: 0.44)
+                  : Colors.black.withValues(alpha: 0.30),
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: (activeSuite > 0 ? spec.highlight : Colors.white)
+                    .withValues(alpha: 0.45),
+                width: 1,
+              ),
+            ),
+            child: Material(
+              color: Colors.transparent,
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () => Navigator.of(context).maybePop(),
+                child: const Icon(
+                  Icons.arrow_back_ios_new_rounded,
+                  size: 17,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Center(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: activeSuite > 0
+                          ? spec.deep.withValues(alpha: 0.44)
+                          : Colors.black.withValues(alpha: 0.30),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: (activeSuite > 0 ? spec.highlight : Colors.white)
+                            .withValues(alpha: 0.42),
+                        width: 0.9,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (activeSuite > 0) ...[
+                          Charm(activeSuite, size: 13),
+                          const SizedBox(width: 6),
+                        ],
+                        Flexible(
+                          child: Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.2,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          if (isOwner) ...[
+            _SpaceThemedActionButton(
+              key: const Key('change_space_cover_button'),
+              suite: activeSuite,
+              primary: false,
+              darkBackdrop: true,
+              compact: true,
+              icon: updatingCover
+                  ? Icons.hourglass_top_rounded
+                  : Icons.photo_camera_outlined,
+              label: updatingCover ? '上传中' : '更换封面',
+              onTap: updatingCover ? null : onChangeCover,
+            ),
+            if (notificationButton != null) ...[
+              const SizedBox(width: 6),
+              notificationButton!,
+            ],
+          ] else
+            const SizedBox(width: 36),
+        ],
       ),
     );
   }
 }
 
-class _SpaceProfileHeader extends StatelessWidget {
-  const _SpaceProfileHeader({
+class _SpaceStageHeader extends StatelessWidget {
+  const _SpaceStageHeader({
+    required this.topPadding,
     required this.userId,
     required this.displayName,
     required this.avatarUrl,
@@ -759,27 +1154,30 @@ class _SpaceProfileHeader extends StatelessWidget {
     required this.coverImageUrl,
     required this.messages,
     required this.loadingSpace,
-    required this.updatingCover,
-    required this.onChangeCover,
     required this.onLeaveMessage,
     required this.onManageMessages,
     required this.onOpenMoments,
     required this.onOpenReviews,
+    this.frameStyle = 0,
+    this.activeSuite = 0,
+    this.onReplayFx,
     this.gender,
     this.region,
     this.signature,
   });
 
+  final double topPadding;
   final String userId;
   final String displayName;
   final String avatarUrl;
   final int momentCount;
   final bool isOwner;
+  final int frameStyle;
+  final int activeSuite;
+  final VoidCallback? onReplayFx;
   final String coverImageUrl;
   final List<SpaceGuestbookMessage> messages;
   final bool loadingSpace;
-  final bool updatingCover;
-  final VoidCallback onChangeCover;
   final VoidCallback onLeaveMessage;
   final VoidCallback onManageMessages;
   final VoidCallback onOpenMoments;
@@ -790,185 +1188,326 @@ class _SpaceProfileHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
+    final skin = ShopSkin.of(context);
+    final spec = skin.spec;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final profileParts = <String>[
       if ((gender ?? '').trim().isNotEmpty) gender!.trim(),
       if ((region ?? '').trim().isNotEmpty) region!.trim(),
     ];
-    return ColoredBox(
-      color: context.appSurface,
-      child: Column(
-        children: [
-          SizedBox(
-            height: 250,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                SpaceCover(imageUrl: coverImageUrl, loading: loadingSpace),
-                const DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [Colors.transparent, Color(0x55000000)],
-                    ),
+    final suiteName = activeSuite > 0 ? ShopCatalog.nameOf(activeSuite) : '';
+
+    return Column(
+      children: [
+        // Grand Open Theater Stage Window: shows full-bleed suite artwork,
+        // cruising starships/butterflies/whale, and drifting guestbook danmaku.
+        SizedBox(
+          height: topPadding + 206,
+          width: double.infinity,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (coverImageUrl.trim().isNotEmpty)
+                GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: () => showFullscreenPhoto(
+                    context,
+                    coverImageUrl,
+                    thumbnailSide: 960,
                   ),
                 ),
-                if (!loadingSpace)
-                  _SpaceDanmaku(messages: messages.take(5).toList()),
-                if (coverImageUrl.trim().isNotEmpty)
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => showFullscreenPhoto(
-                      context,
-                      coverImageUrl,
-                      thumbnailSide: 960,
-                    ),
-                  ),
-                if (!isOwner && messages.isNotEmpty)
-                  Positioned(
-                    right: 14,
-                    top: 12,
-                    child: _CoverActionButton(
-                      key: const Key('view_space_messages_button'),
-                      icon: Icons.forum_outlined,
-                      label: '留言板',
-                      onTap: onManageMessages,
-                    ),
-                  ),
-                if (isOwner)
-                  Positioned(
-                    right: 14,
-                    top: 12,
-                    child: _CoverActionButton(
-                      key: const Key('change_space_cover_button'),
-                      icon: updatingCover
-                          ? Icons.hourglass_top_rounded
-                          : Icons.photo_camera_outlined,
-                      label: updatingCover ? '上传中' : '更换封面',
-                      onTap: updatingCover ? null : onChangeCover,
-                    ),
-                  ),
-              ],
-            ),
+              if (!loadingSpace)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: topPadding + 52,
+                  bottom: 36,
+                  child: _SpaceDanmaku(messages: messages.take(5).toList()),
+                ),
+            ],
           ),
-          Transform.translate(
-            offset: const Offset(0, -28),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Column(
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      _MomentAvatar(
-                        avatarUrl: avatarUrl,
-                        displayName: displayName,
-                        radius: 42,
-                        borderWidth: 4,
+        ),
+
+        // Center-Stage Floating Dome Showcase Card with Overlapping Hero Avatar
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.topCenter,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(28),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                  child: CustomPaint(
+                    painter: _SpaceStageCardOrnamentPainter(
+                      suite: activeSuite,
+                      spec: spec,
+                      isDark: isDark,
+                    ),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.fromLTRB(16, 48, 16, 16),
+                      decoration: BoxDecoration(
+                        color: (isDark ? spec.darkBg : Colors.white).withValues(
+                          alpha: isDark ? 0.68 : 0.78,
+                        ),
+                        borderRadius: BorderRadius.circular(28),
+                        border: Border.all(
+                          color: (activeSuite > 0
+                                  ? spec.highlight
+                                  : Colors.white)
+                              .withValues(alpha: isDark ? 0.42 : 0.84),
+                          width: 1.2,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: (activeSuite > 0
+                                    ? spec.accentLight
+                                    : Colors.black)
+                                .withValues(alpha: isDark ? 0.26 : 0.14),
+                            blurRadius: 24,
+                            offset: const Offset(0, 10),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 13),
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 5),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                      child: Column(
+                        children: [
+                          Text(
+                            displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: palette.textPrimary,
+                              fontSize: 21,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.2,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 6,
+                            runSpacing: 5,
                             children: [
-                              Text(
-                                displayName,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w700,
+                              if (activeSuite > 0)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      colors: [
+                                        spec.accentLight.withValues(
+                                          alpha: isDark ? 0.30 : 0.16,
+                                        ),
+                                        spec.accentEndLight.withValues(
+                                          alpha: isDark ? 0.26 : 0.14,
+                                        ),
+                                      ],
+                                    ),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: spec.accentLight.withValues(
+                                        alpha: 0.34,
+                                      ),
+                                      width: 0.85,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Charm(activeSuite, size: 12),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        '$suiteName · ${spec.badgeLabel}',
+                                        style: TextStyle(
+                                          color: isDark
+                                              ? spec.highlight
+                                              : spec.accentLight,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 3),
                               Text(
                                 '账号：$userId',
                                 style: TextStyle(
-                                  color: context.appTextSecondary,
-                                  fontSize: 12.5,
+                                  color: palette.textSecondary,
+                                  fontSize: 12,
+                                ),
+                              ),
+                              for (final part in profileParts)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 2.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: palette.softChipBg,
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: palette.softChipBorder,
+                                      width: 0.8,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    part,
+                                    style: TextStyle(
+                                      color: palette.accentIcon,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          if ((signature ?? '').trim().isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Text(
+                              signature!.trim(),
+                              textAlign: TextAlign.center,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: palette.textSecondary,
+                                fontSize: 13,
+                                height: 1.4,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 14),
+
+                          // Suite-Bespoke Primary Action Dock
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              if (isOwner)
+                                _SpaceThemedActionButton(
+                                  key: const Key(
+                                    'manage_space_messages_button',
+                                  ),
+                                  suite: activeSuite,
+                                  primary: true,
+                                  icon: Icons.tune_rounded,
+                                  label: messages.isEmpty
+                                      ? '管理留言'
+                                      : '管理留言 · ${messages.length}',
+                                  onTap: onManageMessages,
+                                )
+                              else
+                                _SpaceThemedActionButton(
+                                  key: const Key('leave_space_message_button'),
+                                  suite: activeSuite,
+                                  primary: true,
+                                  icon: Icons.chat_bubble_outline_rounded,
+                                  label: '留言',
+                                  onTap: onLeaveMessage,
+                                ),
+                              if (!isOwner && messages.isNotEmpty)
+                                _SpaceThemedActionButton(
+                                  key: const Key('view_space_messages_button'),
+                                  suite: activeSuite,
+                                  primary: false,
+                                  icon: Icons.forum_outlined,
+                                  label: '留言板 · ${messages.length}',
+                                  onTap: onManageMessages,
+                                ),
+                              if (activeSuite > 0 && onReplayFx != null)
+                                _SpaceThemedActionButton(
+                                  suite: activeSuite,
+                                  primary: false,
+                                  icon: Icons.auto_awesome_rounded,
+                                  label: '空间特效',
+                                  onTap: onReplayFx,
+                                ),
+                            ],
+                          ),
+
+                          const SizedBox(height: 14),
+                          // Dual Suite-Tinted Feature Dock (Moments & Reviews)
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _SpaceShortcut(
+                                  key: const Key('space_moments_shortcut'),
+                                  suite: activeSuite,
+                                  icon: Icons.photo_library_outlined,
+                                  themedIconKind: ShopThemedIconKind.space,
+                                  iconBg: palette.emeraldTileBg,
+                                  iconColor: palette.accentIcon,
+                                  title: isOwner ? '我的动态' : '他的动态',
+                                  subtitle: '$momentCount 条动态',
+                                  onTap: onOpenMoments,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: _SpaceShortcut(
+                                  key: const Key('space_reviews_shortcut'),
+                                  suite: activeSuite,
+                                  icon: Icons.storefront_outlined,
+                                  themedIconKind: ShopThemedIconKind.shop,
+                                  iconBg: palette.tealTileBg,
+                                  iconColor: palette.tealIcon,
+                                  title: isOwner ? '我的点评' : '他的点评',
+                                  subtitle: '查看收藏与点评',
+                                  onTap: onOpenReviews,
                                 ),
                               ),
                             ],
                           ),
-                        ),
+                        ],
                       ),
-                      OutlinedButton.icon(
-                        key: Key(
-                          isOwner
-                              ? 'manage_space_messages_button'
-                              : 'leave_space_message_button',
-                        ),
-                        onPressed: isOwner ? onManageMessages : onLeaveMessage,
-                        icon: Icon(
-                          isOwner
-                              ? Icons.tune_rounded
-                              : Icons.chat_bubble_outline_rounded,
-                          size: 17,
-                        ),
-                        label: Text(isOwner ? '管理留言' : '留言'),
+                    ),
+                  ),
+                ),
+              ),
+
+              // Floating Centered Hero Avatar with Luminous Suite Aura
+              Positioned(
+                top: -42,
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: (isDark ? spec.darkBg : Colors.white).withValues(
+                      alpha: 0.72,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: (activeSuite > 0
+                                ? spec.accentLight
+                                : palette.accentIcon)
+                            .withValues(alpha: 0.36),
+                        blurRadius: 20,
+                        spreadRadius: 1,
                       ),
                     ],
                   ),
-                  if (profileParts.isNotEmpty ||
-                      (signature ?? '').trim().isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        [
-                          if (profileParts.isNotEmpty) profileParts.join(' · '),
-                          if ((signature ?? '').trim().isNotEmpty)
-                            signature!.trim(),
-                        ].join('   '),
-                        style: TextStyle(
-                          color: context.appTextSecondary,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 16),
-                  Container(
-                    decoration: BoxDecoration(
-                      color: context.appSearchBackground,
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: _SpaceShortcut(
-                            key: const Key('space_moments_shortcut'),
-                            icon: Icons.photo_library_outlined,
-                            title: isOwner ? '我的动态' : '他的动态',
-                            subtitle: '$momentCount 条动态',
-                            onTap: onOpenMoments,
-                          ),
-                        ),
-                        Container(
-                          height: 54,
-                          width: 0.5,
-                          color: context.appDivider,
-                        ),
-                        Expanded(
-                          child: _SpaceShortcut(
-                            key: const Key('space_reviews_shortcut'),
-                            icon: Icons.storefront_outlined,
-                            title: isOwner ? '我的点评' : '他的点评',
-                            subtitle: '查看收藏与点评',
-                            onTap: onOpenReviews,
-                          ),
-                        ),
-                      ],
+                  child: DressedAvatar(
+                    style: frameStyle,
+                    child: _MomentAvatar(
+                      avatarUrl: avatarUrl,
+                      displayName: displayName,
+                      radius: 38,
+                      borderWidth: 2.5,
                     ),
                   ),
-                ],
+                ),
               ),
-            ),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -988,8 +1527,8 @@ class _SpaceDanmaku extends StatelessWidget {
             Positioned(
               left: 0,
               right: 0,
-              top: 50 + (index % 3) * 48,
-              height: 36,
+              top: 4 + (index % 3) * 38,
+              height: 34,
               child: _DanmakuLane(
                 key: ValueKey('space-danmaku-${messages[index].id}'),
                 text:
@@ -1062,6 +1601,10 @@ class _DanmakuLaneState extends State<_DanmakuLane>
                 decoration: BoxDecoration(
                   color: Colors.black.withValues(alpha: 0.42),
                   borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.22),
+                    width: 0.8,
+                  ),
                 ),
                 child: Text(
                   widget.text,
@@ -1078,36 +1621,537 @@ class _DanmakuLaneState extends State<_DanmakuLane>
   }
 }
 
-class _CoverActionButton extends StatelessWidget {
-  const _CoverActionButton({
+/// Suite-bespoke action button used across the Space page (Manage/Leave Message,
+/// Guestbook, Replay FX, Change Cover, Publish FAB, Load Older).
+/// Each theme suite renders its own geometry, glowing gradient, rim, and vector
+/// filigree ornament (holographic brackets for Space, lace+heart for Maiden,
+/// leaves+fireflies for Forest, sakura petals, ocean bubbles, cosmic orbit, etc.).
+class _SpaceThemedActionButton extends StatelessWidget {
+  const _SpaceThemedActionButton({
     super.key,
+    required this.suite,
     required this.icon,
     required this.label,
     required this.onTap,
+    this.primary = false,
+    this.compact = false,
+    this.large = false,
+    this.darkBackdrop = false,
+    this.themedIconKind,
   });
 
+  final int suite;
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
+  final bool primary;
+  final bool compact;
+  final bool large;
+  final bool darkBackdrop;
+  final ShopThemedIconKind? themedIconKind;
 
   @override
   Widget build(BuildContext context) {
+    final spec = ShopSkin.suiteSpec(suite);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final pack = suite == 0 ? 0 : spec.iconPack;
+    // Sci-fi Quantum Orbit (#4) uses crisp angled tech pill corners; others rounded.
+    final radius = pack == 4
+        ? (large ? 16.0 : 12.0)
+        : (large ? 26.0 : 999.0);
+
+    final primaryColors = suite == 0
+        ? const [Color(0xFF07C160), Color(0xFF10B981)]
+        : pack == 7
+        ? const [Color(0xFFD9468F), Color(0xFF8B5CF6), Color(0xFF38BDF8)]
+        : [spec.accentLight, spec.accentEndLight];
+
+    final bgColor = primary
+        ? null
+        : darkBackdrop
+        ? (suite > 0 ? spec.deep : Colors.black).withValues(alpha: 0.44)
+        : (isDark ? spec.darkBg : Colors.white).withValues(
+            alpha: isDark ? 0.56 : 0.72,
+          );
+
+    final borderColor = primary
+        ? (suite > 0 ? spec.highlight : Colors.white).withValues(
+            alpha: pack == 4 ? 0.88 : 0.58,
+          )
+        : darkBackdrop
+        ? (suite > 0 ? spec.highlight : Colors.white).withValues(alpha: 0.50)
+        : (suite > 0 ? spec.accentLight : const Color(0xFF10B981)).withValues(
+            alpha: isDark ? 0.44 : 0.28,
+          );
+
+    final fgColor = primary || darkBackdrop
+        ? Colors.white
+        : (isDark
+              ? (suite > 0 ? spec.highlight : const Color(0xFF6EE7B7))
+              : (suite > 0 ? spec.accentLight : const Color(0xFF0E7A56)));
+
+    final pad = large
+        ? const EdgeInsets.symmetric(horizontal: 19, vertical: 13)
+        : compact
+        ? const EdgeInsets.symmetric(horizontal: 10, vertical: 6.5)
+        : const EdgeInsets.symmetric(horizontal: 14, vertical: 8.5);
+
+    final iconSz = large ? 20.0 : (compact ? 14.5 : 16.0);
+    final fontSz = large ? 15.0 : (compact ? 11.5 : 13.0);
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: primary
+            ? LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: primaryColors,
+              )
+            : null,
+        color: bgColor,
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(
+          color: borderColor,
+          width: primary && pack == 4 ? 1.3 : 1.0,
+        ),
+        boxShadow: primary
+            ? [
+                BoxShadow(
+                  color: primaryColors.first.withValues(
+                    alpha: pack == 4 ? 0.44 : 0.30,
+                  ),
+                  blurRadius: large ? 18 : 13,
+                  offset: const Offset(0, 5),
+                ),
+              ]
+            : null,
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        child: CustomPaint(
+          painter: suite > 0
+              ? _SpaceButtonOrnamentPainter(
+                  pack: pack,
+                  spec: spec,
+                  primary: primary,
+                  darkBackdrop: darkBackdrop,
+                )
+              : null,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: onTap,
+              borderRadius: BorderRadius.circular(radius),
+              child: Padding(
+                padding: pad,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (themedIconKind != null && suite > 0)
+                      ShopThemedIcon(
+                        kind: themedIconKind!,
+                        fallback: icon,
+                        size: iconSz,
+                        color: fgColor,
+                      )
+                    else
+                      Icon(icon, size: iconSz, color: fgColor),
+                    SizedBox(width: compact ? 4.5 : 6),
+                    Text(
+                      label,
+                      style: TextStyle(
+                        color: fgColor,
+                        fontSize: fontSz,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.15,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SpaceButtonOrnamentPainter extends CustomPainter {
+  const _SpaceButtonOrnamentPainter({
+    required this.pack,
+    required this.spec,
+    required this.primary,
+    required this.darkBackdrop,
+  });
+
+  final int pack;
+  final ShopSuiteSpec spec;
+  final bool primary;
+  final bool darkBackdrop;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final ink = primary || darkBackdrop ? Colors.white : spec.accentLight;
+    final hi = primary || darkBackdrop ? spec.highlight : spec.accentEndLight;
+
+    // Subtle specular sheen across top third.
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, size.width, size.height * 0.45),
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.white.withValues(alpha: primary ? 0.24 : 0.14),
+            Colors.transparent,
+          ],
+        ).createShader(Rect.fromLTWH(0, 0, size.width, size.height * 0.45)),
+    );
+
+    switch (pack) {
+      case 1: // 浅海鲸歌：珍珠泡泡 + 柔和浪纹
+        canvas.drawCircle(
+          Offset(size.width - 10, size.height * 0.34),
+          3.4,
+          Paint()
+            ..color = ink.withValues(alpha: 0.42)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.0,
+        );
+        canvas.drawCircle(
+          Offset(size.width - 17, size.height * 0.68),
+          1.7,
+          Paint()..color = hi.withValues(alpha: 0.55),
+        );
+      case 2: // 星环漫游：斜向星轨弧 + 鎏金星芒
+        final arc = Path()
+          ..moveTo(4, size.height * 0.88)
+          ..quadraticBezierTo(
+            size.width * 0.55,
+            size.height * 0.15,
+            size.width - 4,
+            size.height * 0.24,
+          );
+        canvas.drawPath(
+          arc,
+          Paint()
+            ..color = hi.withValues(alpha: 0.36)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.0,
+        );
+        _drawTinyStar(
+          canvas,
+          Offset(size.width - 10, 8),
+          3.2,
+          Paint()..color = const Color(0xFFFDE68A).withValues(alpha: 0.78),
+        );
+      case 3: // 樱糖云梦：飘落樱瓣剪影
+        canvas.save();
+        canvas.translate(size.width - 11, size.height * 0.32);
+        canvas.rotate(0.45);
+        final p = Path()
+          ..moveTo(0, -4)
+          ..cubicTo(3.5, -2, 3.2, 2, 0, 4)
+          ..cubicTo(-3.2, 2, -3.5, -2, 0, -4)
+          ..close();
+        canvas.drawPath(p, Paint()..color = ink.withValues(alpha: 0.38));
+        canvas.restore();
+      case 4: // 苍穹跃迁：硬核量子四角瞄准括号 + 细扫描线
+        final p = Paint()
+          ..color = const Color(0xFF7DF9FF).withValues(alpha: 0.85)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.25
+          ..strokeCap = StrokeCap.round;
+        const m = 4.0;
+        const l = 7.0;
+        // Top-left & bottom-right holographic brackets.
+        canvas.drawLine(const Offset(m, m + l), const Offset(m, m), p);
+        canvas.drawLine(const Offset(m, m), const Offset(m + l, m), p);
+        canvas.drawLine(
+          Offset(size.width - m, size.height - m - l),
+          Offset(size.width - m, size.height - m),
+          p,
+        );
+        canvas.drawLine(
+          Offset(size.width - m, size.height - m),
+          Offset(size.width - m - l, size.height - m),
+          p,
+        );
+      case 5: // 星海晨曦：太阳帆斜翼光带 + 鎏金星点
+        final sail = Path()
+          ..moveTo(size.width - 22, 0)
+          ..lineTo(size.width - 6, 0)
+          ..lineTo(size.width - 16, size.height)
+          ..lineTo(size.width - 26, size.height)
+          ..close();
+        canvas.drawPath(
+          sail,
+          Paint()..color = const Color(0xFFFDE68A).withValues(alpha: 0.22),
+        );
+        _drawTinyStar(
+          canvas,
+          Offset(size.width - 10, 9),
+          3.0,
+          Paint()..color = const Color(0xFFFDE68A).withValues(alpha: 0.82),
+        );
+      case 6: // 夏森幽语：嫩绿叶片 + 暖黄萤火
+        canvas.save();
+        canvas.translate(size.width - 11, size.height * 0.35);
+        canvas.rotate(0.5);
+        final leaf = Path()
+          ..moveTo(0, -4.5)
+          ..cubicTo(3.8, -1.5, 3.2, 2.5, 0, 4.5)
+          ..cubicTo(-3.2, 2.5, -3.8, -1.5, 0, -4.5)
+          ..close();
+        canvas.drawPath(leaf, Paint()..color = hi.withValues(alpha: 0.45));
+        canvas.restore();
+        canvas.drawCircle(
+          Offset(10, size.height - 7),
+          2.0,
+          Paint()..color = const Color(0xFFFEF9C3).withValues(alpha: 0.85),
+        );
+      case 7: // 初夏绮梦：蕾丝波浪花边 + 玫瑰小心心 + 晨金星芒
+        final lace = Path()..moveTo(8, size.height - 2.5);
+        for (double x = 8; x < size.width - 10; x += 9) {
+          lace.quadraticBezierTo(
+            x + 4.5,
+            size.height - 6.0,
+            (x + 9).clamp(8.0, size.width - 8),
+            size.height - 2.5,
+          );
+        }
+        canvas.drawPath(
+          lace,
+          Paint()
+            ..color = ink.withValues(alpha: 0.34)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 0.9,
+        );
+        _drawTinyStar(
+          canvas,
+          Offset(size.width - 10, 8),
+          3.1,
+          Paint()..color = const Color(0xFFFDE68A).withValues(alpha: 0.88),
+        );
+      default:
+        break;
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SpaceButtonOrnamentPainter old) =>
+      old.pack != pack ||
+      old.primary != primary ||
+      old.darkBackdrop != darkBackdrop;
+}
+
+class _SpaceStageCardOrnamentPainter extends CustomPainter {
+  const _SpaceStageCardOrnamentPainter({
+    required this.suite,
+    required this.spec,
+    required this.isDark,
+  });
+
+  final int suite;
+  final ShopSuiteSpec spec;
+  final bool isDark;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (suite <= 0 || size.isEmpty) return;
+    final pack = spec.iconPack;
+    final accent = isDark ? spec.highlight : spec.accentLight;
+
+    // Subtle top luminous crown highlight under the floating avatar.
+    final crownGlow = Rect.fromCenter(
+      center: Offset(size.width / 2, 0),
+      width: size.width * 0.56,
+      height: 54,
+    );
+    canvas.drawOval(
+      crownGlow,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            accent.withValues(alpha: isDark ? 0.22 : 0.14),
+            Colors.transparent,
+          ],
+        ).createShader(crownGlow),
+    );
+
+    if (pack == 4) {
+      // Sci-fi tech brackets in top-left & top-right corners of the Stage Card.
+      final p = Paint()
+        ..color = const Color(0xFF38E8FF).withValues(alpha: 0.65)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5
+        ..strokeCap = StrokeCap.round;
+      canvas.drawLine(const Offset(16, 26), const Offset(16, 16), p);
+      canvas.drawLine(const Offset(16, 16), const Offset(28, 16), p);
+      canvas.drawLine(
+        Offset(size.width - 16, 26),
+        Offset(size.width - 16, 16),
+        p,
+      );
+      canvas.drawLine(
+        Offset(size.width - 16, 16),
+        Offset(size.width - 28, 16),
+        p,
+      );
+    } else if (pack == 7) {
+      // Youthful maiden pearl dots & sparkling twin stars on top corners.
+      for (int i = 0; i < 4; i++) {
+        canvas.drawCircle(
+          Offset(20.0 + i * 8.0, 16.0),
+          1.4,
+          Paint()..color = const Color(0xFFFDE68A).withValues(alpha: 0.72),
+        );
+        canvas.drawCircle(
+          Offset(size.width - 20.0 - i * 8.0, 16.0),
+          1.4,
+          Paint()..color = const Color(0xFF7DD3FC).withValues(alpha: 0.72),
+        );
+      }
+      _drawTinyStar(
+        canvas,
+        Offset(size.width - 22, 32),
+        4.2,
+        Paint()..color = const Color(0xFFFDE68A).withValues(alpha: 0.75),
+      );
+    } else if (pack == 2 || pack == 5) {
+      // Delicate orbital arc across the upper backdrop of the Stage Card.
+      final arc = Path()
+        ..moveTo(14, 48)
+        ..quadraticBezierTo(size.width * 0.5, 4, size.width - 14, 38);
+      canvas.drawPath(
+        arc,
+        Paint()
+          ..color = accent.withValues(alpha: 0.24)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2,
+      );
+    } else {
+      // Soft twin sparkles on left/right upper corners.
+      _drawTinyStar(
+        canvas,
+        const Offset(24, 24),
+        3.8,
+        Paint()..color = accent.withValues(alpha: 0.42),
+      );
+      _drawTinyStar(
+        canvas,
+        Offset(size.width - 24, 24),
+        3.2,
+        Paint()..color = spec.highlight.withValues(alpha: 0.52),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_SpaceStageCardOrnamentPainter old) =>
+      old.suite != suite || old.isDark != isDark;
+}
+
+void _drawTinyStar(Canvas canvas, Offset c, double r, Paint paint) {
+  final inn = r * 0.28;
+  final path = Path()
+    ..moveTo(c.dx, c.dy - r)
+    ..lineTo(c.dx + inn, c.dy - inn)
+    ..lineTo(c.dx + r, c.dy)
+    ..lineTo(c.dx + inn, c.dy + inn)
+    ..lineTo(c.dx, c.dy + r)
+    ..lineTo(c.dx - inn, c.dy + inn)
+    ..lineTo(c.dx - r, c.dy)
+    ..lineTo(c.dx - inn, c.dy - inn)
+    ..close();
+  canvas.drawPath(path, paint);
+}
+
+class _SpaceShortcut extends StatelessWidget {
+  const _SpaceShortcut({
+    super.key,
+    this.suite = 0,
+    required this.icon,
+    this.themedIconKind,
+    required this.iconBg,
+    required this.iconColor,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final int suite;
+  final IconData icon;
+  final ShopThemedIconKind? themedIconKind;
+  final Color iconBg;
+  final Color iconColor;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
+    final spec = ShopSkin.suiteSpec(suite);
+    final pack = suite == 0 ? 0 : spec.iconPack;
+    final radius = pack == 4 ? 13.0 : 17.0;
     return Material(
-      color: Colors.black.withValues(alpha: 0.42),
-      borderRadius: BorderRadius.circular(18),
+      color: palette.softChipBg,
+      borderRadius: BorderRadius.circular(radius),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        borderRadius: BorderRadius.circular(radius),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 11),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(radius),
+            border: Border.all(
+              color: suite > 0
+                  ? spec.accentLight.withValues(alpha: 0.22)
+                  : palette.softChipBorder,
+              width: 1,
+            ),
+          ),
           child: Row(
-            mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, color: Colors.white, size: 16),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: const TextStyle(color: Colors.white, fontSize: 12),
+              JadeGlassIconBox(
+                icon: icon,
+                themedIcon: themedIconKind,
+                background: iconBg,
+                color: iconColor,
+                size: 36,
+                iconSize: 19,
+                radius: pack == 4 ? 10 : 12,
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 1.5),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -1117,107 +2161,70 @@ class _CoverActionButton extends StatelessWidget {
   }
 }
 
-class _SpaceShortcut extends StatelessWidget {
-  const _SpaceShortcut({
-    super.key,
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 14),
-        child: Row(
-          children: [
-            Icon(icon, color: AppColors.primary, size: 24),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: context.appTextSecondary,
-                      fontSize: 11.5,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Icon(Icons.chevron_right_rounded, color: context.appTextSecondary),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _EmptyMoments extends StatelessWidget {
-  const _EmptyMoments({required this.allowCreate, required this.onCreate});
+  const _EmptyMoments({
+    required this.allowCreate,
+    required this.onCreate,
+    this.activeSuite = 0,
+  });
 
   final bool allowCreate;
   final VoidCallback onCreate;
+  final int activeSuite;
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     return Center(
       key: const Key('moments_empty_state'),
       child: Padding(
-        padding: const EdgeInsets.only(bottom: 80),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 76,
-              height: 76,
-              decoration: const BoxDecoration(
-                color: Color(0xFFE8F5EC),
-                shape: BoxShape.circle,
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 88),
+        child: JadeGlassCard(
+          radius: 26,
+          padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 26),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: palette.emeraldTileBg,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  Icons.photo_library_outlined,
+                  color: palette.accentIcon,
+                  size: 30,
+                ),
               ),
-              child: const Icon(
-                Icons.photo_library_outlined,
-                color: AppColors.primary,
-                size: 36,
+              const SizedBox(height: 14),
+              Text(
+                allowCreate ? '还没有发布过动态' : '暂无可见动态',
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 16.5,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-            ),
-            const SizedBox(height: 18),
-            Text(
-              allowCreate ? '还没有发布过动态' : '暂无可见动态',
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(height: 7),
-            Text(
-              allowCreate ? '记录生活片段，在这里回看自己的每一刻' : '对方还没有发布你可以查看的动态',
-              style: TextStyle(color: context.appTextSecondary, fontSize: 13),
-            ),
-            if (allowCreate) ...[
-              const SizedBox(height: 20),
-              OutlinedButton.icon(
-                onPressed: onCreate,
-                icon: const Icon(Icons.edit_outlined),
-                label: const Text('发布第一条动态'),
+              const SizedBox(height: 6),
+              Text(
+                allowCreate ? '记录生活片段，在这里回看自己的每一刻' : '对方还没有发布你可以查看的动态',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: palette.textSecondary, fontSize: 13),
               ),
+              if (allowCreate) ...[
+                const SizedBox(height: 18),
+                _SpaceThemedActionButton(
+                  suite: activeSuite,
+                  primary: true,
+                  icon: Icons.edit_outlined,
+                  label: '发布第一条动态',
+                  onTap: onCreate,
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -1234,11 +2241,13 @@ class _MomentCard extends StatelessWidget {
     required this.moment,
     required this.onLike,
     required this.onComment,
+    this.activeSuite = 0,
     this.onDelete,
     this.isDeleting = false,
   });
 
   final Moment moment;
+  final int activeSuite;
   final VoidCallback onLike;
   final VoidCallback onComment;
   final VoidCallback? onDelete;
@@ -1246,158 +2255,237 @@ class _MomentCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
+    final palette = JadeGlassPalette.of(context);
+    final spec = ShopSkin.suiteSpec(activeSuite);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return ClipRRect(
       key: ValueKey('moment-${moment.id}'),
-      color: context.appSurface,
-      borderRadius: BorderRadius.circular(14),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+      borderRadius: BorderRadius.circular(22),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(15, 15, 15, 10),
+          decoration: BoxDecoration(
+            color: (isDark ? spec.darkBg : Colors.white).withValues(
+              alpha: isDark ? 0.66 : 0.80,
+            ),
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(
+              color: (activeSuite > 0 ? spec.highlight : Colors.white)
+                  .withValues(alpha: isDark ? 0.28 : 0.78),
+              width: 1.0,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: (activeSuite > 0 ? spec.accentLight : Colors.black)
+                    .withValues(alpha: isDark ? 0.16 : 0.08),
+                blurRadius: 16,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          JadeDoubleTapHeartOverlay(
+            onDoubleTapLike: () {
+              if (!moment.isLiked) onLike();
+            },
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _MomentAvatar(
-                  avatarUrl: moment.authorAvatarUrl,
-                  displayName: moment.authorName,
-                  radius: 21,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        moment.authorName,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        _formatMomentTime(moment.createdAt),
-                        style: TextStyle(
-                          color: context.appTextSecondary,
-                          fontSize: 11,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                _VisibilityBadge(visibility: moment.visibility),
-                if (onDelete != null)
-                  AppMenuButton<String>(
-                    key: ValueKey('moment-menu-${moment.id}'),
-                    enabled: !isDeleting,
-                    tooltip: '动态操作',
-                    child: SizedBox.square(
-                      dimension: 48,
-                      child: Center(
-                        child: isDeleting
-                            ? const SizedBox.square(
-                                dimension: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.more_horiz, size: 21),
+                Row(
+                  children: [
+                    _MomentAvatar(
+                      avatarUrl: moment.authorAvatarUrl,
+                      displayName: moment.authorName,
+                      radius: 21,
+                      borderWidth: 1.5,
+                    ),
+                    const SizedBox(width: 11),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            moment.authorName,
+                            style: TextStyle(
+                              color: palette.textPrimary,
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _formatMomentTime(moment.createdAt),
+                            style: TextStyle(
+                              color: palette.textSecondary,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    onSelected: (value) {
-                      if (value == 'delete') onDelete?.call();
-                    },
-                    items: (sheet) => [
-                      ListTile(
-                        leading: Icon(
-                          Icons.delete_outline,
-                          color: Theme.of(sheet).colorScheme.error,
-                        ),
-                        title: Text(
-                          '删除动态',
-                          style: TextStyle(
-                            color: Theme.of(sheet).colorScheme.error,
+                    _VisibilityBadge(visibility: moment.visibility),
+                    if (onDelete != null)
+                      AppMenuButton<String>(
+                        key: ValueKey('moment-menu-${moment.id}'),
+                        enabled: !isDeleting,
+                        tooltip: '动态操作',
+                        child: SizedBox.square(
+                          dimension: 40,
+                          child: Center(
+                            child: isDeleting
+                                ? SizedBox.square(
+                                    dimension: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: palette.accentIcon,
+                                    ),
+                                  )
+                                : Icon(
+                                    Icons.more_horiz_rounded,
+                                    size: 21,
+                                    color: palette.textSecondary,
+                                  ),
                           ),
                         ),
-                        onTap: () => Navigator.pop(sheet, 'delete'),
+                        onSelected: (value) {
+                          if (value == 'delete') onDelete?.call();
+                        },
+                        items: (sheet) => [
+                          ListTile(
+                            leading: Icon(
+                              Icons.delete_outline,
+                              color: Theme.of(sheet).colorScheme.error,
+                            ),
+                            title: Text(
+                              '删除动态',
+                              style: TextStyle(
+                                color: Theme.of(sheet).colorScheme.error,
+                              ),
+                            ),
+                            onTap: () => Navigator.pop(sheet, 'delete'),
+                          ),
+                        ],
                       ),
-                    ],
+                  ],
+                ),
+                if (moment.content.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  if (isPlanCard(moment.content))
+                    PlanCard(moment.content)
+                  else
+                    AppSelectableText(
+                    moment.content,
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 15.5,
+                      height: 1.55,
+                    ),
                   ),
+                ],
               ],
             ),
-            if (moment.content.isNotEmpty) ...[
-              const SizedBox(height: 13),
-              AppSelectableText(
-                moment.content,
-                style: const TextStyle(fontSize: 15, height: 1.5),
+          ),
+          if (moment.mediaPaths.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _MomentMediaGrid(
+              paths: moment.mediaPaths,
+              thumbnails: moment.mediaThumbnails,
+              localPaths: moment.localMediaPaths,
+              localThumbnailPaths: moment.localThumbnailPaths,
+            ),
+          ],
+          if (moment.location?.isNotEmpty ?? false) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              decoration: BoxDecoration(
+                color: palette.softChipBg,
+                borderRadius: BorderRadius.circular(12),
               ),
-            ],
-            if (moment.mediaPaths.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              _MomentMediaGrid(
-                paths: moment.mediaPaths,
-                thumbnails: moment.mediaThumbnails,
-                localPaths: moment.localMediaPaths,
-                localThumbnailPaths: moment.localThumbnailPaths,
-              ),
-            ],
-            if (moment.location?.isNotEmpty ?? false) ...[
-              const SizedBox(height: 10),
-              Row(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.location_on_outlined,
-                    size: 15,
-                    color: AppColors.primary,
+                    size: 14,
+                    color: palette.accentIcon,
                   ),
                   const SizedBox(width: 3),
-                  Text(
-                    moment.location!,
-                    style: const TextStyle(
-                      color: AppColors.primary,
-                      fontSize: 12,
+                  Flexible(
+                    child: Text(
+                      moment.location!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: palette.accentIcon,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                   ),
                 ],
               ),
-            ],
-            const SizedBox(height: 10),
-            const Divider(height: 1),
-            Row(
-              children: [
-                Expanded(
-                  child: TextButton.icon(
-                    key: ValueKey('like-${moment.id}'),
-                    onPressed: onLike,
-                    icon: Icon(
-                      moment.isLiked ? Icons.favorite : Icons.favorite_border,
-                      size: 19,
-                      color: moment.isLiked ? Colors.redAccent : null,
-                    ),
-                    label: Text(
-                      moment.likeCount == 0 ? '点赞' : '${moment.likeCount}',
-                    ),
-                  ),
-                ),
-                Container(width: 1, height: 18, color: context.appDivider),
-                Expanded(
-                  child: TextButton.icon(
-                    key: ValueKey('comment-${moment.id}'),
-                    onPressed: onComment,
-                    icon: const Icon(Icons.chat_bubble_outline, size: 18),
-                    label: Text(
-                      moment.comments.isEmpty
-                          ? '评论'
-                          : '${moment.comments.length}',
-                    ),
-                  ),
-                ),
-              ],
             ),
-            if (moment.comments.isNotEmpty)
-              _CommentsPreview(
-                moment: moment,
-                viewer: viewer,
-                onDelete: onDeleteComment,
-              ),
           ],
+          const SizedBox(height: 10),
+          Divider(height: 1, color: palette.divider),
+          Row(
+            children: [
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 4,
+                  ),
+                  child: JadeLikeBurstButton(
+                    key: ValueKey('like-${moment.id}'),
+                    liked: moment.isLiked,
+                    count: moment.likeCount,
+                    zeroText: '点赞',
+                    icon: Icons.favorite_rounded,
+                    outlineIcon: Icons.favorite_border_rounded,
+                    activeColor: const Color(0xFFFF4D6D),
+                    iconSize: 19,
+                    onTap: onLike,
+                  ),
+                ),
+              ),
+              Container(width: 1, height: 18, color: palette.divider),
+              Expanded(
+                child: TextButton.icon(
+                  key: ValueKey('comment-${moment.id}'),
+                  onPressed: onComment,
+                  style: TextButton.styleFrom(
+                    foregroundColor: palette.textSecondary,
+                  ),
+                  icon: Icon(
+                    Icons.chat_bubble_outline_rounded,
+                    size: 18,
+                    color: palette.textSecondary,
+                  ),
+                  label: Text(
+                    moment.comments.isEmpty
+                        ? '评论'
+                        : '${moment.comments.length}',
+                    style: const TextStyle(fontSize: 13.5),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (moment.comments.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            _CommentsPreview(
+              moment: moment,
+              viewer: viewer,
+              onDelete: onDeleteComment,
+            ),
+          ],
+        ],
+      ),
         ),
       ),
     );
@@ -1419,11 +2507,18 @@ class _MomentAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     return Container(
       padding: EdgeInsets.all(borderWidth),
       decoration: BoxDecoration(
-        color: context.appSurface,
+        color: palette.glassCardBg,
         shape: BoxShape.circle,
+        border: Border.all(
+          color: borderWidth > 2
+              ? palette.accentIcon.withValues(alpha: 0.40)
+              : palette.glassCardBorder,
+          width: 1,
+        ),
       ),
       child: Semantics(
         label: displayName,
@@ -1613,23 +2708,36 @@ class _VisibilityBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     final label = switch (visibility) {
       MomentVisibility.public => '公开',
       MomentVisibility.friendsOnly => '好友',
       MomentVisibility.private => '私密',
     };
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
       decoration: BoxDecoration(
-        color: context.appSearchBackground,
+        color: palette.softChipBg,
         borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: palette.softChipBorder, width: 1),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.visibility_outlined, size: 12),
+          Icon(
+            Icons.visibility_outlined,
+            size: 12,
+            color: palette.accentIcon,
+          ),
           const SizedBox(width: 3),
-          Text(label, style: const TextStyle(fontSize: 10)),
+          Text(
+            label,
+            style: TextStyle(
+              color: palette.accentIcon,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
         ],
       ),
     );
@@ -1653,10 +2761,11 @@ class _CommentsPreviewState extends State<_CommentsPreview> {
   int _limit = 3;
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     final comments = widget.moment.comments;
     return Material(
-      color: context.appSearchBackground,
-      borderRadius: BorderRadius.circular(12),
+      color: palette.softChipBg,
+      borderRadius: BorderRadius.circular(14),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
         child: Column(
@@ -1668,6 +2777,9 @@ class _CommentsPreviewState extends State<_CommentsPreview> {
                 alignment: Alignment.centerLeft,
                 child: TextButton(
                   key: ValueKey('expand-comments-${widget.moment.id}'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: palette.accentIcon,
+                  ),
                   onPressed: () => setState(
                     () => _limit = _limit >= comments.length ? 3 : _limit + 20,
                   ),

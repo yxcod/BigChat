@@ -3,7 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../app/theme/app_colors.dart';
-import '../../../app/theme/app_theme_context.dart';
+import '../../../shared/widgets/jade_glass_effects.dart';
+import '../../../shared/widgets/jade_glass_scaffold.dart';
 import '../data/merchant_reviews_repository.dart';
 import '../data/nearby_merchants_repository.dart';
 import '../domain/nearby_merchant.dart';
@@ -122,123 +123,175 @@ class _NearbyMerchantsPageState extends State<NearbyMerchantsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     return GestureDetector(
       onTap: _searchFocusNode.unfocus,
-      child: Scaffold(
-        backgroundColor: context.appPageBackground,
-        appBar: AppBar(
-          centerTitle: true,
-          backgroundColor: context.appSurface,
-          surfaceTintColor: Colors.transparent,
-          elevation: 0,
-          title: Text(
-            '附近',
-            style: TextStyle(
-              color: context.appTextPrimary,
-              fontSize: 18,
-              fontWeight: FontWeight.w600,
-            ),
+      child: JadeGlassPageScaffold(
+        title: '附近',
+        trailing: Material(
+          color: palette.emeraldTileBg,
+          shape: StadiumBorder(
+            side: BorderSide(color: palette.softChipBorder, width: 0.9),
           ),
-          actions: [
-            TextButton(
-              key: const ValueKey('nearby_reviews_entry'),
-              onPressed: _openReviews,
-              child: const Text(
+          child: InkWell(
+            key: const ValueKey('nearby_reviews_entry'),
+            customBorder: const StadiumBorder(),
+            onTap: _openReviews,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Text(
                 '点评',
                 style: TextStyle(
-                  color: AppColors.primary,
+                  color: palette.accentIcon,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w600,
                 ),
               ),
             ),
-            const SizedBox(width: 5),
-          ],
-          bottom: PreferredSize(
-            preferredSize: const Size.fromHeight(1),
-            child: Divider(height: 1, color: context.appDivider),
           ),
         ),
         body: Column(
           children: [
-            _buildSearchArea(),
-            Expanded(child: _buildBody()),
+            _buildSearchArea(palette),
+            Expanded(child: _buildBody(palette)),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildSearchArea() {
+  Widget _buildSearchArea(JadeGlassPalette palette) {
     final city = _result?.currentCity;
-    return Container(
-      color: context.appSurface,
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          TextField(
-            key: const ValueKey('nearby_merchant_search_field'),
-            controller: _searchController,
-            focusNode: _searchFocusNode,
-            onChanged: _onQueryChanged,
-            onSubmitted: _load,
-            textInputAction: TextInputAction.search,
-            decoration: InputDecoration(
-              hintText: '搜索附近商家',
-              prefixIcon: const Icon(Icons.search_rounded, size: 21),
-              suffixIcon: _searchController.text.isEmpty
-                  ? null
-                  : IconButton(
-                      tooltip: '清空',
-                      onPressed: _clearSearch,
-                      icon: const Icon(Icons.cancel_rounded, size: 18),
+          JadeGlassCard(
+            radius: 21,
+            child: SizedBox(
+              height: 42,
+              child: TextField(
+                key: const ValueKey('nearby_merchant_search_field'),
+                controller: _searchController,
+                focusNode: _searchFocusNode,
+                onChanged: _onQueryChanged,
+                onSubmitted: _load,
+                textInputAction: TextInputAction.search,
+                textAlignVertical: TextAlignVertical.center,
+                style: TextStyle(color: palette.textPrimary, fontSize: 14),
+                decoration: InputDecoration(
+                  hintText: '搜索附近商家',
+                  hintStyle: TextStyle(
+                    color: palette.textSecondary,
+                    fontSize: 13.5,
+                  ),
+                  isCollapsed: true,
+                  filled: false,
+                  prefixIcon: Icon(
+                    Icons.search_rounded,
+                    color: palette.textSecondary,
+                    size: 19,
+                  ),
+                  prefixIconConstraints: const BoxConstraints(
+                    minWidth: 42,
+                    minHeight: 42,
+                  ),
+                  suffixIcon: _searchController.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: '清空',
+                          onPressed: _clearSearch,
+                          icon: Icon(
+                            Icons.cancel_rounded,
+                            color: palette.textSecondary,
+                            size: 18,
+                          ),
+                        ),
+                  suffixIconConstraints: const BoxConstraints(
+                    minWidth: 38,
+                    minHeight: 42,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(21),
+                    borderSide: BorderSide.none,
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(21),
+                    borderSide: BorderSide.none,
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(21),
+                    borderSide: const BorderSide(
+                      color: Color(0xFF10B981),
+                      width: 1.2,
                     ),
-              filled: true,
-              fillColor: context.appSearchBackground,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
-                borderSide: BorderSide.none,
+                  ),
+                  contentPadding: const EdgeInsets.only(right: 14),
+                ),
               ),
-              contentPadding: const EdgeInsets.symmetric(vertical: 12),
             ),
           ),
           if (city != null && city.isNotEmpty) ...[
-            const SizedBox(height: 11),
-            Row(
-              children: [
-                const Icon(
-                  Icons.near_me_outlined,
-                  color: AppColors.primary,
-                  size: 17,
-                ),
-                const SizedBox(width: 5),
-                Expanded(
-                  child: Text(
-                    '$city · 5公里内',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: context.appTextSecondary,
-                      fontSize: 12.5,
-                    ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: palette.softChipBg,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: palette.softChipBorder, width: 0.8),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.near_me_outlined,
+                    color: palette.accentIcon,
+                    size: 15.5,
                   ),
-                ),
-                InkWell(
-                  onTap: _loading ? null : () => _load(),
-                  borderRadius: BorderRadius.circular(14),
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                  const SizedBox(width: 6),
+                  Expanded(
                     child: Text(
-                      '刷新位置',
+                      '$city · 5公里内',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: AppColors.primary,
-                        fontSize: 12.5,
+                        color: palette.textPrimary,
+                        fontSize: 12,
                         fontWeight: FontWeight.w500,
                       ),
                     ),
                   ),
-                ),
-              ],
+                  InkWell(
+                    onTap: _loading ? null : () => _load(),
+                    borderRadius: BorderRadius.circular(12),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 2,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.refresh_rounded,
+                            color: palette.accentIcon,
+                            size: 14,
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            '刷新位置',
+                            style: TextStyle(
+                              color: palette.accentIcon,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         ],
@@ -246,14 +299,9 @@ class _NearbyMerchantsPageState extends State<NearbyMerchantsPage> {
     );
   }
 
-  Widget _buildBody() {
+  Widget _buildBody(JadeGlassPalette palette) {
     if (_loading && _result == null) {
-      return const Center(
-        child: CircularProgressIndicator(
-          color: AppColors.primary,
-          strokeWidth: 2.4,
-        ),
-      );
+      return const JadeCardListSkeleton(itemCount: 4);
     }
     if (_error != null && _result == null) {
       return _NearbyErrorState(error: _error!, onRetry: _load);
@@ -266,11 +314,21 @@ class _NearbyMerchantsPageState extends State<NearbyMerchantsPage> {
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           children: [
-            SizedBox(height: MediaQuery.sizeOf(context).height * 0.18),
-            Icon(
-              Icons.storefront_outlined,
-              size: 48,
-              color: context.appTextSecondary,
+            SizedBox(height: MediaQuery.sizeOf(context).height * 0.16),
+            Center(
+              child: Container(
+                width: 60,
+                height: 60,
+                decoration: BoxDecoration(
+                  color: palette.emeraldTileBg,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  Icons.storefront_outlined,
+                  size: 30,
+                  color: palette.accentIcon,
+                ),
+              ),
             ),
             const SizedBox(height: 12),
             Center(
@@ -278,7 +336,7 @@ class _NearbyMerchantsPageState extends State<NearbyMerchantsPage> {
                 _searchController.text.trim().isEmpty
                     ? '附近暂时没有可展示的商家'
                     : '没有找到相关商家',
-                style: TextStyle(color: context.appTextSecondary),
+                style: TextStyle(color: palette.textSecondary, fontSize: 14),
               ),
             ),
           ],
@@ -293,9 +351,14 @@ class _NearbyMerchantsPageState extends State<NearbyMerchantsPage> {
           child: ListView.separated(
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+            padding: EdgeInsets.fromLTRB(
+              12,
+              4,
+              12,
+              MediaQuery.paddingOf(context).bottom + 24,
+            ),
             itemCount: merchants.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            separatorBuilder: (_, _) => const SizedBox(height: 9),
             itemBuilder: (context, index) {
               final merchant = merchants[index];
               final alreadyAdded = _reviewedMerchantIds.contains(merchant.id);
@@ -304,6 +367,8 @@ class _NearbyMerchantsPageState extends State<NearbyMerchantsPage> {
                 onReview: () => _addToReviews(merchant),
                 child: _MerchantCard(
                   merchant: merchant,
+                  alreadyAdded: alreadyAdded,
+                  palette: palette,
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) =>
@@ -405,7 +470,7 @@ class _MerchantReviewSwipeCellState extends State<_MerchantReviewSwipeCell>
   Widget build(BuildContext context) {
     final open = _offset > 1;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(18),
       child: Stack(
         children: [
           if (open)
@@ -456,32 +521,51 @@ class _MerchantReviewSwipeCellState extends State<_MerchantReviewSwipeCell>
 }
 
 class _MerchantCard extends StatelessWidget {
-  const _MerchantCard({required this.merchant, required this.onTap});
+  const _MerchantCard({
+    required this.merchant,
+    required this.alreadyAdded,
+    required this.palette,
+    required this.onTap,
+  });
 
   final NearbyMerchant merchant;
+  final bool alreadyAdded;
+  final JadeGlassPalette palette;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      key: ValueKey('nearby-merchant-${merchant.id}'),
-      color: context.appSurface,
-      borderRadius: BorderRadius.circular(16),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _MerchantImage(merchant: merchant),
-              const SizedBox(width: 12),
-              Expanded(
-                child: SizedBox(
-                  height: 86,
+    return Container(
+      decoration: BoxDecoration(
+        color: palette.glassCardBg,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: palette.glassCardBorder, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: palette.glassShadow,
+            blurRadius: 16,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      child: Material(
+        key: ValueKey('nearby-merchant-${merchant.id}'),
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(18),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                _MerchantImage(merchant: merchant),
+                const SizedBox(width: 12),
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
                       Row(
                         children: [
@@ -491,73 +575,42 @@ class _MerchantCard extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: context.appTextPrimary,
-                                fontSize: 16,
+                                color: palette.textPrimary,
+                                fontSize: 15,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
                           if (merchant.distanceMeters != null) ...[
                             const SizedBox(width: 8),
-                            Text(
-                              _formatDistance(merchant.distanceMeters!),
-                              style: const TextStyle(
-                                color: AppColors.primary,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: palette.emeraldTileBg,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                _formatDistance(merchant.distanceMeters!),
+                                style: TextStyle(
+                                  color: palette.accentIcon,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
                           ],
-                          const SizedBox(width: 3),
-                          const Icon(
-                            Icons.chevron_right_rounded,
-                            size: 19,
-                            color: Color(0xFFA3A6AB),
-                          ),
                         ],
                       ),
-                      const SizedBox(height: 7),
-                      Row(
-                        children: [
-                          if (merchant.rating != null) ...[
-                            const Icon(
-                              Icons.star_rounded,
-                              color: Color(0xFFFFB547),
-                              size: 16,
-                            ),
-                            const SizedBox(width: 2),
-                            Text(
-                              merchant.rating!.toStringAsFixed(1),
-                              style: const TextStyle(
-                                color: Color(0xFFE59520),
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                          ],
-                          Expanded(
-                            child: Text(
-                              merchant.category.isEmpty
-                                  ? '附近商家'
-                                  : merchant.category,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: context.appTextSecondary,
-                                fontSize: 12.5,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const Spacer(),
+                      const SizedBox(height: 5),
                       Row(
                         children: [
                           Icon(
                             Icons.location_on_outlined,
-                            color: context.appTextSecondary,
-                            size: 15,
+                            color: palette.textSecondary,
+                            size: 14,
                           ),
                           const SizedBox(width: 3),
                           Expanded(
@@ -568,18 +621,105 @@ class _MerchantCard extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: context.appTextSecondary,
+                                color: palette.textSecondary,
                                 fontSize: 12,
                               ),
                             ),
                           ),
                         ],
                       ),
+                      const SizedBox(height: 7),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (merchant.rating != null)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 1.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: palette.isDark
+                                    ? const Color(0x2EF59E0B)
+                                    : const Color(0xFFFFF8EB),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.star_rounded,
+                                    color: Color(0xFFFFB547),
+                                    size: 13.5,
+                                  ),
+                                  const SizedBox(width: 2),
+                                  Text(
+                                    merchant.rating!.toStringAsFixed(1),
+                                    style: TextStyle(
+                                      color: palette.isDark
+                                          ? const Color(0xFFFCD34D)
+                                          : const Color(0xFFD97706),
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: palette.slateTileBg,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              merchant.category.isEmpty
+                                  ? '附近商家'
+                                  : merchant.category,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: palette.textSecondary,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                          if (alreadyAdded)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 1.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: palette.isDark
+                                    ? const Color(0x2EF59E0B)
+                                    : const Color(0xFFFFFBEB),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                '已点评',
+                                style: TextStyle(
+                                  color: palette.isDark
+                                      ? const Color(0xFFFDE68A)
+                                      : const Color(0xFFB45309),
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -600,10 +740,10 @@ class _MerchantImage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ClipRRect(
-      borderRadius: BorderRadius.circular(13),
+      borderRadius: BorderRadius.circular(14),
       child: SizedBox(
-        width: 86,
-        height: 86,
+        width: 72,
+        height: 72,
         child: MerchantImageView(merchant: merchant),
       ),
     );
@@ -618,33 +758,51 @@ class _NearbyErrorState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     final raw = error.toString().replaceFirst('Exception: ', '').trim();
     final isLocationError = raw.contains('位置') || raw.contains('定位');
     return Center(
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              isLocationError
-                  ? Icons.location_off_outlined
-                  : Icons.store_mall_directory_outlined,
-              size: 46,
-              color: context.appTextSecondary,
-            ),
-            const SizedBox(height: 13),
-            Text(
-              raw.isEmpty ? '附近商家加载失败' : raw,
-              textAlign: TextAlign.center,
-              style: TextStyle(color: context.appTextSecondary),
-            ),
-            const SizedBox(height: 15),
-            OutlinedButton(
-              onPressed: () => onRetry(),
-              child: const Text('重新加载'),
-            ),
-          ],
+        padding: const EdgeInsets.symmetric(horizontal: 28),
+        child: JadeGlassCard(
+          radius: 22,
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: palette.emeraldTileBg,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  isLocationError
+                      ? Icons.location_off_outlined
+                      : Icons.store_mall_directory_outlined,
+                  size: 28,
+                  color: palette.accentIcon,
+                ),
+              ),
+              const SizedBox(height: 13),
+              Text(
+                raw.isEmpty ? '附近商家加载失败' : raw,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: palette.textSecondary, fontSize: 13.5),
+              ),
+              const SizedBox(height: 16),
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: palette.accentIcon,
+                  side: BorderSide(color: palette.accentIcon),
+                  shape: const StadiumBorder(),
+                ),
+                onPressed: () => onRetry(),
+                child: const Text('重新加载'),
+              ),
+            ],
+          ),
         ),
       ),
     );

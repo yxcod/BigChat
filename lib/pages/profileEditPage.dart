@@ -1,14 +1,14 @@
+import 'package:flutter_base/core/network/media_capacity.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
-import '../shared/widgets/app_modal.dart';
 import '../api/getInfoAPI.dart';
 import '../app/theme/app_colors.dart';
-import '../app/theme/app_theme_context.dart';
-import '../shared/widgets/user_avatar.dart';
 import '../model/userInfoModel.dart';
-import '../shared/widgets/app_back_button.dart';
+import '../shared/widgets/app_modal.dart';
+import '../shared/widgets/jade_glass_scaffold.dart';
+import '../shared/widgets/user_avatar.dart';
 import '../utils/gloabl.dart';
 import 'change_password_page.dart';
 import 'profile_field_editor_page.dart';
@@ -87,7 +87,7 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
       }
     } catch (error) {
       debugPrint('修改头像失败：$error');
-      if (mounted) _showMessage('头像修改失败，请稍后重试');
+      if (mounted) _showMessage(uploadFailure(error, '头像修改失败，请稍后重试'));
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -151,23 +151,75 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
     );
   }
 
-  Widget _avatarRow() {
+  Widget _avatarCard(JadeGlassPalette palette, bool compact) {
     final avatarUrl = _buildAvatarUrl();
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+    return JadeGlassCard(
+      radius: 22,
+      padding: EdgeInsets.symmetric(
+        horizontal: 16,
+        vertical: compact ? 14 : 18,
+      ),
       child: Row(
         children: [
-          UserAvatar(imageUrl: avatarUrl, radius: 32),
-          const SizedBox(width: 16),
+          Container(
+            padding: const EdgeInsets.all(2.5),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  const Color(0xFF10B981).withValues(alpha: 0.45),
+                  const Color(0xFF2DD4BF).withValues(alpha: 0.25),
+                ],
+              ),
+            ),
+            child: UserAvatar(imageUrl: avatarUrl, radius: compact ? 28 : 33),
+          ),
+          const SizedBox(width: 14),
           Expanded(
-            child: Text(
-              '头像',
-              style: TextStyle(fontSize: 17, color: context.appTextPrimary),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '头像',
+                  style: TextStyle(
+                    fontSize: compact ? 15.5 : 17,
+                    fontWeight: FontWeight.w600,
+                    color: palette.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  '展示在聊天与个人主页',
+                  style: TextStyle(
+                    fontSize: compact ? 11.5 : 12.5,
+                    color: palette.textSecondary,
+                  ),
+                ),
+              ],
             ),
           ),
+          const SizedBox(width: 8),
           TextButton(
             key: const Key('change_avatar_button'),
-            onPressed: _changeAvatar,
+            onPressed: _isLoading ? null : _changeAvatar,
+            style: TextButton.styleFrom(
+              backgroundColor: palette.emeraldTileBg,
+              foregroundColor: palette.accentIcon,
+              padding: EdgeInsets.symmetric(
+                horizontal: compact ? 12 : 14,
+                vertical: compact ? 7 : 9,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              textStyle: TextStyle(
+                fontSize: compact ? 13 : 13.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
             child: const Text('更换头像'),
           ),
         ],
@@ -179,32 +231,64 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
     required Key key,
     required String label,
     required String value,
+    required IconData icon,
+    required Color iconBg,
+    required Color iconColor,
+    required JadeGlassPalette palette,
+    required bool compact,
     required VoidCallback onTap,
   }) {
+    final isEmpty = value.trim().isEmpty;
     return InkWell(
       key: key,
       onTap: onTap,
-      child: SizedBox(
-        height: 56,
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: compact ? 10 : 14,
+        ),
         child: Row(
           children: [
-            const SizedBox(width: 16),
+            JadeGlassIconBox(
+              icon: icon,
+              background: iconBg,
+              color: iconColor,
+              size: compact ? 34 : 40,
+              iconSize: compact ? 18 : 20,
+              radius: compact ? 10 : 12,
+            ),
+            SizedBox(width: compact ? 12 : 14),
             SizedBox(
-              width: 86,
-              child: Text(label, style: const TextStyle(fontSize: 16)),
+              width: 72,
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: compact ? 15 : 16,
+                  fontWeight: FontWeight.w600,
+                  color: palette.textPrimary,
+                ),
+              ),
             ),
             Expanded(
               child: Text(
-                value.isEmpty ? '未设置' : value,
+                isEmpty ? '未设置' : value,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.right,
-                style: TextStyle(color: context.appTextSecondary, fontSize: 16),
+                style: TextStyle(
+                  color: isEmpty
+                      ? palette.textSecondary.withValues(alpha: 0.7)
+                      : palette.textSecondary,
+                  fontSize: compact ? 14.5 : 15.5,
+                ),
               ),
             ),
             const SizedBox(width: 4),
-            const Icon(Icons.chevron_right, size: 22, color: Color(0xFFB8B8B8)),
-            const SizedBox(width: 12),
+            Icon(
+              Icons.chevron_right,
+              size: 22,
+              color: palette.textSecondary.withValues(alpha: 0.75),
+            ),
           ],
         ),
       ),
@@ -213,111 +297,209 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.appPageBackground,
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        leading: const AppBackButton(),
-        backgroundColor: context.appSurface,
-        surfaceTintColor: context.appSurface,
-        elevation: 0,
-        centerTitle: true,
-        title: const Text('编辑资料'),
-        actions: [
-          IconButton(
-            key: const Key('open_change_password_page'),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute<void>(
-                builder: (_) => const ChangePasswordPage(),
+    final palette = JadeGlassPalette.of(context);
+    final compact = MediaQuery.sizeOf(context).height < 660;
+    final dividerIndent = compact ? 62.0 : 70.0;
+
+    return JadeGlassPageScaffold(
+      title: '编辑资料',
+      trailing: Tooltip(
+        message: '修改密码',
+        child: Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: palette.glassCardBg,
+            shape: BoxShape.circle,
+            border: Border.all(color: palette.glassCardBorder, width: 1),
+            boxShadow: [
+              BoxShadow(
+                color: palette.glassShadow,
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Material(
+            color: Colors.transparent,
+            shape: const CircleBorder(),
+            child: InkWell(
+              key: const Key('open_change_password_page'),
+              customBorder: const CircleBorder(),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => const ChangePasswordPage(),
+                ),
+              ),
+              child: Icon(
+                Icons.lock_outline_rounded,
+                size: 18,
+                color: palette.accentIcon,
               ),
             ),
-            icon: const Icon(Icons.lock, color: AppColors.primary),
-            tooltip: '修改密码',
           ),
-        ],
-        bottom: const PreferredSize(
-          preferredSize: Size.fromHeight(0.5),
-          child: Divider(height: 0.5, thickness: 0.5),
         ),
       ),
       body: Stack(
         children: [
           SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+            padding: EdgeInsets.fromLTRB(
+              12,
+              compact ? 4 : 8,
+              12,
+              MediaQuery.paddingOf(context).bottom + 28,
+            ),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Material(
-                  color: context.appSurface,
-                  borderRadius: BorderRadius.circular(14),
-                  clipBehavior: Clip.antiAlias,
-                  child: Column(
-                    children: [
-                      _avatarRow(),
-                      const Divider(height: 0.5, indent: 16),
-                      _profileRow(
-                        key: const Key('edit_nickname_row'),
-                        label: '昵称',
-                        value: _nickName,
-                        onTap: () => _editText(
-                          title: '设置昵称',
-                          initialValue: _nickName,
-                          hintText: '请输入昵称',
-                          maxLength: 10,
-                          onChanged: (value) => _nickName = value,
+                _avatarCard(palette, compact),
+                SizedBox(height: compact ? 12 : 18),
+                Padding(
+                  padding: compact
+                      ? const EdgeInsets.fromLTRB(6, 2, 6, 6)
+                      : const EdgeInsets.fromLTRB(8, 4, 8, 9),
+                  child: Text(
+                    '基本资料',
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: compact ? 12 : 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                JadeGlassCard(
+                  radius: 20,
+                  child: Material(
+                    color: Colors.transparent,
+                    child: Column(
+                      children: [
+                        _profileRow(
+                          key: const Key('edit_nickname_row'),
+                          label: '昵称',
+                          value: _nickName,
+                          icon: Icons.badge_outlined,
+                          iconBg: palette.emeraldTileBg,
+                          iconColor: palette.accentIcon,
+                          palette: palette,
+                          compact: compact,
+                          onTap: () => _editText(
+                            title: '设置昵称',
+                            initialValue: _nickName,
+                            hintText: '请输入昵称',
+                            maxLength: 10,
+                            onChanged: (value) => _nickName = value,
+                          ),
                         ),
-                      ),
-                      const Divider(height: 0.5, indent: 16),
-                      _profileRow(
-                        key: const Key('edit_gender_row'),
-                        label: '性别',
-                        value: userGenderLabel(_gender),
-                        onTap: _editGender,
-                      ),
-                      const Divider(height: 0.5, indent: 16),
-                      _profileRow(
-                        key: const Key('edit_region_row'),
-                        label: '地区',
-                        value: _region,
-                        onTap: _editRegion,
-                      ),
-                      const Divider(height: 0.5, indent: 16),
-                      _profileRow(
-                        key: const Key('edit_signature_row'),
-                        label: '个性签名',
-                        value: _signature,
-                        onTap: () => _editText(
-                          title: '设置个性签名',
-                          initialValue: _signature,
-                          hintText: '请输入个性签名',
-                          maxLength: 200,
-                          maxLines: 4,
-                          onChanged: (value) => _signature = value,
+                        Divider(
+                          height: 1,
+                          indent: dividerIndent,
+                          endIndent: 16,
+                          color: palette.divider,
                         ),
+                        _profileRow(
+                          key: const Key('edit_gender_row'),
+                          label: '性别',
+                          value: userGenderLabel(_gender),
+                          icon: Icons.wc_rounded,
+                          iconBg: palette.tealTileBg,
+                          iconColor: palette.tealIcon,
+                          palette: palette,
+                          compact: compact,
+                          onTap: _editGender,
+                        ),
+                        Divider(
+                          height: 1,
+                          indent: dividerIndent,
+                          endIndent: 16,
+                          color: palette.divider,
+                        ),
+                        _profileRow(
+                          key: const Key('edit_region_row'),
+                          label: '地区',
+                          value: _region,
+                          icon: Icons.location_on_outlined,
+                          iconBg: palette.jadeTileBg,
+                          iconColor: palette.jadeIcon,
+                          palette: palette,
+                          compact: compact,
+                          onTap: _editRegion,
+                        ),
+                        Divider(
+                          height: 1,
+                          indent: dividerIndent,
+                          endIndent: 16,
+                          color: palette.divider,
+                        ),
+                        _profileRow(
+                          key: const Key('edit_signature_row'),
+                          label: '个性签名',
+                          value: _signature,
+                          icon: Icons.edit_note_rounded,
+                          iconBg: palette.slateTileBg,
+                          iconColor: palette.slateIcon,
+                          palette: palette,
+                          compact: compact,
+                          onTap: () => _editText(
+                            title: '设置个性签名',
+                            initialValue: _signature,
+                            hintText: '请输入个性签名',
+                            maxLength: 200,
+                            maxLines: 4,
+                            onChanged: (value) => _signature = value,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                SizedBox(height: compact ? 18 : 24),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [Color(0xFF07C160), Color(0xFF10B981)],
+                    ),
+                    borderRadius: BorderRadius.circular(18),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x3307C160),
+                        blurRadius: 16,
+                        offset: Offset(0, 6),
                       ),
                     ],
                   ),
-                ),
-                const SizedBox(height: 18),
-                FilledButton(
-                  key: const Key('save_profile_button'),
-                  onPressed: _isLoading ? null : _saveProfile,
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(double.infinity, 50),
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                  child: FilledButton(
+                    key: const Key('save_profile_button'),
+                    onPressed: _isLoading ? null : _saveProfile,
+                    style: FilledButton.styleFrom(
+                      minimumSize: Size(double.infinity, compact ? 48 : 52),
+                      backgroundColor: Colors.transparent,
+                      disabledBackgroundColor: Colors.transparent,
+                      shadowColor: Colors.transparent,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                    ),
+                    child: const Text(
+                      '保存',
+                      style: TextStyle(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.6,
+                      ),
                     ),
                   ),
-                  child: const Text('保存', style: TextStyle(fontSize: 17)),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 Text(
                   '完善资料，让好友更了解你',
+                  textAlign: TextAlign.center,
                   style: TextStyle(
-                    color: context.appTextSecondary,
-                    fontSize: 13,
+                    color: palette.textSecondary,
+                    fontSize: 12.5,
                   ),
                 ),
               ],
@@ -325,8 +507,10 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
           ),
           if (_isLoading)
             const ColoredBox(
-              color: Color.fromRGBO(0, 0, 0, 0.25),
-              child: Center(child: CircularProgressIndicator()),
+              color: Color.fromRGBO(0, 0, 0, 0.22),
+              child: Center(
+                child: CircularProgressIndicator(color: AppColors.primary),
+              ),
             ),
         ],
       ),

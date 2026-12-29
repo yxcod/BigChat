@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../app/theme/app_colors.dart';
-import '../../app/theme/app_theme_context.dart';
+import '../widgets/jade_glass_scaffold.dart';
 
 /// 全局统一的单字段文本编辑页面。
 ///
@@ -71,63 +70,58 @@ class _AppTextEditorPageState extends State<AppTextEditorPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.appPageBackground,
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        backgroundColor: context.appSurface,
-        surfaceTintColor: context.appSurface,
-        elevation: 0,
-        centerTitle: true,
-        leadingWidth: 72,
-        leading: TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(
-            widget.cancelText,
-            style: TextStyle(color: context.appTextPrimary, fontSize: 16),
-          ),
+    final palette = JadeGlassPalette.of(context);
+    return JadeGlassPageScaffold(
+      title: widget.title,
+      leading: TextButton(
+        onPressed: () => Navigator.pop(context),
+        style: TextButton.styleFrom(
+          foregroundColor: palette.textPrimary,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          minimumSize: const Size(48, 36),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
-        title: Text(
-          widget.title,
-          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-        ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: UnconstrainedBox(
-              child: SizedBox(
-                height: 32,
-                child: FilledButton(
-                  key: widget.saveButtonKey,
-                  onPressed: _save,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    textStyle: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(7),
-                    ),
-                  ),
-                  child: Text(widget.saveText),
-                ),
-              ),
-            ),
+        child: Text(
+          widget.cancelText,
+          style: TextStyle(
+            color: palette.textPrimary,
+            fontSize: 15.5,
+            fontWeight: FontWeight.w500,
           ),
-        ],
-        bottom: const PreferredSize(
-          preferredSize: Size.fromHeight(0.5),
-          child: Divider(height: 0.5, thickness: 0.5),
         ),
       ),
-      body: ColoredBox(
-        color: context.appSurface,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      trailing: SizedBox(
+        height: 32,
+        child: FilledButton(
+          key: widget.saveButtonKey,
+          onPressed: _save,
+          style: FilledButton.styleFrom(
+            backgroundColor: palette.accentIcon,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            minimumSize: const Size(56, 32),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            textStyle: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+          ),
+          child: Text(widget.saveText),
+        ),
+      ),
+      body: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          12,
+          10,
+          12,
+          MediaQuery.paddingOf(context).bottom + 24,
+        ),
+        child: JadeGlassCard(
+          radius: 20,
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
           child: TextField(
             key: widget.fieldKey,
             controller: _controller,
@@ -141,12 +135,21 @@ class _AppTextEditorPageState extends State<AppTextEditorPage> {
             onSubmitted: widget.maxLines == 1 ? (_) => _save() : null,
             decoration: InputDecoration(
               hintText: widget.hintText,
+              hintStyle: TextStyle(color: palette.textSecondary),
               border: InputBorder.none,
               enabledBorder: InputBorder.none,
               focusedBorder: InputBorder.none,
               contentPadding: EdgeInsets.zero,
+              counterStyle: TextStyle(
+                color: palette.textSecondary,
+                fontSize: 12,
+              ),
             ),
-            style: const TextStyle(fontSize: 17),
+            style: TextStyle(
+              color: palette.textPrimary,
+              fontSize: 16.5,
+              height: 1.45,
+            ),
           ),
         ),
       ),

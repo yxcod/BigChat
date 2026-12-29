@@ -1,8 +1,10 @@
 import '../../shared/widgets/star_shell.dart';
 import 'package:flutter/material.dart';
+import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_theme_context.dart';
-import '../../shared/widgets/app_back_button.dart';
 import '../../shared/widgets/app_modal.dart';
+import '../../shared/widgets/jade_glass_scaffold.dart';
+import '../star_shop/skin.dart';
 import 'balance_card.dart';
 import 'point_gift.dart';
 import 'points_api.dart';
@@ -10,38 +12,95 @@ import 'points_api.dart';
 class PointsTile extends StatelessWidget {
   const PointsTile({super.key});
   @override
-  Widget build(BuildContext context) => Material(
-    color: context.appSurface,
-    borderRadius: BorderRadius.circular(18),
-    clipBehavior: Clip.antiAlias,
-    child: ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
-      leading: Container(
-        width: 38,
-        height: 38,
-        decoration: BoxDecoration(
-          color: const Color(0xffdef6ed),
-          borderRadius: BorderRadius.circular(11),
+  Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
+    final skin = ShopSkin.of(context);
+    final spec = skin.spec;
+    final isDark = palette.isDark;
+    final radius = BorderRadius.circular(18);
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          stops: const [0, 0.58, 1],
+          colors: skin.suite != 0
+              ? [
+                  spec.accent(isDark).withValues(alpha: isDark ? 0.24 : 0.14),
+                  palette.glassCardBg,
+                  spec.highlight.withValues(alpha: isDark ? 0.14 : 0.24),
+                ]
+              : isDark
+              ? const [
+                  Color(0x3310B981),
+                  Color(0xD1182520),
+                  Color(0x1FF59E0B),
+                ]
+              : const [
+                  Color(0xEBECFDF5),
+                  Color(0xEBFFFFFF),
+                  Color(0x85FEF9C3),
+                ],
         ),
-        alignment: Alignment.center,
-        child: const StarShell(size: 32),
+        border: Border.all(
+          color: palette.glassCardBorder,
+          width: 1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: palette.glassShadow,
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
       ),
-      horizontalTitleGap: 11,
-      minLeadingWidth: 38,
-      title: const Text(
-        '我的星贝',
-        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: radius,
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 5,
+          ),
+          leading: Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: palette.emeraldTileBg,
+              borderRadius: BorderRadius.circular(13),
+              border: Border.all(
+                color: palette.softChipBorder,
+                width: 0.8,
+              ),
+            ),
+            alignment: Alignment.center,
+            child: const StarShell(size: 31),
+          ),
+          horizontalTitleGap: 12,
+          minLeadingWidth: 40,
+          title: Text(
+            '我的星贝',
+            style: TextStyle(
+              color: palette.textPrimary,
+              fontSize: 15.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          trailing: Icon(
+            Icons.chevron_right_rounded,
+            color: palette.textSecondary,
+            size: 21,
+          ),
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const PointsPage()),
+          ),
+        ),
       ),
-      trailing: Icon(
-        Icons.chevron_right_rounded,
-        color: context.appTextSecondary,
-      ),
-      onTap: () => Navigator.push(
-        context,
-        MaterialPageRoute(builder: (_) => const PointsPage()),
-      ),
-    ),
-  );
+    );
+  }
 }
 
 class PointsPage extends StatefulWidget {
@@ -181,47 +240,62 @@ class _PointsPageState extends State<PointsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final green = context.isDarkMode
-        ? const Color(0xff65d6ad)
-        : const Color(0xff00815d);
+    final palette = JadeGlassPalette.of(context);
+    final green = palette.accentIcon;
     final rows = widget.full ? entries.length : entries.take(6).length;
-    return Scaffold(
-      backgroundColor: context.isDarkMode
-          ? context.appPageBackground
-          : const Color(0xfff2f6f5),
-      appBar: AppBar(
-        centerTitle: true,
-        leading: AppBackButton(color: context.appTextPrimary),
-        title: Text(
-          pending
-              ? '待领取'
-              : widget.full
-              ? '全部明细'
-              : '我的星贝',
-          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-        ),
-        actions: [
-          if (widget.full)
-            IconButton(
-              onPressed: () => setState(() => hidden = !hidden),
-              tooltip: hidden ? '显示明细数量' : '隐藏明细数量',
-              icon: Icon(
-                hidden
-                    ? Icons.visibility_off_outlined
-                    : Icons.visibility_outlined,
+    return JadeGlassPageScaffold(
+      title: pending
+          ? '待领取'
+          : widget.full
+          ? '全部明细'
+          : '我的星贝',
+      trailing: widget.full
+          ? Tooltip(
+              message: hidden ? '显示明细数量' : '隐藏明细数量',
+              child: Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: palette.glassCardBg,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: palette.glassCardBorder, width: 1),
+                  boxShadow: [
+                    BoxShadow(
+                      color: palette.glassShadow,
+                      blurRadius: 12,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Material(
+                  color: Colors.transparent,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () => setState(() => hidden = !hidden),
+                    child: Icon(
+                      hidden
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                      size: 19,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                ),
               ),
-            ),
-        ],
-      ),
+            )
+          : null,
       body: SafeArea(
+        top: false,
         child: RefreshIndicator(
+          color: AppColors.primary,
           onRefresh: fetch,
           child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
               if (!widget.full)
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(15, 14, 15, 0),
+                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
                   sliver: SliverToBoxAdapter(
                     child: BalanceCard(
                       balance: balance,
@@ -234,21 +308,40 @@ class _PointsPageState extends State<PointsPage> {
                   ),
                 ),
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(15, 14, 15, 24),
+                padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
                 sliver: DecoratedSliver(
                   decoration: BoxDecoration(
-                    color: context.appSurface,
-                    borderRadius: BorderRadius.circular(20),
+                    color: palette.glassCardBg,
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(
+                      color: palette.glassCardBorder,
+                      width: 1,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: palette.glassShadow,
+                        blurRadius: 18,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
                   ),
                   sliver: SliverMainAxisGroup(
                     slivers: [
                       SliverToBoxAdapter(
                         child: Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 11, 12, 4),
+                          padding: const EdgeInsets.fromLTRB(16, 12, 12, 6),
                           child: pending
-                              ? const Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 10),
-                                  child: Text('这里只统计收到的私聊赠礼。请在群聊中领取星贝福袋。'),
+                              ? Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 8,
+                                  ),
+                                  child: Text(
+                                    '这里只统计收到的私聊赠礼。请在群聊中领取星贝福袋。',
+                                    style: TextStyle(
+                                      color: palette.textSecondary,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
                                 )
                               : Wrap(
                                   alignment: WrapAlignment.spaceBetween,
@@ -256,12 +349,14 @@ class _PointsPageState extends State<PointsPage> {
                                   children: [
                                     Text(
                                       widget.full ? '星贝记录' : '近期明细',
-                                      style: const TextStyle(
-                                        fontSize: 18,
+                                      style: TextStyle(
+                                        color: palette.textPrimary,
+                                        fontSize: 17.5,
                                         fontWeight: FontWeight.w700,
                                       ),
                                     ),
                                     Wrap(
+                                      spacing: 4,
                                       children: [
                                         for (final option in {
                                           '': '全部',
@@ -270,15 +365,20 @@ class _PointsPageState extends State<PointsPage> {
                                         }.entries)
                                           TextButton(
                                             style: TextButton.styleFrom(
+                                              backgroundColor:
+                                                  filter == option.key
+                                                  ? palette.emeraldTileBg
+                                                  : Colors.transparent,
                                               foregroundColor:
                                                   filter == option.key
                                                   ? green
-                                                  : context.appTextSecondary,
-                                              minimumSize: const Size(44, 44),
+                                                  : palette.textSecondary,
+                                              minimumSize: const Size(44, 36),
                                               padding:
                                                   const EdgeInsets.symmetric(
-                                                    horizontal: 7,
+                                                    horizontal: 10,
                                                   ),
+                                              shape: const StadiumBorder(),
                                             ),
                                             onPressed: () {
                                               if (filter == option.key) return;
@@ -292,9 +392,10 @@ class _PointsPageState extends State<PointsPage> {
                                             child: Text(
                                               option.value,
                                               style: TextStyle(
+                                                fontSize: 13.5,
                                                 fontWeight: filter == option.key
                                                     ? FontWeight.w700
-                                                    : FontWeight.normal,
+                                                    : FontWeight.w500,
                                               ),
                                             ),
                                           ),
@@ -328,90 +429,98 @@ class _PointsPageState extends State<PointsPage> {
                                   indent: 16,
                                   endIndent: 16,
                                   height: 1,
-                                  color: context.appTextSecondary.withValues(
-                                    alpha: .15,
-                                  ),
+                                  color: palette.divider,
                                 ),
-                              InkWell(
-                                onTap: () => detail(e),
-                                child: Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    14,
-                                    14,
-                                    10,
-                                    14,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      CircleAvatar(
-                                        radius: 18,
-                                        backgroundColor: tint.withValues(
-                                          alpha: .11,
-                                        ),
-                                        child: Icon(
-                                          official
-                                              ? Icons.verified_outlined
-                                              : bag
-                                              ? Icons.card_giftcard_rounded
-                                              : Icons.near_me_outlined,
-                                          size: 19,
-                                          color: tint,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        flex: 5,
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              entryTitle(e),
-                                              maxLines: 2,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                fontSize: 15,
-                                                fontWeight: FontWeight.w600,
-                                              ),
+                              Material(
+                                color: Colors.transparent,
+                                child: InkWell(
+                                  onTap: () => detail(e),
+                                  child: Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      14,
+                                      14,
+                                      10,
+                                      14,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Container(
+                                          width: 38,
+                                          height: 38,
+                                          decoration: BoxDecoration(
+                                            color: tint.withValues(alpha: .13),
+                                            borderRadius: BorderRadius.circular(
+                                              12,
                                             ),
-                                            const SizedBox(height: 4),
-                                            Text(
-                                              '${entryTime(e['at'])} · ${entryState(e)}',
-                                              style: TextStyle(
-                                                fontSize: 12,
-                                                height: 1.4,
-                                                color: context.appTextSecondary,
-                                              ),
-                                            ),
-                                          ],
+                                          ),
+                                          child: Icon(
+                                            e['kind'] == 'shop'
+                                                ? Icons.shopping_bag_outlined
+                                                : official
+                                                ? Icons.verified_outlined
+                                                : bag
+                                                ? Icons.card_giftcard_rounded
+                                                : Icons.near_me_outlined,
+                                            size: 19,
+                                            color: tint,
+                                          ),
                                         ),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Flexible(
-                                        flex: 3,
-                                        child: Align(
-                                          alignment: Alignment.centerRight,
-                                          child: FittedBox(
-                                            fit: BoxFit.scaleDown,
-                                            child: Text(
-                                              amount,
-                                              style: TextStyle(
-                                                fontSize: 18,
-                                                fontWeight: FontWeight.w600,
-                                                color: value > 0 && !pending
-                                                    ? green
-                                                    : context.appTextPrimary,
+                                        const SizedBox(width: 11),
+                                        Expanded(
+                                          flex: 5,
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                entryTitle(e),
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  color: palette.textPrimary,
+                                                  fontSize: 15,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 4),
+                                              Text(
+                                                '${entryTime(e['at'])} · ${entryState(e)}',
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  height: 1.4,
+                                                  color: palette.textSecondary,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Flexible(
+                                          flex: 3,
+                                          child: Align(
+                                            alignment: Alignment.centerRight,
+                                            child: FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              child: Text(
+                                                amount,
+                                                style: TextStyle(
+                                                  fontSize: 18,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: value > 0 && !pending
+                                                      ? green
+                                                      : palette.textPrimary,
+                                                ),
                                               ),
                                             ),
                                           ),
                                         ),
-                                      ),
-                                      Icon(
-                                        Icons.chevron_right_rounded,
-                                        size: 18,
-                                        color: context.appTextSecondary,
-                                      ),
-                                    ],
+                                        Icon(
+                                          Icons.chevron_right_rounded,
+                                          size: 18,
+                                          color: palette.textSecondary,
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
@@ -426,11 +535,16 @@ class _PointsPageState extends State<PointsPage> {
                             child: loading
                                 ? const Padding(
                                     padding: EdgeInsets.all(18),
-                                    child: CircularProgressIndicator(),
+                                    child: CircularProgressIndicator(
+                                      color: AppColors.primary,
+                                    ),
                                   )
                                 : error != null
                                 ? TextButton(
                                     onPressed: fetch,
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: palette.accentIcon,
+                                    ),
                                     child: Text('$error · 重试'),
                                   )
                                 : rows == 0
@@ -441,18 +555,24 @@ class _PointsPageState extends State<PointsPage> {
                                     child: Text(
                                       pending ? '没有待领取的赠礼' : '暂无星贝记录',
                                       style: TextStyle(
-                                        color: context.appTextSecondary,
+                                        color: palette.textSecondary,
                                       ),
                                     ),
                                   )
                                 : widget.full && more
                                 ? TextButton(
                                     onPressed: () => fetch(append: true),
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: palette.accentIcon,
+                                    ),
                                     child: const Text('加载更多'),
                                   )
                                 : !widget.full && entries.length > 6
                                 ? TextButton(
                                     onPressed: () => open(filter),
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: palette.accentIcon,
+                                    ),
                                     child: const Text('查看更多明细'),
                                   )
                                 : const SizedBox.shrink(),

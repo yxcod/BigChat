@@ -19,3 +19,9 @@ python3 tool/android_release/package.py ../全信安卓发布/1.0.2-2003 '填写
 ```
 
 发布工具从生成的 APK 读取实际 versionCode，校验包名、ABI 和签名。只将新目录传到 Windows，按随附部署说明操作。版本记录来自 /version，每次发布递增，日期采用打包日。自动检查间隔 12 小时，手动检查不受限制。下载需用户点击，安装需系统确认。不要将测试签名包发布到下载站。
+
+## 双栈入口与内部测试
+
+正式构建使用 https://app.quanxinapp.com 与 wss://app.quanxinapp.com，更新及发布历史使用 https://www.quanxinapp.com 。均为默认 443，系统选择 IP 协议。历史域名用于识别旧链接及复用本地缓存。不要为正式包指定 API_BASE_URL 或 WS_BASE_URL。
+
+内部测试执行 build.sh 并核对 APK 中的包名、签名及实际版本号，单独存放测试包。不要将未发布版本加入全信安卓发布历史。发布前核对 /version、/download、完整 APK 和补丁 Range 206，验证纯 IPv4、IPv6 和切网重连。不要覆盖服务器的 Caddy 配置。

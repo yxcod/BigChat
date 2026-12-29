@@ -1,3 +1,4 @@
+import "package:flutter_base/features/plans/plans.dart";
 import 'dart:async';
 import 'push_delivery.dart';
 import '../../api/getGroupInfoAPI.dart';
@@ -247,7 +248,15 @@ class PushNotificationService {
     Map<String, dynamic> extras,
   ) async {
     final type = extras['eventType'];
-    if (type == 'videoCallInvite' || type == 'groupVideoCallInvite') {
+    if (type == 'plan') {
+      final id = extras['planId']?.toString() ?? '';
+      if (RegExp(r'^[1-9][0-9]{0,19}$').hasMatch(id)) {
+        openPlan(
+          navigator.context, id, navigator: navigator,
+          station: int.tryParse('${extras["station"]}'),
+        );
+      }
+    } else if (type == 'videoCallInvite' || type == 'groupVideoCallInvite') {
       CallCoordinator.instance.handleExternalInvite(extras);
     } else if (type == 'friendRequest' || type == 'friendRequestUpdated') {
       navigator.pushNamed('/friendAddManagerPage', arguments: const []);

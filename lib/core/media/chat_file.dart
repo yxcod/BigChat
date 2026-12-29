@@ -1,7 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
+import '../network/large_transfer.dart';
 
-const int maxChatFileBytes = 300 * 1024 * 1024;
+const int maxChatFileBytes = transferLimit;
 
 class ChatFilePayload {
   const ChatFilePayload({
@@ -44,12 +45,15 @@ class ChatFilePayload {
   }
 }
 
-Future<int> validateChatFile(String path) async {
+Future<int> validateChatFile(String path, {bool privacy = false}) async {
   final file = File(path);
   if (!await file.exists()) throw Exception('文件不存在或无法访问');
   final length = await file.length();
   if (length <= 0) throw Exception('不能发送空文件');
-  if (length > maxChatFileBytes) throw Exception('单个文件不能超过300MB');
+  if (privacy && length > legacyTransferLimit) {
+    throw const TransferFailure('隐私消息不能超过300MB');
+  }
+  if (length > maxChatFileBytes) throw Exception('单个文件不能超过4GB');
   return length;
 }
 
@@ -74,6 +78,7 @@ String chatFileStoredName({
 String formatFileSize(int bytes) {
   if (bytes < 1024) return '$bytes B';
   if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+  if (bytes >= 1 << 30) return '${(bytes / (1 << 30)).toStringAsFixed(2)} GB';
   return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
 }
 

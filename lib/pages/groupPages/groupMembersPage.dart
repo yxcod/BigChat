@@ -1,19 +1,19 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
-import '../../shared/widgets/app_modal.dart';
-import '../../shared/widgets/user_avatar.dart';
-import '../../core/config/refresh_intervals.dart';
 
-import '../../model/groupMemberModel.dart';
+import 'package:flutter/material.dart';
+
 import '../../api/getGroupMemberAPI.dart';
-import '../../utils/gloabl.dart';
-import '../../features/groups/presentation/group_route_registry.dart';
-import '../../features/groups/domain/group_role_policy.dart';
-import '../../features/groups/application/group_membership_verifier.dart';
+import '../../core/config/refresh_intervals.dart';
 import '../../features/chat/domain/chat_realtime_event.dart';
+import '../../features/groups/application/group_membership_verifier.dart';
+import '../../features/groups/domain/group_role_policy.dart';
+import '../../features/groups/presentation/group_route_registry.dart';
+import '../../model/groupMemberModel.dart';
+import '../../shared/widgets/app_modal.dart';
+import '../../shared/widgets/jade_glass_scaffold.dart';
+import '../../shared/widgets/user_avatar.dart';
 import '../../utils/WebSocketManager.dart';
-import '../../shared/widgets/app_back_button.dart';
-import '../../app/theme/app_theme_context.dart';
+import '../../utils/gloabl.dart';
 
 enum _MemberAction { changeRole, toggleMute }
 
@@ -22,23 +22,22 @@ class GroupMembersPage extends StatefulWidget {
   final String groupName;
 
   const GroupMembersPage({
-    Key? key,
+    super.key,
     required this.groupId,
     required this.groupName,
-  }) : super(key: key);
+  });
 
   @override
   _GroupMembersPageState createState() => _GroupMembersPageState();
 }
 
 class _GroupMembersPageState extends State<GroupMembersPage> {
-  TextEditingController _searchController = TextEditingController();
+  final TextEditingController _searchController = TextEditingController();
   List<GroupMemberModel> _groupMembers = [];
   List<GroupMemberModel> _filteredMembers = [];
   late Timer _timer;
   final globalUtil = GlobalUtil();
-  // 静态缓存已经加载成功的头像 URL，避免重复加载
-  static Map<String, String> _avatarCache = {};
+  static final Map<String, String> _avatarCache = {};
   int _myRole = GroupRolePolicy.member;
   WebSocketMessageSubscription? _groupEventSubscription;
 
@@ -49,15 +48,10 @@ class _GroupMembersPageState extends State<GroupMembersPage> {
     _groupEventSubscription = WebSocketManager().addMessageListener(
       _handleGroupEvent,
     );
-    print('初始化群成员页面');
     final groupId = int.tryParse(widget.groupId) ?? 0;
     _groupMembers = globalUtil.getGroupMembers(groupId);
-    // 直接设置 _filteredMembers，避免 _filterMembers 方法可能的问题
     _filteredMembers = _groupMembers;
-    print('初始化默认数据完成，成员数: ${_filteredMembers.length}');
-    // 初始化时获取一次成员列表
     _fetchGroupMembers();
-    // 手动操作会立即刷新，定时器只作为低频兜底。
     _timer = RefreshIntervals.background(
       RefreshIntervals.groupFallback,
       (timer) => _fetchGroupMembers(),
@@ -69,13 +63,13 @@ class _GroupMembersPageState extends State<GroupMembersPage> {
     GroupRouteRegistry.leave(int.tryParse(widget.groupId) ?? 0);
     _groupEventSubscription?.cancel();
     _timer.cancel();
+    _searchController.dispose();
     super.dispose();
   }
 
   Future<void> _fetchGroupMembers() async {
     try {
       int groupIdInt = int.parse(widget.groupId);
-
       List<GroupMemberModel> members = await getGroupMembers(groupIdInt);
       if (members.isNotEmpty) globalUtil.addGroupMembers(groupIdInt, members);
 
@@ -93,21 +87,16 @@ class _GroupMembersPageState extends State<GroupMembersPage> {
               ? GroupRolePolicy.owner
               : GroupRolePolicy.member);
 
-      // 确保成员列表不为空
-      if (members.isEmpty) {
-        print('获取到的成员列表为空，保留上一次成功加载的数据');
-      }
       if (!mounted) return;
       setState(() {
         if (members.isNotEmpty) {
           _groupMembers = members;
-          _filteredMembers = members;
+          _filterMembers(_searchController.text);
         }
         _myRole = myRole;
-        print('更新状态成功，_filteredMembers 数量: ${_filteredMembers.length}');
       });
     } catch (e) {
-      print('获取群成员失败: $e');
+      debugPrint('获取群成员失败: $e');
     }
   }
 
@@ -149,7 +138,6 @@ class _GroupMembersPageState extends State<GroupMembersPage> {
             leading: const Icon(Icons.volume_off_outlined),
             title: Text(
               member.isMuted ? '取消禁言' : '禁言',
-
               style: TextStyle(
                 color: member.isMuted ? Colors.green : Colors.red,
               ),
@@ -197,196 +185,294 @@ class _GroupMembersPageState extends State<GroupMembersPage> {
   }
 
   void _filterMembers(String query) {
-    print('开始过滤成员，查询条件: "$query"，总成员数: ${_groupMembers.length}');
-    if (query.isEmpty) {
+    final trimmed = query.trim().toLowerCase();
+    if (trimmed.isEmpty) {
       _filteredMembers = _groupMembers;
     } else {
       _filteredMembers = _groupMembers.where((member) {
-        return member.groupNickName.toLowerCase().contains(query.toLowerCase());
+        return member.groupNickName.toLowerCase().contains(trimmed) ||
+            member.userId.toLowerCase().contains(trimmed);
       }).toList();
-      // 确保过滤后的列表不为空
-      if (_filteredMembers.isEmpty) {
-        print('过滤结果为空，使用原始列表');
-        _filteredMembers = _groupMembers;
-      }
     }
-    print('过滤完成，结果数: ${_filteredMembers.length}');
   }
 
   @override
   Widget build(BuildContext context) {
-    try {
-      return Scaffold(
-        backgroundColor: context.appPageBackground,
-        appBar: AppBar(
-          title: Text('群聊成员'),
-          backgroundColor: context.appSurface,
-          elevation: 1,
-          leading: const AppBackButton(),
-          actions: [
-            IconButton(
-              icon: Icon(Icons.sort),
-              onPressed: () {
-                // 排序功能
-              },
-            ),
-            IconButton(
-              icon: Icon(Icons.more_vert),
-              onPressed: () {
-                // 更多功能
-              },
-            ),
-          ],
-        ),
-        body: Column(
-          children: [
-            // 搜索框
-            Container(
-              padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
-              child: TextField(
-                controller: _searchController,
-                onChanged: (query) {
-                  _filterMembers(query);
-                  setState(() {});
-                },
-                decoration: InputDecoration(
-                  hintText: '搜索',
-                  prefixIcon: Icon(Icons.search, color: Colors.grey[400]),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8.0),
-                    borderSide: BorderSide.none,
+    final palette = JadeGlassPalette.of(context);
+    return JadeGlassPageScaffold(
+      title: '群聊成员 (${_groupMembers.length})',
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+            child: Container(
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              decoration: BoxDecoration(
+                color: palette.glassCardBg,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: palette.glassCardBorder, width: 1),
+                boxShadow: [
+                  BoxShadow(
+                    color: palette.glassShadow,
+                    blurRadius: 14,
+                    offset: const Offset(0, 4),
                   ),
-                  filled: true,
-                  fillColor: context.appSearchBackground,
-                ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.search_rounded,
+                    size: 20,
+                    color: palette.textSecondary,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _searchController,
+                      onChanged: (query) {
+                        setState(() => _filterMembers(query));
+                      },
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 15,
+                      ),
+                      decoration: InputDecoration(
+                        hintText: '搜索群成员昵称或账号',
+                        hintStyle: TextStyle(
+                          color: palette.textSecondary,
+                          fontSize: 15,
+                        ),
+                        isCollapsed: true,
+                        border: InputBorder.none,
+                      ),
+                    ),
+                  ),
+                  if (_searchController.text.isNotEmpty)
+                    GestureDetector(
+                      onTap: () {
+                        _searchController.clear();
+                        setState(() => _filterMembers(''));
+                      },
+                      child: Icon(
+                        Icons.cancel_rounded,
+                        size: 18,
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                ],
               ),
             ),
-
-            // 群成员列表
-            Expanded(
-              child: ListView.builder(
-                itemCount: _filteredMembers.length,
-                itemBuilder: (context, index) {
-                  print('构建列表项，索引: $index');
-                  final member = _filteredMembers[index];
-                  return ListTile(
-                    leading: UserAvatar(imageUrl: _getAvatarUrl(member), radius: 20),
-                    title: Row(
-                      children: [
-                        _buildRoleBadge(member.role),
-                        SizedBox(width: 8),
-                        Text(
-                          member.groupNickName,
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w500,
+          ),
+          Expanded(
+            child: _filteredMembers.isEmpty
+                ? Center(
+                    child: JadeGlassCard(
+                      radius: 22,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 28,
+                        vertical: 26,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 56,
+                            height: 56,
+                            decoration: BoxDecoration(
+                              color: palette.emeraldTileBg,
+                              shape: BoxShape.circle,
+                            ),
+                            alignment: Alignment.center,
+                            child: Icon(
+                              Icons.person_search_rounded,
+                              size: 28,
+                              color: palette.accentIcon,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            _searchController.text.trim().isNotEmpty
+                                ? '未找到匹配的群成员'
+                                : '暂无群成员',
+                            style: TextStyle(
+                              color: palette.textSecondary,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : ListView.separated(
+                    padding: EdgeInsets.fromLTRB(
+                      12,
+                      4,
+                      12,
+                      MediaQuery.paddingOf(context).bottom + 24,
+                    ),
+                    itemCount: _filteredMembers.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 9),
+                    itemBuilder: (context, index) {
+                      final member = _filteredMembers[index];
+                      final manageable = GroupRolePolicy.canManageTarget(
+                        actorRole: _myRole,
+                        targetRole: member.role,
+                      );
+                      return JadeGlassCard(
+                        radius: 18,
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            onTap: manageable
+                                ? () => _showMemberActions(member)
+                                : null,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 12,
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.all(1.5),
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: palette.glassCardBorder,
+                                        width: 1,
+                                      ),
+                                    ),
+                                    child: UserAvatar(
+                                      imageUrl: _getAvatarUrl(member),
+                                      radius: 23,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Flexible(
+                                              child: Text(
+                                                member.groupNickName,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  color: palette.textPrimary,
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 7),
+                                            _buildRoleBadge(
+                                              member.role,
+                                              palette,
+                                            ),
+                                            if (member.isMuted) ...[
+                                              const SizedBox(width: 5),
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 2,
+                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color: palette.dangerTileBg,
+                                                  borderRadius:
+                                                      BorderRadius.circular(8),
+                                                ),
+                                                child: Text(
+                                                  '已禁言',
+                                                  style: TextStyle(
+                                                    color: palette.dangerFg,
+                                                    fontSize: 10.5,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          '账号：${member.userId}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: palette.textSecondary,
+                                            fontSize: 12.5,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (manageable) ...[
+                                    const SizedBox(width: 6),
+                                    Icon(
+                                      Icons.chevron_right_rounded,
+                                      color: palette.textSecondary,
+                                      size: 21,
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
                           ),
                         ),
-                      ],
-                    ),
-                    subtitle: Text(
-                      member.isMuted
-                          ? 'ID: ${member.userId} · 已禁言'
-                          : 'ID: ${member.userId}',
-                    ),
-                    trailing:
-                        GroupRolePolicy.canManageTarget(
-                          actorRole: _myRole,
-                          targetRole: member.role,
-                        )
-                        ? const Icon(Icons.chevron_right)
-                        : null,
-                    onTap: () => _showMemberActions(member),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      );
-    } catch (e) {
-      print('构建页面失败: $e');
-      // 显示错误页面
-      return Scaffold(
-        backgroundColor: context.appPageBackground,
-        appBar: AppBar(
-          title: Text('群聊成员'),
-          backgroundColor: context.appSurface,
-          elevation: 1,
-          leading: const AppBackButton(),
-        ),
-        body: Center(child: Text('页面加载失败，请重试')),
-      );
-    }
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
   }
 
-  // 获取头像 URL，使用缓存避免重复加载
   String _getAvatarUrl(GroupMemberModel member) {
     try {
       String userId = member.userId;
-      // 使用 member.avatar 作为头像文件名
       String avatarName = member.avatar.isNotEmpty ? member.avatar : 'head.jpg';
-      // 生成新的头像 URL
       String newAvatarUrl = globalUtil.getImageURL(userId, avatarName);
-
-      // 检查缓存中是否已有该用户的头像，并且 URL 是否相同
-      if (_avatarCache.containsKey(userId)) {
-        String cachedUrl = _avatarCache[userId]!;
-        if (cachedUrl == newAvatarUrl) {
-          // URL 相同，使用缓存的头像 URL
-          return cachedUrl;
-        } else {
-          // URL 不同，使用新的头像 URL 并更新缓存
-          _avatarCache[userId] = newAvatarUrl;
-          return newAvatarUrl;
-        }
-      } else {
-        // 缓存中没有，使用新的头像 URL 并加入缓存
+      if (_avatarCache[userId] != newAvatarUrl) {
         _avatarCache[userId] = newAvatarUrl;
-        return newAvatarUrl;
       }
+      return _avatarCache[userId]!;
     } catch (e) {
-      print('获取头像 URL 失败: $e');
-      return 'https://via.placeholder.com/40';
+      debugPrint('获取头像 URL 失败: $e');
+      return '';
     }
   }
 
-  // 构建角色标记
-  Widget _buildRoleBadge(int role) {
-    String text;
-    Color color;
-
-    switch (role) {
-      case 2:
-        text = '群主';
-        color = Colors.orange;
-        break;
-      case 1:
-        text = '管理员';
-        color = Colors.green;
-        break;
-      case 0:
-        text = '成员';
-        color = Colors.grey;
-        break;
-      default:
-        text = '成员';
-        color = Colors.grey;
-        break;
-    }
+  Widget _buildRoleBadge(int role, JadeGlassPalette palette) {
+    final (text, fg, bg) = switch (role) {
+      2 => (
+        '群主',
+        palette.isDark ? const Color(0xFFFBBF24) : const Color(0xFFB45309),
+        palette.isDark ? const Color(0x28F59E0B) : const Color(0xFFFEF3C7),
+      ),
+      1 => ('管理员', palette.accentIcon, palette.emeraldTileBg),
+      _ => ('成员', palette.slateIcon, palette.slateTileBg),
+    };
 
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(12),
+        color: bg,
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Text(
         text,
         style: TextStyle(
-          color: Colors.white,
-          fontSize: 10,
-          fontWeight: FontWeight.bold,
+          color: fg,
+          fontSize: 10.5,
+          fontWeight: FontWeight.w600,
         ),
       ),
     );

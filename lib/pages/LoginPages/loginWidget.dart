@@ -6,7 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app/theme/app_colors.dart';
-import '../../app/theme/app_theme_context.dart';
+import '../../app/theme/app_effects_controller.dart';
+import '../../shared/widgets/jade_glass_effects.dart';
+import '../../shared/widgets/jade_glass_scaffold.dart';
 import '../../shared/widgets/user_agreement_dialog.dart';
 import '../../utils/WebSocketManager.dart';
 import '../../utils/gloabl.dart';
@@ -127,6 +129,7 @@ class _BigchatLoginPageState extends State<BigchatLoginPage> {
         );
         await PrivacySettingsService.instance.load(ownerId: phone);
         await GroupNotificationSettingsService.instance.load(ownerId: phone);
+        await AppEffectsController.instance.load(ownerId: phone);
         if (!mounted) return;
         _initializeWebSocket();
         unawaited(PushNotificationService.instance.initialize());
@@ -152,145 +155,176 @@ class _BigchatLoginPageState extends State<BigchatLoginPage> {
 
   @override
   Widget build(BuildContext context) {
-    final overlayStyle = context.isDarkMode
+    final palette = JadeGlassPalette.of(context);
+    final overlayStyle = palette.isDark
         ? SystemUiOverlayStyle.light
         : SystemUiOverlayStyle.dark;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: overlayStyle.copyWith(
         statusBarColor: Colors.transparent,
-        systemNavigationBarColor: context.appPageBackground,
+        systemNavigationBarColor: palette.pageBg,
       ),
       child: Scaffold(
-        backgroundColor: context.appPageBackground,
-        body: SafeArea(
-          child: LayoutBuilder(
-            builder: (context, constraints) => SingleChildScrollView(
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: const EdgeInsets.fromLTRB(24, 34, 24, 24),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: constraints.maxHeight - 58,
-                ),
-                child: AutofillGroup(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Center(
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(23),
-                          child: Image.asset(
-                            'assets/images/app_icon.png',
-                            key: const Key('login_app_icon'),
-                            width: 84,
-                            height: 84,
-                            fit: BoxFit.cover,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-                      Text(
-                        '全信',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: context.appTextPrimary,
-                          fontSize: 32,
-                          height: 1.15,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1.5,
-                        ),
-                      ),
-                      const SizedBox(height: 42),
-                      _buildLoginCard(),
-                      const SizedBox(height: 28),
-                      SizedBox(
-                        height: 52,
-                        child: ElevatedButton(
-                          key: const Key('login_submit_button'),
-                          onPressed: _isLoading ? null : _login,
-                          style: ElevatedButton.styleFrom(
-                            elevation: 0,
-                            backgroundColor: AppColors.primary,
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
+        backgroundColor: palette.pageBg,
+        body: Stack(
+          children: [
+            Positioned.fill(child: JadeAmbientBackdrop(palette: palette)),
+            SafeArea(
+              child: LayoutBuilder(
+                builder: (context, constraints) => SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.fromLTRB(22, 36, 22, 24),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: (constraints.maxHeight - 60).clamp(0, 9999),
+                    ),
+                    child: AutofillGroup(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Center(
+                            child: Container(
+                              padding: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                color: palette.glassCardBg,
+                                borderRadius: BorderRadius.circular(27),
+                                border: Border.all(
+                                  color: palette.glassCardBorder,
+                                  width: 1.5,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: palette.glassShadow,
+                                    blurRadius: 22,
+                                    offset: const Offset(0, 8),
+                                  ),
+                                ],
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(23),
+                                child: Image.asset(
+                                  'assets/images/app_icon.png',
+                                  key: const Key('login_app_icon'),
+                                  width: 82,
+                                  height: 82,
+                                  fit: BoxFit.cover,
+                                ),
+                              ),
                             ),
                           ),
-                          child: _isLoading
-                              ? const SizedBox.square(
-                                  dimension: 22,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2.4,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Text(
-                                  '登录',
-                                  style: TextStyle(
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                          const SizedBox(height: 18),
+                          Text(
+                            '全信',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: palette.textPrimary,
+                              fontSize: 31,
+                              height: 1.15,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1.8,
+                            ),
+                          ),
+                          const SizedBox(height: 38),
+                          _buildLoginCard(palette),
+                          const SizedBox(height: 24),
+                          SizedBox(
+                            height: 52,
+                            child: ElevatedButton(
+                              key: const Key('login_submit_button'),
+                              onPressed: _isLoading ? null : _login,
+                              style: ElevatedButton.styleFrom(
+                                elevation: 0,
+                                backgroundColor: AppColors.primary,
+                                foregroundColor: Colors.white,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(18),
                                 ),
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          TextButton(
-                            key: const Key('login_forgot_password_button'),
-                            onPressed: () async {
-                              final changed = await Navigator.of(context)
-                                  .push<bool>(
-                                    MaterialPageRoute(
-                                      builder: (_) =>
-                                          const ForgotPasswordPage(),
+                              ),
+                              child: _isLoading
+                                  ? const SizedBox.square(
+                                      dimension: 22,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.4,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : const Text(
+                                      '登录',
+                                      style: TextStyle(
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                     ),
-                                  );
-                              if (!context.mounted || changed != true) return;
-                              _showMessage('密码修改成功，请使用新密码登录');
-                            },
-                            child: const Text('忘记密码'),
+                            ),
                           ),
-                          TextButton(
-                            key: const Key('login_register_button'),
-                            onPressed: () =>
-                                Navigator.pushNamed(context, '/registerPage'),
-                            child: const Text('注册账号'),
+                          const SizedBox(height: 8),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              TextButton(
+                                key: const Key('login_forgot_password_button'),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: palette.accentIcon,
+                                ),
+                                onPressed: () async {
+                                  final changed = await Navigator.of(context)
+                                      .push<bool>(
+                                        MaterialPageRoute(
+                                          builder: (_) =>
+                                              const ForgotPasswordPage(),
+                                        ),
+                                      );
+                                  if (!context.mounted || changed != true) {
+                                    return;
+                                  }
+                                  _showMessage('密码修改成功，请使用新密码登录');
+                                },
+                                child: const Text('忘记密码'),
+                              ),
+                              TextButton(
+                                key: const Key('login_register_button'),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: palette.accentIcon,
+                                ),
+                                onPressed: () => Navigator.pushNamed(
+                                  context,
+                                  '/registerPage',
+                                ),
+                                child: const Text('注册账号'),
+                              ),
+                            ],
                           ),
+                          const SizedBox(height: 44),
+                          _buildAgreement(),
                         ],
                       ),
-                      const SizedBox(height: 52),
-                      _buildAgreement(),
-                    ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildLoginCard() {
+  Widget _buildLoginCard(JadeGlassPalette palette) {
     return Container(
       key: const Key('login_form_card'),
       decoration: BoxDecoration(
-        color: context.appSurface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: context.isDarkMode ? context.appDivider : Colors.transparent,
-        ),
-        boxShadow: context.isDarkMode
-            ? null
-            : const [
-                BoxShadow(
-                  color: Color(0x0D000000),
-                  blurRadius: 24,
-                  offset: Offset(0, 8),
-                ),
-              ],
+        color: palette.glassCardBg,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: palette.glassCardBorder, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: palette.glassShadow,
+            blurRadius: 22,
+            offset: const Offset(0, 8),
+          ),
+        ],
       ),
       child: Column(
         children: [
@@ -308,7 +342,8 @@ class _BigchatLoginPageState extends State<BigchatLoginPage> {
             height: 1,
             thickness: 1,
             indent: 56,
-            color: context.appDivider,
+            endIndent: 16,
+            color: palette.divider,
           ),
           _LoginField(
             key: const Key('login_password_field'),
@@ -323,7 +358,7 @@ class _BigchatLoginPageState extends State<BigchatLoginPage> {
             suffix: IconButton(
               onPressed: () =>
                   setState(() => _isPasswordVisible = !_isPasswordVisible),
-              color: context.appTextSecondary,
+              color: palette.textSecondary,
               icon: Icon(
                 _isPasswordVisible
                     ? Icons.visibility_rounded
@@ -375,6 +410,7 @@ class _LoginField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     return TextField(
       controller: controller,
       keyboardType: keyboardType,
@@ -382,18 +418,18 @@ class _LoginField extends StatelessWidget {
       autofillHints: autofillHints,
       obscureText: obscureText,
       onSubmitted: onFieldSubmitted,
-      style: TextStyle(color: context.appTextPrimary, fontSize: 16),
+      style: TextStyle(color: palette.textPrimary, fontSize: 16),
       decoration: InputDecoration(
         labelText: label,
         hintText: hint,
         floatingLabelBehavior: FloatingLabelBehavior.always,
         labelStyle: TextStyle(
-          color: context.appTextPrimary,
+          color: palette.textPrimary,
           fontSize: 15,
           fontWeight: FontWeight.w600,
         ),
-        hintStyle: TextStyle(color: context.appTextSecondary, fontSize: 14),
-        prefixIcon: Icon(icon, color: AppColors.primary, size: 23),
+        hintStyle: TextStyle(color: palette.textSecondary, fontSize: 14),
+        prefixIcon: Icon(icon, color: palette.accentIcon, size: 22),
         suffixIcon: suffix,
         border: InputBorder.none,
         enabledBorder: InputBorder.none,

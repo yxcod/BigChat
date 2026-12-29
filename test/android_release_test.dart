@@ -17,7 +17,7 @@ void main() {
     final release = parseHistory([
       {...sample, 'url': 'https://example.com/'},
     ]).single;
-    expect(release.url, 'https://quanxinapp.com/android/2002.apk');
+    expect(release.url, 'https://www.quanxinapp.com/android/2002.apk');
     expect(release.newerThan(2001), isTrue);
     expect(release.newerThan(2002), isFalse);
     expect(release.newerThan(3000), isFalse);

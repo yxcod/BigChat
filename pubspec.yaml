@@ -62,6 +62,8 @@ dependencies:
   cached_network_image: ^3.4.1
   # Baidu LBS POI search. AKs are supplied by the native platform config.
   flutter_baidu_mapapi_base: ^4.0.1
+  # Keep 4.0.1 for standard Flutter (4.0.1+1 directly references OhosView).
+  flutter_baidu_mapapi_map: 4.0.1
   flutter_baidu_mapapi_search: ^4.0.1
   flutter_baidu_mapapi_utils: ^4.0.1
   # Agora Flutter SDK for real-time audio and video communication
@@ -101,6 +103,8 @@ flutter:
     - assets/games/mahjong/
     - assets/games/shared/
     - assets/images/app_icon.png
+    - assets/images/chat/
+    - assets/images/star_shop/
     - assets/images/profile/
     - assets/images/points/emerald.webp
     - assets/images/points/star_shell.png

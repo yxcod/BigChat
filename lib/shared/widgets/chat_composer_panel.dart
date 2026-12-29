@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../app/theme/app_theme_context.dart';
-
 /// Keeps the chat editor clear of the iPhone home indicator while ensuring
 /// the expanded actions panel remains directly below the editor.
 class ChatComposerPanel extends StatelessWidget {
@@ -22,7 +20,7 @@ class ChatComposerPanel extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
-          color: context.appSurface,
+          color: Colors.transparent,
           child: SafeArea(
             top: false,
             bottom: !moreActionsVisible,

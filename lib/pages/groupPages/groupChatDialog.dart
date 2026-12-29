@@ -1,8 +1,17 @@
+import 'package:flutter_base/features/drive/drive.dart' show isDriveCard, DriveCard, saveChatToDrive;
+import "package:flutter_base/features/plans/plans.dart";
+import 'package:flutter_base/core/network/media_capacity.dart';
+import 'package:flutter_base/features/star_shop/skin.dart';
+import 'package:flutter_base/features/star_shop/themed_icons.dart';
 import 'package:flutter_base/features/points/point_message.dart';
 import 'package:flutter_base/features/points/point_gift.dart';
 import '../../shared/widgets/app_modal.dart';
 import '../../features/games/game_room.dart';
 import '../../features/games/invite_card.dart';
+import '../../features/chat_effects/domain/chat_effect_sticker.dart';
+import '../../features/chat_effects/presentation/chat_effect_bubble.dart';
+import '../../features/chat_effects/presentation/chat_effect_overlay.dart';
+import '../../features/chat_effects/presentation/chat_emoji_panel.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -20,7 +29,8 @@ import '../../model/messageModel.dart';
 import '../../features/calls/application/call_coordinator.dart';
 import '../../utils/http.dart';
 import '../../api/getGroupInfoAPI.dart';
-import '../../shared/widgets/app_back_button.dart';
+import '../../shared/widgets/jade_glass_effects.dart';
+import '../../shared/widgets/jade_glass_scaffold.dart';
 import '../../shared/widgets/chat_more_actions_sheet.dart';
 import '../../shared/widgets/chat_composer_panel.dart';
 import '../../shared/widgets/chat_keyboard.dart';
@@ -30,6 +40,7 @@ import '../../shared/widgets/chat_time_separator.dart';
 import '../../api/getGroupMemberAPI.dart';
 import '../../api/groupChatRecordAPI.dart';
 import '../../utils/user_profile_navigator.dart';
+import '../../features/chat/application/chat_attachment_upload.dart';
 import '../../features/chat/domain/chat_message_mapper.dart';
 import '../../core/cache/app_image_cache.dart';
 import '../../shared/widgets/photo_preview.dart';
@@ -38,6 +49,7 @@ import '../../core/config/refresh_intervals.dart';
 import '../../core/media/app_media_url.dart';
 import '../../shared/utils/chat_scroll_util.dart';
 import '../../shared/widgets/chat_background.dart';
+import '../../features/groups/presentation/group_read_status_sheet.dart';
 import '../../features/groups/presentation/group_route_registry.dart';
 import '../../features/groups/data/group_data_cache.dart';
 import '../../features/groups/application/group_membership_verifier.dart';
@@ -82,6 +94,7 @@ class GroupChatDialogPage extends StatefulWidget {
 
 class _GroupChatDialogPageState extends State<GroupChatDialogPage>
     with RouteAware, WidgetsBindingObserver {
+  final int _openedAtMs = DateTime.now().millisecondsSinceEpoch;
   PrivacySettingsService get _privacy => PrivacySettingsService.instance;
   String get _conversationKey =>
       GlobalUtil.groupConversationKey(widget.groupId);
@@ -98,16 +111,21 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
   CancelToken? _videoUploadCancelToken;
   final Map<int, String> _localVideoPaths = {};
   final Map<int, double> _videoMessageProgress = {};
+  final Map<int, TransferSpeedMeter> _videoMessageSpeed = {};
   final Set<int> _failedVideoMessageIds = {};
   bool _isUploadingFile = false;
   double _fileUploadProgress = 0;
   CancelToken? _fileUploadCancelToken;
   final Map<int, double> _fileMessageProgress = {};
+  final Map<int, TransferSpeedMeter> _fileMessageSpeed = {};
   final Set<int> _failedFileMessageIds = {};
   CancelToken? _audioUploadCancelToken;
   bool _isUploadingAudio = false;
   bool _isResolvingLocation = false;
   bool _isMoreActionsVisible = false;
+  bool _isEmojiPanelVisible = false;
+  final ChatEffectOverlayController _effectController =
+      ChatEffectOverlayController();
   MessageQuote? _pendingQuote;
   final Map<String, MessageMention> _pendingMentions = {};
   int get _recipientCount {
@@ -236,8 +254,13 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
   }
 
   void _handleComposerFocusChanged() {
-    if (_textFieldFocusNode.hasFocus && _isMoreActionsVisible && mounted) {
-      setState(() => _isMoreActionsVisible = false);
+    if (_textFieldFocusNode.hasFocus &&
+        (_isMoreActionsVisible || _isEmojiPanelVisible) &&
+        mounted) {
+      setState(() {
+        _isMoreActionsVisible = false;
+        _isEmojiPanelVisible = false;
+      });
     }
   }
 
@@ -466,7 +489,7 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              error is FormatException ? error.message : '图片发送失败，请检查网络或图片大小后重试',
+              uploadFailure(error, error is FormatException ? error.message : '图片发送失败，请检查网络或图片大小后重试'),
             ),
             duration: const Duration(seconds: 2),
           ),
@@ -486,7 +509,7 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
     try {
       final video = await ImagePicker().pickVideo(source: source);
       if (video == null) return;
-      await validateVideoFile(video.path);
+      await validateVideoFile(video.path, privacy: _privacy.enabled);
       final global = GlobalUtil();
       final msgId = DateTime.now().millisecondsSinceEpoch;
       pendingMessageId = msgId;
@@ -522,7 +545,7 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
 
       if (!_wsManager.isConnected) throw Exception('当前网络未连接，请稍后重试');
       final videoUrl = global.getVideoURL(global.userName ?? '', videoName);
-      final cachedVideoPath = _privacy.enabled
+      final cachedVideoPath = pendingMessage.isPrivacy
           ? video.path
           : await cacheUploadedVideo(
               video.path,
@@ -532,7 +555,7 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
       if (cachedVideoPath == null) throw Exception('无法将视频保存到本地缓存');
       final coverPath = await VideoThumbnailCache.resolve(cachedVideoPath);
       if (coverPath == null) throw Exception('无法生成视频封面');
-      if (_privacy.enabled) privacyCoverPath = coverPath;
+      if (pendingMessage.isPrivacy) privacyCoverPath = coverPath;
       if (mounted) {
         setState(() => _localVideoPaths[msgId] = cachedVideoPath);
       }
@@ -541,16 +564,20 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
       await HttpUtil().uploadImageFile(
         videoCoverName(videoName),
         coverPath,
-        queryParameters: _privacy.enabled ? {'privacy': '1'} : null,
+        queryParameters: pendingMessage.isPrivacy ? {'privacy': '1'} : null,
         cancelToken: cancelToken,
       );
+      final videoSpeedMeter = TransferSpeedMeter();
+      _videoMessageSpeed[msgId] = videoSpeedMeter;
       await HttpUtil().uploadVideoFile(
         videoName,
         cachedVideoPath,
-        privacy: _privacy.enabled,
+        userName: pendingMessage.senderId,
+        privacy: pendingMessage.isPrivacy,
         cancelToken: cancelToken,
         onSendProgress: (sent, total) {
           if (mounted && total > 0) {
+            videoSpeedMeter.sample(sent);
             final progress = (sent / total).clamp(0.0, 1.0);
             setState(() {
               _videoUploadProgress = progress;
@@ -559,7 +586,12 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
           }
         },
       );
-      if (mounted) setState(() => _videoMessageProgress[msgId] = 1);
+      if (mounted) {
+        setState(() {
+          _videoMessageProgress[msgId] = 1;
+          _videoMessageSpeed.remove(msgId);
+        });
+      }
       final queued = _sendWebSocketMessage(
         msgId: msgId,
         content: videoName,
@@ -576,12 +608,13 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
         if (pendingMessageId != null) {
           setState(() {
             _videoMessageProgress.remove(pendingMessageId);
+            _videoMessageSpeed.remove(pendingMessageId);
             _failedVideoMessageIds.add(pendingMessageId!);
           });
         }
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('视频发送失败：$error'),
+            content: Text(uploadFailure(error, '视频发送失败：$error')),
             duration: const Duration(seconds: 2),
           ),
         );
@@ -614,7 +647,7 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
       final selected = result.files.single;
       final path = selected.path;
       if (path == null || path.isEmpty) throw Exception('无法读取所选文件');
-      final sizeBytes = await validateChatFile(path);
+      final sizeBytes = await validateChatFile(path, privacy: _privacy.enabled);
       final global = GlobalUtil();
       final owner = global.userName ?? '';
       if (owner.isEmpty) throw Exception('无法获取当前用户信息');
@@ -661,14 +694,17 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
       if (!_wsManager.isConnected) throw Exception('当前网络未连接，请稍后重试');
       final cancelToken = CancelToken();
       _fileUploadCancelToken = cancelToken;
+      final fileSpeedMeter = TransferSpeedMeter();
+      _fileMessageSpeed[msgId] = fileSpeedMeter;
       await HttpUtil().uploadChatFile(
         storedName,
         path,
         userName: owner,
-        privacy: _privacy.enabled,
+        privacy: pendingMessage.isPrivacy,
         cancelToken: cancelToken,
         onSendProgress: (sent, total) {
           if (!mounted || total <= 0) return;
+          fileSpeedMeter.sample(sent);
           final progress = (sent / total).clamp(0.0, 1.0);
           setState(() {
             _fileUploadProgress = progress;
@@ -676,7 +712,12 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
           });
         },
       );
-      if (mounted) setState(() => _fileMessageProgress[msgId] = 1);
+      if (mounted) {
+        setState(() {
+          _fileMessageProgress[msgId] = 1;
+          _fileMessageSpeed.remove(msgId);
+        });
+      }
       final queued = _sendWebSocketMessage(
         msgId: msgId,
         content: payload.encode(),
@@ -691,12 +732,13 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
         if (pendingMessageId != null) {
           setState(() {
             _fileMessageProgress.remove(pendingMessageId);
+            _fileMessageSpeed.remove(pendingMessageId);
             _failedFileMessageIds.add(pendingMessageId!);
           });
         }
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('文件发送失败：$error'),
+            content: Text(uploadFailure(error, '文件发送失败：$error')),
             duration: const Duration(seconds: 2),
           ),
         );
@@ -890,6 +932,10 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
         if (sender != globalUtil.userName && _isConversationActuallyVisible) {
           _sentReadAckMessageIds.add(msgId);
           _sendReadAck(msgId, sender, clientMsgId: clientMsgId);
+          final effectSticker = ChatEffectSticker.parse(newMessage.content);
+          if (effectSticker != null) {
+            _effectController.play(effectSticker);
+          }
         }
       }
     }
@@ -1092,10 +1138,21 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
 
       // 服务端异常曾被错误转换为空数组。空数组不能覆盖已经加载成功的成员
       // 缓存与人数，否则标题会短暂或永久显示为 0 人。
-      if (members.isNotEmpty) {
-        globalUtil.addGroupMembers(widget.groupId, members);
+      final activeMembers = members.where((m) => m.isQuit == 0).toList();
+      if (activeMembers.isNotEmpty) {
+        globalUtil.addGroupMembers(widget.groupId, activeMembers);
+        final recipientCount = activeMembers.length > 1
+            ? activeMembers.length - 1
+            : 0;
+        if (recipientCount > 0) {
+          for (final msg in globalUtil.getChatRecords(_conversationKey)) {
+            if (msg.isMe && !msg.isPrivacy && msg.groupRecipientCount <= 0) {
+              msg.groupRecipientCount = recipientCount;
+            }
+          }
+        }
         if (mounted) {
-          setState(() => _currentMemberCount = members.length);
+          setState(() => _currentMemberCount = activeMembers.length);
         }
       }
 
@@ -1106,6 +1163,7 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
           _isCurrentUserMuted = currentUserMuted;
           if (currentUserMuted) {
             _isMoreActionsVisible = false;
+            _isEmojiPanelVisible = false;
             _pendingQuote = null;
             _textFieldFocusNode.unfocus();
           }
@@ -1145,6 +1203,7 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
     _videoUploadCancelToken?.cancel('群聊页面已关闭');
     _audioUploadCancelToken?.cancel('群聊页面已关闭');
     _fileUploadCancelToken?.cancel('群聊页面已关闭');
+    _effectController.dispose();
     _textFieldFocusNode.removeListener(_handleComposerFocusChanged);
     _textController.dispose();
     _textFieldFocusNode.dispose();
@@ -1169,8 +1228,11 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
   bool _isComposing = false;
 
   Future<void> _showMediaTypePicker(ImageSource source) async {
-    if (_isMoreActionsVisible && mounted) {
-      setState(() => _isMoreActionsVisible = false);
+    if ((_isMoreActionsVisible || _isEmojiPanelVisible) && mounted) {
+      setState(() {
+        _isMoreActionsVisible = false;
+        _isEmojiPanelVisible = false;
+      });
     }
     final mediaType = await showChatMediaPicker(
       context,
@@ -1187,7 +1249,71 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
 
   void _toggleMoreActions() {
     dismissChatKeyboard(context, _textFieldFocusNode);
-    setState(() => _isMoreActionsVisible = !_isMoreActionsVisible);
+    setState(() {
+      _isEmojiPanelVisible = false;
+      _isMoreActionsVisible = !_isMoreActionsVisible;
+    });
+  }
+
+  void _toggleEmojiPanel() {
+    if (_isEmojiPanelVisible) {
+      setState(() => _isEmojiPanelVisible = false);
+      _textFieldFocusNode.requestFocus();
+    } else {
+      dismissChatKeyboard(context, _textFieldFocusNode);
+      setState(() {
+        _isMoreActionsVisible = false;
+        _isEmojiPanelVisible = true;
+      });
+    }
+  }
+
+  void _insertEmoji(String emoji) {
+    final text = _textController.text;
+    final selection = _textController.selection;
+    final start = selection.isValid ? selection.start : text.length;
+    final end = selection.isValid ? selection.end : text.length;
+    final updated = text.replaceRange(start, end, emoji);
+    _textController.value = TextEditingValue(
+      text: updated,
+      selection: TextSelection.collapsed(offset: start + emoji.length),
+    );
+    _handleComposerChanged(updated);
+  }
+
+  void _deleteLastEmojiOrChar() {
+    final text = _textController.text;
+    if (text.isEmpty) return;
+    final selection = _textController.selection;
+    if (selection.isValid && !selection.isCollapsed) {
+      final updated = text.replaceRange(selection.start, selection.end, '');
+      _textController.value = TextEditingValue(
+        text: updated,
+        selection: TextSelection.collapsed(offset: selection.start),
+      );
+      _handleComposerChanged(updated);
+      return;
+    }
+    final cursor = selection.isValid ? selection.baseOffset : text.length;
+    if (cursor <= 0) return;
+    final before = text.substring(0, cursor);
+    final after = text.substring(cursor);
+    final shortened = before.characters.skipLast(1).toString();
+    final updated = '$shortened$after';
+    _textController.value = TextEditingValue(
+      text: updated,
+      selection: TextSelection.collapsed(offset: shortened.length),
+    );
+    _handleComposerChanged(updated);
+  }
+
+  void _sendEffectSticker(ChatEffectSticker sticker) {
+    if (_isCurrentUserMuted) return;
+    if (_isEmojiPanelVisible) {
+      setState(() => _isEmojiPanelVisible = false);
+    }
+    _handleSubmitted(sticker.wireToken);
+    _effectController.play(sticker, force: true);
   }
 
   Future<void> _fillCurrentLocationDraft() async {
@@ -1336,119 +1462,143 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
+    final backTooltip = MaterialLocalizations.of(context).backButtonTooltip;
     return Scaffold(
-      backgroundColor: context.appPageBackground,
-      appBar: AppBar(
-        centerTitle: true,
-        titleSpacing: 0,
-        leadingWidth: 96,
-        leading: Align(
-          alignment: Alignment.centerLeft,
-          child: SizedBox(
-            width: 56,
-            child: AppBackButton(
-              onPressed: () {
-                Navigator.pop(context);
-              },
-            ),
-          ),
-        ),
-        title: Text.rich(
-          TextSpan(
-            text: _currentGroupName,
+      backgroundColor: palette.pageBg,
+      body: ChatEffectStage(
+        controller: _effectController,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            // 点击空白区域隐藏键盘
+            dismissChatKeyboard(context, _textFieldFocusNode);
+            if (_isMoreActionsVisible || _isEmojiPanelVisible) {
+              setState(() {
+                _isMoreActionsVisible = false;
+                _isEmojiPanelVisible = false;
+              });
+            }
+          },
+          child: ChatBackground(
+            group: widget.groupId,
+          child: Column(
             children: [
-              if (_currentMemberCount != null)
-                TextSpan(
-                  text: ' (${_currentMemberCount!})',
-                  style: TextStyle(
-                    color: context.appTextSecondary,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w500,
+              Container(
+                decoration: BoxDecoration(
+                  color: palette.pageBg.withValues(
+                    alpha: palette.isDark ? 0.62 : 0.56,
+                  ),
+                  border: Border(
+                    bottom: BorderSide(
+                      color: palette.glassCardBorder.withValues(
+                        alpha: palette.isDark ? 0.55 : 0.72,
+                      ),
+                      width: 0.8,
+                    ),
                   ),
                 ),
-            ],
-          ),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: context.appTextPrimary,
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0.2,
-          ),
-        ),
-        backgroundColor: context.appSurface,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Divider(height: 1, color: context.appDivider),
-        ),
-        actions: [
-          IconButton(
-            key: const ValueKey('group_video_call_button'),
-            tooltip: '群视频通话',
-            icon: Icon(
-              Icons.videocam_outlined,
-              color: context.appTextPrimary,
-              size: 25,
-            ),
-            onPressed: () async {
-              final started = await CallCoordinator.instance.startGroupCall(
-                groupId: widget.groupId,
-                groupName: _currentGroupName,
-              );
-              if (!started && context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('当前无法发起群视频，请检查网络或结束现有通话')),
-                );
-              }
-            },
-          ),
-          IconButton(
-            key: const ValueKey('group_settings_button'),
-            tooltip: '群聊设置',
-            icon: Icon(
-              Icons.more_vert_rounded,
-              color: context.appTextPrimary,
-              size: 25,
-            ),
-            onPressed: () async {
-              // 进入群聊设置页面
-              final deleted = await Navigator.pushNamed(
-                context,
-                '/groupChatSettings',
-                arguments: {
-                  'groupId': widget.groupId.toString(),
-                  'groupName': _currentGroupName,
-                },
-              );
-              if (deleted == true && mounted) {
-                await _handleGroupHistoryDeleted({
-                  'groupId': widget.groupId,
-                  'message': '群聊记录已删除',
-                });
-              }
-            },
-          ),
-        ],
-      ),
-      body: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          // 点击空白区域隐藏键盘
-          dismissChatKeyboard(context, _textFieldFocusNode);
-          if (_isMoreActionsVisible) {
-            setState(() => _isMoreActionsVisible = false);
-          }
-        },
-        child: ChatBackground(
-          child: Column(
-            //聊天气泡
-            children: [
+                child: SafeArea(
+                  bottom: false,
+                  child: SizedBox(
+                    height: 56,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Row(
+                        children: [
+                          _buildGlassCircleAction(
+                            palette: palette,
+                            tooltip: backTooltip,
+                            icon: Icons.arrow_back_ios_new_rounded,
+                            iconSize: 16,
+                            onTap: () => Navigator.pop(context),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Center(
+                              child: Text.rich(
+                                TextSpan(
+                                  text: _currentGroupName,
+                                  children: [
+                                    if (_currentMemberCount != null)
+                                      TextSpan(
+                                        text: ' (${_currentMemberCount!})',
+                                        style: TextStyle(
+                                          color: palette.accentIcon,
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: palette.textPrimary,
+                                  fontSize: 16.5,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: 0.2,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          _buildGlassCircleAction(
+                            key: const ValueKey('group_video_call_button'),
+                            palette: palette,
+                            tooltip: '群视频通话',
+                            icon: Icons.videocam_outlined,
+                            themedIcon: ShopThemedIconKind.videoCall,
+                            iconSize: 21,
+                            onTap: () async {
+                              final started = await CallCoordinator.instance
+                                  .startGroupCall(
+                                    groupId: widget.groupId,
+                                    groupName: _currentGroupName,
+                                  );
+                              if (!started && context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('当前无法发起群视频，请检查网络或结束现有通话'),
+                                  ),
+                                );
+                              }
+                            },
+                          ),
+                          const SizedBox(width: 8),
+                          _buildGlassCircleAction(
+                            key: const ValueKey('group_settings_button'),
+                            palette: palette,
+                            tooltip: '群聊设置',
+                            icon: Icons.more_horiz_rounded,
+                            themedIcon: ShopThemedIconKind.groupMenu,
+                            iconSize: 21,
+                            onTap: () async {
+                              final deleted = await Navigator.pushNamed(
+                                context,
+                                '/groupChatSettings',
+                                arguments: {
+                                  'groupId': widget.groupId.toString(),
+                                  'groupName': _currentGroupName,
+                                },
+                              );
+                              if (deleted == true && mounted) {
+                                await _handleGroupHistoryDeleted({
+                                  'groupId': widget.groupId,
+                                  'message': '群聊记录已删除',
+                                });
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
               Expanded(
                 child: TopAlignedReversedList(
-                  padding: const EdgeInsets.fromLTRB(4, 12, 4, 16),
+                  padding: const EdgeInsets.fromLTRB(4, 12, 4, 14),
                   controller: _scrollController,
                   onLoadOlder: _loadMoreChatRecords,
                   // 使用当前聊天群的全局消息列表，如果不存在则使用空列表
@@ -1466,9 +1616,15 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
                     final previous = sourceIndex > 0
                         ? groupMessages[sourceIndex - 1]
                         : null;
-                    final members = globalUtil.getGroupMembers(widget.groupId);
+                    final members = globalUtil
+                        .getGroupMembers(widget.groupId)
+                        .where((m) => m.isQuit == 0)
+                        .toList();
+                    final effectiveMemberCount = members.isNotEmpty
+                        ? members.length
+                        : (_currentMemberCount ?? 0);
                     final unreadCount = message.groupUnreadCount(
-                      members.length,
+                      effectiveMemberCount,
                     );
                     return Column(
                       children: [
@@ -1492,49 +1648,130 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
                             },
                           )
                         else
-                          GroupMessageBubble(
-                            message: message,
-                            currentUserAvatar: globalUtil.userInfoModel.avatar,
-                            onReadStatusTap: () {
-                              _showReadStatusList(message);
-                            },
-                            unreadCount: unreadCount,
-                            groupMembers: members,
-                            localVideoPath: _localVideoPaths[message.msgId],
-                            videoUploadProgress:
-                                _videoMessageProgress[message.msgId],
-                            videoUploadFailed: _failedVideoMessageIds.contains(
-                              message.msgId,
+                          JadeMessageEntrance(
+                            key: ValueKey('group-msg-enter-${message.msgId}'),
+                            animate: message.timestamp >= _openedAtMs,
+                            isMe: message.isMe,
+                            child: GroupMessageBubble(
+                              message: message,
+                              currentUserAvatar:
+                                  globalUtil.userInfoModel.avatar,
+                              onReadStatusTap: () {
+                                _showReadStatusList(message);
+                              },
+                              unreadCount: unreadCount,
+                              groupMembers: members,
+                              localVideoPath: _localVideoPaths[message.msgId],
+                              videoUploadProgress:
+                                  _videoMessageProgress[message.msgId],
+                              videoUploadSpeed: _videoMessageSpeed[message.msgId]
+                                  ?.bytesPerSecond,
+                              videoUploadFailed: _failedVideoMessageIds
+                                  .contains(message.msgId),
+                              fileUploadProgress:
+                                  _fileMessageProgress[message.msgId],
+                              fileUploadSpeed: _fileMessageSpeed[message.msgId]
+                                  ?.bytesPerSecond,
+                              fileUploadFailed: _failedFileMessageIds.contains(
+                                message.msgId,
+                              ),
+                              onDelete: () => _deleteLocalMessage(message),
+                              onQuote: () => _quoteMessage(message),
+                              onMention: _mentionMember,
+                              onReplayEffect: (sticker) =>
+                                  _effectController.play(sticker, force: true),
                             ),
-                            fileUploadProgress:
-                                _fileMessageProgress[message.msgId],
-                            fileUploadFailed: _failedFileMessageIds.contains(
-                              message.msgId,
-                            ),
-                            onDelete: () => _deleteLocalMessage(message),
-                            onQuote: () => _quoteMessage(message),
-                            onMention: _mentionMember,
                           ),
                       ],
                     );
                   },
                 ),
               ),
-              Divider(height: 1, color: context.appDivider),
               if (_isCurrentUserMuted)
                 _buildMutedComposer()
               else
                 ChatComposerPanel(
                   composer: _buildTextComposer(),
-                  moreActionsVisible: _isMoreActionsVisible,
-                  moreActions: ChatMoreActionsSheet(
-                    pointsLabel: _privacy.enabled ? null : '星贝福袋',
-                    onSelected: (action) {
-                      unawaited(_handleMoreAction(action));
-                    },
-                  ),
+                  moreActionsVisible:
+                      _isMoreActionsVisible || _isEmojiPanelVisible,
+                  moreActions: _isEmojiPanelVisible
+                      ? ChatEmojiPanel(
+                          onEmojiSelected: _insertEmoji,
+                          onBackspace: _deleteLastEmojiOrChar,
+                          onEffectSelected: _sendEffectSticker,
+                        )
+                      : ChatMoreActionsSheet(
+                          pointsLabel: _privacy.enabled ? null : '星贝福袋',
+                          onSelected: (action) {
+                            unawaited(_handleMoreAction(action));
+                          },
+                        ),
                 ),
             ],
+          ),
+        ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGlassCircleAction({
+    Key? key,
+    required JadeGlassPalette palette,
+    required String tooltip,
+    required IconData icon,
+    ShopThemedIconKind? themedIcon,
+    required double iconSize,
+    required VoidCallback onTap,
+  }) {
+    final skin = ShopSkin.of(context);
+    final hasSuite = skin.suite > 0;
+    final accent = skin.spec.accent(palette.isDark);
+    return Semantics(
+      button: true,
+      label: tooltip,
+      child: Tooltip(
+        message: tooltip,
+        child: Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            color: palette.glassCardBg,
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: hasSuite
+                  ? accent.withValues(alpha: palette.isDark ? 0.52 : 0.34)
+                  : palette.glassCardBorder,
+              width: 1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: hasSuite
+                    ? accent.withValues(alpha: palette.isDark ? 0.24 : 0.14)
+                    : palette.glassShadow,
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Material(
+            color: Colors.transparent,
+            shape: const CircleBorder(),
+            child: InkWell(
+              key: key,
+              customBorder: const CircleBorder(),
+              onTap: onTap,
+              child: Center(
+                child: themedIcon != null
+                    ? ShopThemedIcon(
+                        kind: themedIcon,
+                        fallback: icon,
+                        size: iconSize,
+                        color: hasSuite ? accent : palette.textPrimary,
+                      )
+                    : Icon(icon, size: iconSize, color: palette.textPrimary),
+              ),
+            ),
           ),
         ),
       ),
@@ -1542,14 +1779,28 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
   }
 
   Widget _buildTextComposer() {
+    final palette = JadeGlassPalette.of(context);
     return Container(
-      margin: const EdgeInsets.fromLTRB(12, 7, 6, 7),
+      margin: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+      padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
+      decoration: BoxDecoration(
+        color: palette.glassCardBg,
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(color: palette.glassCardBorder, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: palette.glassShadow,
+            blurRadius: 20,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (_pendingQuote != null)
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
               child: QuoteComposerPreview(
                 quote: _pendingQuote!,
                 onClose: () => setState(() => _pendingQuote = null),
@@ -1574,6 +1825,8 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
                 : _isUploadingFile && _fileUploadProgress > 0
                 ? _fileUploadProgress
                 : null,
+            onEmoji: _toggleEmojiPanel,
+            emojiPanelVisible: _isEmojiPanelVisible,
             onMedia: () => _showMediaTypePicker(ImageSource.gallery),
             onMore: _toggleMoreActions,
             onSend: () => _handleSubmitted(_textController.text),
@@ -1584,26 +1837,29 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
   }
 
   Widget _buildMutedComposer() {
+    final palette = JadeGlassPalette.of(context);
     return SafeArea(
       top: false,
-      child: Container(
-        width: double.infinity,
-        color: context.appSurface,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.notifications_off_outlined,
-              size: 20,
-              color: context.appTextSecondary,
-            ),
-            const SizedBox(width: 8),
-            Text(
-              '您已被群主/管理员禁言',
-              style: TextStyle(color: context.appTextSecondary, fontSize: 15),
-            ),
-          ],
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+        child: JadeGlassCard(
+          radius: 24,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                Icons.notifications_off_outlined,
+                size: 19,
+                color: palette.textSecondary,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '您已被群主/管理员禁言',
+                style: TextStyle(color: palette.textSecondary, fontSize: 14.5),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1675,7 +1931,7 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
       }
     } catch (error) {
       if (error is! DioException || !CancelToken.isCancel(error)) {
-        _showVoiceError('语音发送失败，请稍后重试');
+        _showVoiceError(uploadFailure(error, '语音发送失败，请稍后重试'));
       }
     } finally {
       _audioUploadCancelToken = null;
@@ -1810,101 +2066,39 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
     return GlobalUtil.formatChatTimestamp(timestamp);
   }
 
-  String _formatReadTime(int timestamp) {
-    if (timestamp <= 0) {
-      return '--:--:--';
-    }
-    final normalizedTimestamp = timestamp < 1000000000000
-        ? timestamp * 1000
-        : timestamp;
-    final dateTime = DateTime.fromMillisecondsSinceEpoch(normalizedTimestamp);
-    return '${dateTime.hour.toString().padLeft(2, '0')}:'
-        '${dateTime.minute.toString().padLeft(2, '0')}:'
-        '${dateTime.second.toString().padLeft(2, '0')}';
-  }
-
   // 显示已读状态列表
   void _showReadStatusList(Message message) {
     final readTimes = message.groupReadTimes;
     if (readTimes == null) return;
-    final readUserIds = readTimes.keys.toList();
-    final unreadCount = message.groupUnreadCount(
-      GlobalUtil().getGroupMembers(widget.groupId).length,
-    );
-    final membersById = {
-      for (final member in GlobalUtil().getGroupMembers(widget.groupId))
-        member.userId: member,
-    };
-
-    showAppSheet<void>(
-      context: context,
-      builder: (context) => AppSheet(
-        title: const Text('消息阅读情况'),
-        content: Text('${readUserIds.length}人已读 · $unreadCount人未读'),
-        list: readUserIds.isEmpty
-            ? SliverList.list(children: const [Text('暂时还没有人已读')])
-            : SliverList.separated(
-                itemCount: readUserIds.length,
-                separatorBuilder: (_, _) =>
-                    const Divider(height: 1, indent: 52),
-                itemBuilder: (context, index) {
-                  final userId = readUserIds[index];
-                  final member = membersById[userId];
-                  final displayName =
-                      member?.groupNickName.trim().isNotEmpty == true
-                      ? member!.groupNickName.trim()
-                      : userId;
-                  final initial = displayName.isEmpty
-                      ? '?'
-                      : displayName.characters.first;
-                  String? avatarUrl;
-                  if (member != null) {
-                    try {
-                      avatarUrl = GlobalUtil().getImageURL(
-                        userId,
-                        member.avatar.trim().isEmpty
-                            ? 'head.jpg'
-                            : member.avatar.trim(),
-                      );
-                    } catch (error) {
-                      debugPrint('生成已读成员头像地址失败: $error');
-                    }
-                  }
-                  return ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: CircleAvatar(
-                      backgroundColor: Colors.grey[200],
-                      child: avatarUrl == null
-                          ? Text(initial)
-                          : ClipOval(
-                              child: PhotoPreview(
-                                image: AppImageCache.provider(avatarUrl),
-                                thumbnailSide: 128,
-                                maxDecodeSide: 256,
-                                width: 40,
-                                height: 40,
-                                errorBuilder: (_, _, _) =>
-                                    Center(child: Text(initial)),
-                              ),
-                            ),
-                    ),
-                    title: Text(displayName),
-                    subtitle: Text(
-                      [
-                        if (displayName != userId) userId,
-                        _formatReadTime(readTimes[userId] ?? 0),
-                      ].join(' · '),
-                    ),
-                  );
-                },
-              ),
-        actions: [
-          AppModalAction(
-            secondary: true,
-            onPressed: () => Navigator.pop(context),
-            child: const Text('关闭'),
-          ),
-        ],
+    final members = GlobalUtil()
+        .getGroupMembers(widget.groupId)
+        .where((m) => m.isQuit == 0)
+        .toList();
+    final effectiveMemberCount = members.isNotEmpty
+        ? members.length
+        : (_currentMemberCount ?? 0);
+    final unreadCount = message.groupUnreadCount(effectiveMemberCount);
+    unawaited(
+      showGroupReadStatusSheet(
+        context: context,
+        readTimes: readTimes,
+        unreadUserIds: message.groupUnreadUserIds,
+        unreadCount: unreadCount,
+        members: members,
+        senderId: message.senderId,
+        resolveUnreadCount: (activeCount) =>
+            message.groupUnreadCount(activeCount),
+        loadMembers: () async {
+          final fresh = await getGroupMembers(widget.groupId);
+          final active = fresh.where((m) => m.isQuit == 0).toList();
+          if (active.isNotEmpty) {
+            GlobalUtil().addGroupMembers(widget.groupId, active);
+            if (mounted) {
+              setState(() => _currentMemberCount = active.length);
+            }
+          }
+          return active;
+        },
       ),
     );
   }
@@ -1979,12 +2173,15 @@ class GroupMessageBubble extends StatelessWidget {
   final List<GroupMemberModel> groupMembers;
   final String? localVideoPath;
   final double? videoUploadProgress;
+  final double? videoUploadSpeed;
   final bool videoUploadFailed;
   final double? fileUploadProgress;
+  final double? fileUploadSpeed;
   final bool fileUploadFailed;
   final VoidCallback onDelete;
   final VoidCallback onQuote;
   final void Function(String userId, String label) onMention;
+  final ValueChanged<ChatEffectSticker>? onReplayEffect;
   final globalUtil = GlobalUtil();
   final dio = Dio();
   // 静态缓存自己的头像 URL，用于避免重复加载
@@ -2004,12 +2201,15 @@ class GroupMessageBubble extends StatelessWidget {
     required this.groupMembers,
     this.localVideoPath,
     this.videoUploadProgress,
+    this.videoUploadSpeed,
     this.videoUploadFailed = false,
     this.fileUploadProgress,
+    this.fileUploadSpeed,
     this.fileUploadFailed = false,
     required this.onDelete,
     required this.onQuote,
     required this.onMention,
+    this.onReplayEffect,
   });
 
   Future<void> _showMessageActions(BuildContext context) async {
@@ -2033,6 +2233,16 @@ class GroupMessageBubble extends StatelessWidget {
           label: message.messageType == MessageType.file ? '保存文件' : '保存到本地',
           icon: Icons.download_rounded,
         ),
+      if (!message.isPrivacy &&
+          message.status != MessageStatus.sending &&
+          message.status != MessageStatus.failed &&
+          !fileUploadFailed &&
+          const {MessageType.image, MessageType.video, MessageType.file}.contains(message.messageType))
+        const MessageActionItem(
+          type: MessageActionType.drive,
+          label: '存入云盘',
+          icon: Icons.cloud_upload_outlined,
+        ),
       const MessageActionItem(
         type: MessageActionType.delete,
         label: '删除',
@@ -2052,6 +2262,16 @@ class GroupMessageBubble extends StatelessWidget {
     switch (action) {
       case MessageActionType.copy:
         await Clipboard.setData(ClipboardData(text: pointPreview(message.content)));
+      case MessageActionType.drive:
+        if (message.isPrivacy) return;
+        if (message.messageType == MessageType.file) {
+          final payload = ChatFilePayload.parse(message.content);
+          final owner = payload.ownerId.isNotEmpty ? payload.ownerId : message.senderId ?? globalUtil.userName ?? '';
+          await saveChatToDrive(context, globalUtil.getFileURL(owner, payload.storedName), payload.originalName);
+        } else {
+          final source = message.messageType == MessageType.image ? _resolveImageUrl() : _resolveVideoUrl();
+          await saveChatToDrive(context, source, Uri.tryParse(source)?.queryParameters[message.messageType == MessageType.image ? 'imageName' : 'videoName'] ?? message.content);
+        }
       case MessageActionType.save:
         await _saveMedia(context);
       case MessageActionType.delete:
@@ -2232,10 +2452,10 @@ class GroupMessageBubble extends StatelessWidget {
                   child: Container(
                     margin: EdgeInsets.only(right: 8.0),
                     padding: const EdgeInsets.all(2),
-                    child: UserAvatar(
+                    child: DressedAvatar(style: PeerLooks.slot(context, message.senderId, 3, mine: false), child: UserAvatar(
                       imageUrl: _getSenderAvatar() ?? '',
                       radius: 20,
-                    ),
+                    )),
                   ),
                 ),
               ],
@@ -2276,9 +2496,10 @@ class GroupMessageBubble extends StatelessWidget {
                         coverSource: localVideoPath == null
                             ? _resolveVideoCoverUrl()
                             : null,
-                        autoCacheRemote: !message.isPrivacy,
+                        cacheBeforePlay: !message.isPrivacy,
                         allowSave: !message.isPrivacy,
                         uploadProgress: videoUploadProgress,
+                        uploadSpeedBytesPerSecond: videoUploadSpeed,
                         uploadFailed: videoUploadFailed,
                       ),
                       MessageType.audio => AppVoiceMessage(
@@ -2299,6 +2520,14 @@ class GroupMessageBubble extends StatelessWidget {
                         payload: VoiceMessagePayload.parse(message.content),
                         isMe: message.isMe,
                         cacheEnabled: !message.isPrivacy,
+                        bubbleStyle: message.isPrivacy
+                            ? 0
+                            : PeerLooks.slot(
+                                context,
+                                message.senderId,
+                                2,
+                                mine: message.isMe,
+                              ),
                         onDelete: onDelete,
                         onQuote: onQuote,
                       ),
@@ -2310,6 +2539,7 @@ class GroupMessageBubble extends StatelessWidget {
                             message.senderId ?? globalUtil.userName ?? '',
                         payload: ChatFilePayload.parse(message.content),
                         uploadProgress: fileUploadProgress,
+                        uploadSpeedBytesPerSecond: fileUploadSpeed,
                         uploadFailed: fileUploadFailed,
                       ),
                       _ => _buildImageBubble(context),
@@ -2342,10 +2572,10 @@ class GroupMessageBubble extends StatelessWidget {
               if (message.isMe) ...[
                 Container(
                   margin: EdgeInsets.only(left: 8.0),
-                  child: UserAvatar(
+                  child: DressedAvatar(style: PeerLooks.slot(context, message.senderId, 3, mine: true), child: UserAvatar(
                     imageUrl: _getSelfAvatar() ?? '',
                     radius: 20,
-                  ),
+                  )),
                 ),
               ],
             ],
@@ -2368,9 +2598,9 @@ class GroupMessageBubble extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 4, right: 50),
                 child: Text(
                   '${message.groupReadTimes!.length}人已读 · $unreadCount人未读',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 10.5,
-                    color: AppColors.primary,
+                    color: JadeGlassPalette.of(context).accentIcon,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
@@ -2395,59 +2625,114 @@ class GroupMessageBubble extends StatelessWidget {
 
   // 构建文本气泡
   Widget _buildTextBubble(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     final pointsCard = PointMessageCard.parse(message, group: true);
     if (pointsCard != null) return pointsCard;
+    if (isDriveCard(message.content)) return DriveCard(message.content);
+    if (isPlanCard(message.content)) return PlanCard(message.content);
     final invite = GameInvite.parse(message.content);
     if (invite != null) {
       return GameInviteCard(invite, privateInvite: message.isPrivacy);
     }
-    final normalBubbleColor = message.isMe
-        ? AppColors.primary
-        : context.appSurface;
-    final bubbleColor = message.isPrivacy
-        ? Color.alphaBlend(
-            Colors.black.withValues(alpha: message.isMe ? .28 : .14),
-            normalBubbleColor,
+    final effectSticker = ChatEffectSticker.parse(message.content);
+    if (effectSticker != null) {
+      return ChatEffectStickerBubble(
+        sticker: effectSticker,
+        isMe: message.isMe,
+        onReplay: () => onReplayEffect?.call(effectSticker),
+      );
+    }
+    final custom = message.isPrivacy ? 0 :
+        PeerLooks.slot(context, message.senderId, 2, mine: message.isMe);
+    final skin = ShopSkin.of(context);
+    final incomingBg = skin.suite != 0
+        ? palette.glassCardBg
+        : palette.isDark
+        ? const Color(0xDC182520)
+        : const Color(0xEBFFFFFF);
+    final defaultSentColors = skin.suite != 0
+        ? [skin.spec.accentLight, skin.spec.accentEndLight]
+        : const [Color(0xFF07C160), Color(0xFF10B981)];
+    final bubbleColor = message.isMe
+        ? (message.isPrivacy
+              ? const Color(0xFF067A40)
+              : defaultSentColors.last)
+        : (message.isPrivacy
+              ? Color.alphaBlend(
+                  Colors.black.withValues(alpha: 0.12),
+                  incomingBg,
+                )
+              : incomingBg);
+    final bubbleGradient = message.isMe
+        ? LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: message.isPrivacy
+                ? const [Color(0xFF066B39), Color(0xFF0B825B)]
+                : defaultSentColors,
           )
-        : normalBubbleColor;
-    final textColor = message.isMe ? Colors.white : context.appTextPrimary;
+        : null;
+    final bubbleBorder = message.isMe
+        ? null
+        : Border.all(color: palette.glassCardBorder, width: 1);
+    final bubbleShadow = message.isMe
+        ? [
+            BoxShadow(
+              color: defaultSentColors.first.withValues(alpha: 0.22),
+              blurRadius: 14,
+              offset: const Offset(0, 5),
+            ),
+          ]
+        : [
+            BoxShadow(
+              color: palette.glassShadow,
+              blurRadius: 14,
+              offset: const Offset(0, 4),
+            ),
+          ];
+    final textColor = message.isMe ? Colors.white : palette.textPrimary;
     final borderRadius = BorderRadius.only(
-      topLeft: Radius.circular(16),
-      topRight: Radius.circular(16),
-      bottomLeft: message.isMe ? Radius.circular(16) : Radius.circular(4),
-      bottomRight: message.isMe ? Radius.circular(4) : Radius.circular(16),
+      topLeft: const Radius.circular(18),
+      topRight: const Radius.circular(18),
+      bottomLeft: Radius.circular(message.isMe ? 18 : 5),
+      bottomRight: Radius.circular(message.isMe ? 5 : 18),
     );
     if (message.quote != null) {
       return QuotedTextMessageBubble(
         quote: message.quote!,
         text: message.content,
         bubbleColor: bubbleColor,
-        textColor: textColor,
+        gradient: custom == 0 ? bubbleGradient : LinearGradient(colors: StyledBubble.gradients[custom]),
+        border: bubbleBorder,
+        boxShadow: bubbleShadow,
+        textColor: custom == 0 ? textColor : StyledBubble.ink(custom),
         borderRadius: borderRadius,
         maxWidth: MediaQuery.of(context).size.width * 0.6,
       );
+    }
+    if (custom != 0) {
+      return StyledBubble(style: custom, mine: message.isMe,
+        maxWidth: MediaQuery.sizeOf(context).width * .6,
+        child: AppSelectableText(message.content, onDelete: onDelete, onQuote: onQuote,
+          style: TextStyle(color: StyledBubble.ink(custom), fontSize: 15.5, height: 1.38)));
     }
     return Container(
       constraints: BoxConstraints(
         maxWidth: MediaQuery.of(context).size.width * 0.6,
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10.5),
       decoration: BoxDecoration(
-        color: bubbleColor,
+        color: bubbleGradient == null ? bubbleColor : null,
+        gradient: bubbleGradient,
         borderRadius: borderRadius,
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x10000000),
-            blurRadius: 5,
-            offset: Offset(0, 2),
-          ),
-        ],
+        border: bubbleBorder,
+        boxShadow: bubbleShadow,
       ),
       child: AppSelectableText(
         message.content,
         onDelete: onDelete,
         onQuote: onQuote,
-        style: TextStyle(color: textColor, fontSize: 15.5, height: 1.35),
+        style: TextStyle(color: textColor, fontSize: 15.5, height: 1.38),
       ),
     );
   }
@@ -2459,10 +2744,10 @@ class GroupMessageBubble extends StatelessWidget {
       remoteUrl: _resolveImageUrl,
       maxWidth: MediaQuery.sizeOf(context).width * 0.6,
       borderRadius: BorderRadius.only(
-        topLeft: const Radius.circular(16),
-        topRight: const Radius.circular(16),
-        bottomLeft: Radius.circular(message.isMe ? 16 : 4),
-        bottomRight: Radius.circular(message.isMe ? 4 : 16),
+        topLeft: const Radius.circular(18),
+        topRight: const Radius.circular(18),
+        bottomLeft: Radius.circular(message.isMe ? 18 : 5),
+        bottomRight: Radius.circular(message.isMe ? 5 : 18),
       ),
     );
   }

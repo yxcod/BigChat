@@ -6,8 +6,10 @@ import 'package:image_picker/image_picker.dart';
 
 import '../documents/document_source.dart';
 import '../documents/preview.dart';
+import '../../app/theme/app_colors.dart';
 import '../../core/media/chat_file.dart';
 import '../../shared/widgets/app_video_player.dart';
+import '../../shared/widgets/jade_glass_scaffold.dart';
 import '../../utils/gloabl.dart';
 import '../privacy/application/privacy_settings_service.dart';
 import 'lan_history.dart';
@@ -210,50 +212,93 @@ class _LanPageState extends State<LanPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final accent = theme.colorScheme.primary;
-    return Scaffold(
-      appBar: AppBar(title: const Text('快速传输')),
+    final palette = JadeGlassPalette.of(context);
+    return JadeGlassPageScaffold(
+      title: '快速传输',
       body: SafeArea(
+        top: false,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(22, 22, 22, 30),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 30),
           children: [
-            Center(
-              child: CircleAvatar(
-                radius: 38,
-                backgroundColor: accent.withValues(alpha: .11),
-                child: Icon(
-                  Icons.wifi_tethering_rounded,
-                  size: 42,
-                  color: accent,
-                ),
+            JadeGlassCard(
+              radius: 24,
+              padding: const EdgeInsets.fromLTRB(20, 24, 20, 22),
+              child: Column(
+                children: [
+                  JadeGlassIconBox(
+                    icon: Icons.wifi_tethering_rounded,
+                    background: palette.emeraldTileBg,
+                    color: palette.accentIcon,
+                    size: 72,
+                    radius: 24,
+                    iconSize: 38,
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    widget.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: palette.softChipBg,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      '同一 Wi-Fi · 加密直传 · 仅存本机',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: palette.accentIcon,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 18),
-            Text(
-              widget.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.titleLarge,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '同一 Wi-Fi · 加密直传 · 仅存本机',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium,
-            ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 16),
             if (session == null) ...[
               if (error.isNotEmpty)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 14),
-                  child: Text(
-                    error,
-                    style: TextStyle(color: theme.colorScheme.error),
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: JadeGlassCard(
+                    radius: 16,
+                    padding: const EdgeInsets.all(14),
+                    child: Text(
+                      error,
+                      style: TextStyle(
+                        color: palette.dangerFg,
+                        fontSize: 13.5,
+                        height: 1.45,
+                      ),
+                    ),
                   ),
                 ),
               FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size.fromHeight(52),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  textStyle: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
                 onPressed: () => start('receive'),
                 icon: const Icon(Icons.download_rounded),
                 label: const Text('接收'),
@@ -264,81 +309,214 @@ class _LanPageState extends State<LanPage> {
                   for (final media in [true, false])
                     Expanded(
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 3),
-                        child: OutlinedButton.icon(
-                          onPressed: () => start(media ? 'media' : 'file'),
-                          icon: Icon(
-                            media
-                                ? Icons.photo_library_outlined
-                                : Icons.folder_outlined,
+                        padding: EdgeInsets.only(
+                          left: media ? 0 : 5,
+                          right: media ? 5 : 0,
+                        ),
+                        child: JadeGlassCard(
+                          radius: 18,
+                          child: Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              onTap: () => start(media ? 'media' : 'file'),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 14,
+                                  horizontal: 8,
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      media
+                                          ? Icons.photo_library_outlined
+                                          : Icons.folder_outlined,
+                                      size: 19,
+                                      color: palette.accentIcon,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Flexible(
+                                      child: Text(
+                                        media ? '照片 / 视频' : '文件',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: palette.textPrimary,
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                           ),
-                          label: Text(media ? '照片 / 视频' : '文件'),
                         ),
                       ),
                     ),
                 ],
               ),
-              const SizedBox(height: 20),
-              const Text('接收方先点「接收」，发送方再选择文件。请保持页面打开，核对两台手机上的数字一致后再确认。'),
-              if (PrivacySettingsService.instance.enabled)
-                const Text('隐私模式下，传输完成即开始销毁倒计时。'),
-              ExpansionTile(
-                tilePadding: EdgeInsets.zero,
-                title: const Text('手动连接'),
-                children: [
-                  TextField(
-                    controller: manual,
-                    autocorrect: false,
-                    decoration: const InputDecoration(
-                      labelText: '填写接收方地址后再选文件',
-                      hintText: '192.168.1.10:51234',
+              const SizedBox(height: 16),
+              JadeGlassCard(
+                radius: 20,
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '接收方先点「接收」，发送方再选择文件。请保持页面打开，核对两台手机上的数字一致后再确认。',
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: 13.5,
+                        height: 1.5,
+                      ),
                     ),
-                  ),
-                ],
+                    if (PrivacySettingsService.instance.enabled) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        '隐私模式下，传输完成即开始销毁倒计时。',
+                        style: TextStyle(
+                          color: palette.accentIcon,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 4),
+                    Divider(height: 1, color: palette.divider),
+                    Theme(
+                      data: Theme.of(
+                        context,
+                      ).copyWith(dividerColor: Colors.transparent),
+                      child: ExpansionTile(
+                        tilePadding: EdgeInsets.zero,
+                        iconColor: palette.accentIcon,
+                        collapsedIconColor: palette.textSecondary,
+                        title: Text(
+                          '手动连接',
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: TextField(
+                              controller: manual,
+                              autocorrect: false,
+                              style: TextStyle(color: palette.textPrimary),
+                              decoration: InputDecoration(
+                                labelText: '填写接收方地址后再选文件',
+                                hintText: '192.168.1.10:51234',
+                                filled: true,
+                                fillColor: palette.softChipBg,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                  borderSide: BorderSide.none,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ] else ...[
-              Text(
-                status,
-                textAlign: TextAlign.center,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 16),
-              if (code.isNotEmpty) ...[
-                Text(
-                  code,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: accent,
-                    fontSize: 36,
-                    letterSpacing: 5,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const Text('请与好友核对，数字不一致请取消', textAlign: TextAlign.center),
-                const SizedBox(height: 15),
-                FilledButton(
-                  onPressed: () {
-                    if (decision?.isCompleted == false) {
-                      decision!.complete(true);
-                    }
-                  },
-                  child: Text(receiving ? '一致，确认接收' : '一致，确认发送'),
-                ),
-              ] else ...[
-                LinearProgressIndicator(value: progress),
-                if (address.isNotEmpty && progress == null)
-                  Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Text(
-                      '手动连接地址\n$address',
+              JadeGlassCard(
+                radius: 22,
+                padding: const EdgeInsets.fromLTRB(18, 20, 18, 16),
+                child: Column(
+                  children: [
+                    Text(
+                      status,
                       textAlign: TextAlign.center,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
-                  ),
-              ],
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('取消传输'),
+                    const SizedBox(height: 16),
+                    if (code.isNotEmpty) ...[
+                      Text(
+                        code,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: palette.accentIcon,
+                          fontSize: 36,
+                          letterSpacing: 5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '请与好友核对，数字不一致请取消',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: palette.textSecondary,
+                          fontSize: 13,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.primary,
+                            foregroundColor: Colors.white,
+                            minimumSize: const Size.fromHeight(48),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                          ),
+                          onPressed: () {
+                            if (decision?.isCompleted == false) {
+                              decision!.complete(true);
+                            }
+                          },
+                          child: Text(receiving ? '一致，确认接收' : '一致，确认发送'),
+                        ),
+                      ),
+                    ] else ...[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: LinearProgressIndicator(
+                          value: progress,
+                          minHeight: 5,
+                          color: AppColors.primary,
+                          backgroundColor: palette.emeraldTileBg,
+                        ),
+                      ),
+                      if (address.isNotEmpty && progress == null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 14),
+                          child: Text(
+                            '手动连接地址\n$address',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: palette.textSecondary,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                    ],
+                    const SizedBox(height: 8),
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        foregroundColor: palette.dangerFg,
+                      ),
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('取消传输'),
+                    ),
+                  ],
+                ),
               ),
             ],
           ],

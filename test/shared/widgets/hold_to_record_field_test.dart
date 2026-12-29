@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_base/app/theme/app_theme.dart';
 import 'package:flutter_base/core/media/voice_message.dart';
+import 'package:flutter_base/features/star_shop/skin.dart';
+import 'package:flutter_base/shared/widgets/app_voice_message.dart';
 import 'package:flutter_base/shared/widgets/hold_to_record_field.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -141,5 +144,49 @@ void main() {
 
     await gesture.up();
     await tester.pump();
+  });
+
+  testWidgets('语音消息条同步套装气泡与主题配色，长按语音条兼容全部套装', (tester) async {
+    const payload = VoiceMessagePayload(
+      audioName: 'demo.m4a',
+      durationMs: 8000,
+      ownerId: 'me',
+    );
+    for (final suite in [0, 1, 2, 3, 4, 5]) {
+      final base = suite == 2 || suite == 4 ? AppTheme.dark : AppTheme.light;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ShopSkin(List.filled(5, suite)).apply(base),
+          home: Scaffold(
+            body: Column(
+              children: [
+                AppVoiceMessage(
+                  source: 'https://example.com/a.m4a',
+                  payload: payload,
+                  isMe: true,
+                  cacheEnabled: false,
+                  bubbleStyle: suite,
+                ),
+                AppVoiceMessage(
+                  source: 'https://example.com/b.m4a',
+                  payload: payload,
+                  isMe: false,
+                  cacheEnabled: false,
+                  bubbleStyle: 0,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      if (suite > 0) {
+        expect(find.byType(StyledBubble), findsOneWidget);
+      } else {
+        expect(find.byType(StyledBubble), findsNothing);
+      }
+      expect(find.text('8″'), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+    }
   });
 }

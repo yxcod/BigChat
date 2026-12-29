@@ -49,6 +49,16 @@ class ChatMessageMapper {
         .toSet();
     final isMe = record.senderId == currentUserId;
 
+    final unreadUserIds = isMe && record.hasUnreadersField
+        ? [
+            for (final reader in record.unreaders)
+              if (reader.userId.isNotEmpty &&
+                  reader.userId != currentUserId &&
+                  !readUserIds.contains(reader.userId))
+                reader.userId,
+          ]
+        : null;
+
     final extensions = MessageExtensions.fromExtendInfo(record.extendInfo);
     return Message(
       msgId: record.msgId,
@@ -63,6 +73,7 @@ class ChatMessageMapper {
                   reader.userId: reader.readTime,
             }
           : null,
+      groupUnreadUserIds: unreadUserIds,
       groupRecipientCount: isMe
           ? {
               ...readUserIds,
@@ -127,6 +138,9 @@ class ChatMessageMapper {
       isRead: message.isRead,
       groupReadTimes: message.senderId == currentUserId
           ? message.groupReadTimes
+          : null,
+      groupUnreadUserIds: message.senderId == currentUserId
+          ? message.groupUnreadUserIds
           : null,
       groupRecipientCount: message.senderId == currentUserId
           ? message.groupRecipientCount

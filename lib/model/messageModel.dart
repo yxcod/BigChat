@@ -1,4 +1,5 @@
 import 'package:flutter_base/features/points/point_message.dart';
+import '../features/chat_effects/domain/chat_effect_sticker.dart';
 import 'dart:convert';
 import '../core/parsing/json_value_parser.dart';
 
@@ -318,7 +319,8 @@ String messageQuotePreview(Message message) {
     MessageType.file => '[文件]',
     MessageType.location => '[位置]',
     MessageType.system => '[系统消息]',
-    MessageType.text => pointPreview(message.content.trim()),
+    MessageType.text =>
+        ChatEffectSticker.formatPreview(pointPreview(message.content.trim())),
   };
   if (value.length <= 48) return value;
   return '${value.substring(0, 48)}…';
@@ -405,6 +407,7 @@ class Message {
   bool isRead;
   // 仅普通群聊的发件人保存阅读详情。null 表示尚未收到名单。
   Map<String, int>? groupReadTimes;
+  List<String>? groupUnreadUserIds;
   int groupRecipientCount;
 
   bool recordGroupRead(String reader, int time) {
@@ -414,15 +417,26 @@ class Message {
     final previous = times[reader];
     if (previous != null && (previous > 0 || time <= 0)) return false;
     times[reader] = time;
+    groupUnreadUserIds?.remove(reader);
     isRead = true;
     return true;
   }
 
   int groupUnreadCount(int memberCount) {
+    final readSet = groupReadTimes?.keys.toSet() ?? const <String>{};
+    final explicitUnread =
+        groupUnreadUserIds
+            ?.where(
+              (id) => id.isNotEmpty && id != senderId && !readSet.contains(id),
+            )
+            .toSet()
+            .length ??
+        0;
     final recipients = groupRecipientCount > memberCount - 1
         ? groupRecipientCount
         : memberCount - 1;
-    final remaining = recipients - (groupReadTimes?.length ?? 0);
+    if (recipients <= 0 && explicitUnread > 0) return explicitUnread;
+    final remaining = recipients - readSet.length;
     return remaining > 0 ? remaining : 0;
   }
 
@@ -449,6 +463,7 @@ class Message {
     this.messageType = MessageType.text,
     this.status = MessageStatus.sent,
     this.groupReadTimes,
+    this.groupUnreadUserIds,
     this.groupRecipientCount = 0,
     this.senderId,
     int? timestamp,
@@ -470,6 +485,7 @@ class Message {
       time: time,
       isRead: isRead,
       groupReadTimes: groupReadTimes,
+      groupUnreadUserIds: groupUnreadUserIds,
       groupRecipientCount: groupRecipientCount,
       conversationId: conversationId,
       messageType: messageType,
@@ -498,6 +514,8 @@ class Message {
       'isRead': isRead,
       if (!isPrivacy && groupReadTimes != null) ...{
         'groupReadTimes': groupReadTimes,
+        if (groupUnreadUserIds != null)
+          'groupUnreadUserIds': groupUnreadUserIds,
         'groupRecipientCount': groupRecipientCount,
       },
       'status': status.index,
@@ -523,6 +541,13 @@ class Message {
       fallback: MessageStatus.sent,
     );
     final readers = JsonValueParser.mapValue(json['groupReadTimes']);
+    final rawUnreaders = json['groupUnreadUserIds'];
+    final unreadUserIds = rawUnreaders is List
+        ? rawUnreaders
+              .map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty)
+              .toList()
+        : null;
     return Message(
       msgId: JsonValueParser.intValue(json['msgId']),
       content: JsonValueParser.stringValue(json['content']),
@@ -535,6 +560,7 @@ class Message {
       groupReadTimes: readers?.map(
         (id, time) => MapEntry(id, JsonValueParser.intValue(time)),
       ),
+      groupUnreadUserIds: unreadUserIds,
       groupRecipientCount: JsonValueParser.intValue(
         json['groupRecipientCount'],
       ),

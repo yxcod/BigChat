@@ -1,3 +1,5 @@
+import '../../core/config/app_config.dart';
+
 class AndroidRelease {
   final List patches;
   Map<String, Object>? patchFor(int current) {
@@ -43,7 +45,7 @@ class AndroidRelease {
     this.minimum,
     this.patches,
   );
-  String get url => 'https://quanxinapp.com/android/$code.apk';
+  String get url => '${AppConfig.website}/android/$code.apk';
   bool newerThan(int current) => code > current;
   bool requiredFor(int current) => minimum > current;
 

@@ -1,4 +1,5 @@
 import '../../../model/messageModel.dart';
+import 'chat_attachment_upload.dart';
 
 class ChatStore {
   // Socket receipts can beat both the disk read and the history request.
@@ -151,6 +152,23 @@ class ChatStore {
       if (local != null &&
           local.isMe == message.isMe &&
           local.isPrivacy == message.isPrivacy &&
+          local.conversationId == message.conversationId) {
+        if (conversationId.startsWith('group:') &&
+            local.groupRecipientCount > message.groupRecipientCount) {
+          message.groupRecipientCount = local.groupRecipientCount;
+        }
+        if (conversationId.startsWith('group:') &&
+            message.groupUnreadUserIds == null &&
+            local.groupUnreadUserIds != null) {
+          final readKeys = message.groupReadTimes?.keys.toSet() ?? const {};
+          message.groupUnreadUserIds = local.groupUnreadUserIds!
+              .where((id) => !readKeys.contains(id))
+              .toList();
+        }
+      }
+      if (local != null &&
+          local.isMe == message.isMe &&
+          local.isPrivacy == message.isPrivacy &&
           local.conversationId == message.conversationId &&
           (local.isRead || local.status == MessageStatus.read)) {
         // A queued callback may have been lost at disconnect. Keep the local
@@ -169,6 +187,7 @@ class ChatStore {
             for (final entry in local.groupReadTimes!.entries) {
               if ((times[entry.key] ?? 0) == 0) times[entry.key] = entry.value;
             }
+            message.groupUnreadUserIds?.removeWhere(times.containsKey);
             if (local.groupRecipientCount > message.groupRecipientCount) {
               message.groupRecipientCount = local.groupRecipientCount;
             }
@@ -216,12 +235,17 @@ class ChatStore {
 
   void clearMessages(String conversationId) {
     _earlyReceipts.removeWhere((key) => key.$1 == conversationId);
-    _chatRecords.remove(conversationId);
+    for (final message
+        in _chatRecords.remove(conversationId) ?? const <Message>[]) {
+      ChatAttachmentUpload.of(message)?.cancel();
+    }
   }
 
   void clearAllMessages() {
     _earlyReceipts.clear();
-    _chatRecords.clear();
+    for (final peer in _chatRecords.keys.toList()) {
+      clearMessages(peer);
+    }
   }
 
   void markMessageAsRead(String conversationId, int messageId) {
@@ -248,8 +272,10 @@ class ChatStore {
   }
 
   void deleteMessage(String conversationId, int messageId) {
-    _chatRecords[conversationId]?.removeWhere(
-      (message) => message.msgId == messageId,
-    );
+    _chatRecords[conversationId]?.removeWhere((message) {
+      if (message.msgId != messageId) return false;
+      ChatAttachmentUpload.of(message)?.cancel();
+      return true;
+    });
   }
 }

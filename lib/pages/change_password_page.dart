@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
-import '../core/notifications/push_notification_service.dart';
 
 import '../api/getInfoAPI.dart';
-import '../app/theme/app_colors.dart';
-import '../app/theme/app_theme_context.dart';
+import '../core/notifications/push_notification_service.dart';
+import '../shared/widgets/jade_glass_scaffold.dart';
 import '../utils/WebSocketManager.dart';
 import '../utils/gloabl.dart';
 import '../utils/storageUtil.dart';
@@ -126,124 +125,190 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
     required Key key,
     required TextEditingController controller,
     required String hintText,
+    required IconData icon,
+    required Color iconBg,
+    required Color iconColor,
+    required JadeGlassPalette palette,
     FocusNode? focusNode,
     TextInputAction textInputAction = TextInputAction.next,
     VoidCallback? onSubmitted,
   }) {
-    return TextField(
-      key: key,
-      controller: controller,
-      focusNode: focusNode,
-      autofocus: focusNode != null,
-      obscureText: true,
-      enableSuggestions: false,
-      autocorrect: false,
-      textInputAction: textInputAction,
-      onSubmitted: (_) => onSubmitted?.call(),
-      decoration: InputDecoration(
-        hintText: hintText,
-        hintStyle: TextStyle(color: context.appTextSecondary),
-        border: InputBorder.none,
-        enabledBorder: InputBorder.none,
-        focusedBorder: InputBorder.none,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 17,
-        ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      child: Row(
+        children: [
+          JadeGlassIconBox(
+            icon: icon,
+            background: iconBg,
+            color: iconColor,
+            size: 36,
+            iconSize: 18,
+            radius: 11,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: TextField(
+              key: key,
+              controller: controller,
+              focusNode: focusNode,
+              autofocus: focusNode != null,
+              obscureText: true,
+              enableSuggestions: false,
+              autocorrect: false,
+              textInputAction: textInputAction,
+              onSubmitted: (_) => onSubmitted?.call(),
+              decoration: InputDecoration(
+                hintText: hintText,
+                hintStyle: TextStyle(
+                  color: palette.textSecondary,
+                  fontSize: 15.5,
+                ),
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              ),
+              style: TextStyle(color: palette.textPrimary, fontSize: 16),
+            ),
+          ),
+        ],
       ),
-      style: const TextStyle(fontSize: 17),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.appPageBackground,
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        backgroundColor: context.appSurface,
-        surfaceTintColor: context.appSurface,
-        elevation: 0,
-        centerTitle: true,
-        leadingWidth: 76,
-        leading: TextButton(
-          onPressed: _isSubmitting ? null : () => Navigator.pop(context),
-          child: Text(
-            '取消',
-            style: TextStyle(color: context.appTextPrimary, fontSize: 16),
-          ),
+    final palette = JadeGlassPalette.of(context);
+    return JadeGlassPageScaffold(
+      title: '修改密码',
+      leading: TextButton(
+        onPressed: _isSubmitting ? null : () => Navigator.pop(context),
+        style: TextButton.styleFrom(
+          foregroundColor: palette.textPrimary,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          minimumSize: const Size(48, 36),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
-        title: const Text('修改密码'),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: FilledButton(
-              key: const Key('change_password_complete_button'),
-              onPressed: _isSubmitting ? null : _submit,
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                foregroundColor: Colors.white,
-                minimumSize: const Size(58, 36),
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(6),
-                ),
-              ),
-              child: _isSubmitting
-                  ? const SizedBox.square(
-                      dimension: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
-                      ),
-                    )
-                  : const Text('完成'),
-            ),
+        child: Text(
+          '取消',
+          style: TextStyle(
+            color: palette.textPrimary,
+            fontSize: 15.5,
+            fontWeight: FontWeight.w500,
           ),
-        ],
-        bottom: const PreferredSize(
-          preferredSize: Size.fromHeight(0.5),
-          child: Divider(height: 0.5, thickness: 0.5),
         ),
       ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ColoredBox(
-            color: context.appSurface,
-            child: Column(
-              children: [
-                _passwordField(
-                  key: const Key('current_password_field'),
-                  controller: _currentPasswordController,
-                  focusNode: _currentPasswordFocusNode,
-                  hintText: '请输入当前密码',
-                ),
-                const Divider(height: 0.5, indent: 16),
-                _passwordField(
-                  key: const Key('new_password_field'),
-                  controller: _newPasswordController,
-                  hintText: '请输入新密码（不少于6位）',
-                ),
-                const Divider(height: 0.5, indent: 16),
-                _passwordField(
-                  key: const Key('confirm_password_field'),
-                  controller: _confirmPasswordController,
-                  hintText: '请再次输入新密码',
-                  textInputAction: TextInputAction.done,
-                  onSubmitted: _submit,
-                ),
-              ],
+      trailing: SizedBox(
+        height: 34,
+        child: FilledButton(
+          key: const Key('change_password_complete_button'),
+          onPressed: _isSubmitting ? null : _submit,
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFF10B981),
+            foregroundColor: Colors.white,
+            minimumSize: const Size(58, 34),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(17),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-            child: Text(
-              '密码修改成功后，需要使用新密码重新登录。',
-              style: TextStyle(color: context.appTextSecondary, fontSize: 13),
+          child: _isSubmitting
+              ? const SizedBox.square(
+                  dimension: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Text(
+                  '完成',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                ),
+        ),
+      ),
+      body: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          12,
+          10,
+          12,
+          MediaQuery.paddingOf(context).bottom + 24,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 2, 8, 8),
+              child: Text(
+                '账号安全',
+                style: TextStyle(
+                  color: palette.textSecondary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ),
-          ),
-        ],
+            JadeGlassCard(
+              radius: 20,
+              child: Column(
+                children: [
+                  _passwordField(
+                    key: const Key('current_password_field'),
+                    controller: _currentPasswordController,
+                    focusNode: _currentPasswordFocusNode,
+                    hintText: '请输入当前密码',
+                    icon: Icons.lock_outline_rounded,
+                    iconBg: palette.emeraldTileBg,
+                    iconColor: palette.accentIcon,
+                    palette: palette,
+                  ),
+                  Divider(
+                    height: 1,
+                    indent: 62,
+                    endIndent: 16,
+                    color: palette.divider,
+                  ),
+                  _passwordField(
+                    key: const Key('new_password_field'),
+                    controller: _newPasswordController,
+                    hintText: '请输入新密码（不少于6位）',
+                    icon: Icons.vpn_key_outlined,
+                    iconBg: palette.tealTileBg,
+                    iconColor: palette.tealIcon,
+                    palette: palette,
+                  ),
+                  Divider(
+                    height: 1,
+                    indent: 62,
+                    endIndent: 16,
+                    color: palette.divider,
+                  ),
+                  _passwordField(
+                    key: const Key('confirm_password_field'),
+                    controller: _confirmPasswordController,
+                    hintText: '请再次输入新密码',
+                    icon: Icons.verified_user_outlined,
+                    iconBg: palette.jadeTileBg,
+                    iconColor: palette.jadeIcon,
+                    palette: palette,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: _submit,
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
+              child: Text(
+                '密码修改成功后，需要使用新密码重新登录。',
+                style: TextStyle(
+                  color: palette.textSecondary,
+                  fontSize: 12.5,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

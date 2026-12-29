@@ -3,7 +3,7 @@ http://quanxinapp.com {
 }
 
 quanxinapp.com {
-	root * D:/BigChatRelease
+	root * C:/BigChatServer/BigChatRelease
 	header X-Content-Type-Options nosniff
 
 	@latest {
@@ -53,7 +53,7 @@ quanxinapp.com {
 		path / /index.html /icon.png /plane.webp /qr.png /main.css /main.js
 	}
 	handle @homepage {
-		root * D:/BigChatRelease/site
+		root * C:/BigChatServer/BigChatRelease/site
 		encode gzip
 		header {
 			Cache-Control "no-cache"

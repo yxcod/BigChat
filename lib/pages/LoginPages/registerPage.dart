@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app/theme/app_colors.dart';
-import '../../app/theme/app_theme_context.dart';
+import '../../shared/widgets/jade_glass_effects.dart';
+import '../../shared/widgets/jade_glass_scaffold.dart';
 import '../../shared/widgets/user_agreement_dialog.dart';
 import '../../utils/http.dart';
 
@@ -130,170 +131,193 @@ class _RegisterPageState extends State<RegisterPage> {
 
   @override
   Widget build(BuildContext context) {
-    final overlayStyle = context.isDarkMode
+    final palette = JadeGlassPalette.of(context);
+    final overlayStyle = palette.isDark
         ? SystemUiOverlayStyle.light
         : SystemUiOverlayStyle.dark;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: overlayStyle.copyWith(
         statusBarColor: Colors.transparent,
-        systemNavigationBarColor: context.appPageBackground,
+        systemNavigationBarColor: palette.pageBg,
       ),
       child: Scaffold(
-        backgroundColor: context.appPageBackground,
-        body: SafeArea(
-          child: LayoutBuilder(
-            builder: (context, constraints) => SingleChildScrollView(
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: constraints.maxHeight - 28,
-                ),
-                child: AutofillGroup(
-                  child: Form(
-                    key: _formKey,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: IconButton(
-                            key: const Key('register_back_button'),
-                            onPressed: _returnToLogin,
-                            padding: EdgeInsets.zero,
-                            alignment: Alignment.centerLeft,
-                            iconSize: 34,
-                            color: context.appTextPrimary,
-                            icon: const Icon(Icons.chevron_left_rounded),
-                          ),
-                        ),
-                        const SizedBox(height: 22),
-                        const _RegisterBrandMark(),
-                        const SizedBox(height: 22),
-                        Text(
-                          '创建账号',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: context.appTextPrimary,
-                            fontSize: 30,
-                            height: 1.15,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -0.4,
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        Text(
-                          '填写信息，开始使用全信',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: context.appTextSecondary,
-                            fontSize: 15,
-                          ),
-                        ),
-                        const SizedBox(height: 34),
-                        _buildFormCard(),
-                        const SizedBox(height: 12),
-                        AgreementConsent(
-                          prefix: 'register',
-                          accepted: _agreementAccepted,
-                          showError: _showConsentError,
-                          onChanged: (value) => setState(() {
-                            _agreementAccepted = value;
-                            _showConsentError = false;
-                          }),
-                        ),
-                        const SizedBox(height: 12),
-                        SizedBox(
-                          height: 52,
-                          child: ElevatedButton(
-                            key: const Key('register_submit_button'),
-                            onPressed: _isRegistering ? null : _register,
-                            style: ElevatedButton.styleFrom(
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
+        backgroundColor: palette.pageBg,
+        body: Stack(
+          children: [
+            Positioned.fill(child: JadeAmbientBackdrop(palette: palette)),
+            SafeArea(
+              child: LayoutBuilder(
+                builder: (context, constraints) => SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.fromLTRB(22, 10, 22, 24),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: (constraints.maxHeight - 34).clamp(0, 9999),
+                    ),
+                    child: AutofillGroup(
+                      child: Form(
+                        key: _formKey,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                  color: palette.glassCardBg,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: palette.glassCardBorder,
+                                    width: 1,
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: palette.glassShadow,
+                                      blurRadius: 12,
+                                      offset: const Offset(0, 4),
+                                    ),
+                                  ],
+                                ),
+                                child: IconButton(
+                                  key: const Key('register_back_button'),
+                                  onPressed: _returnToLogin,
+                                  padding: EdgeInsets.zero,
+                                  iconSize: 24,
+                                  color: palette.textPrimary,
+                                  icon: const Icon(Icons.chevron_left_rounded),
+                                ),
                               ),
                             ),
-                            child: _isRegistering
-                                ? const SizedBox(
-                                    width: 22,
-                                    height: 22,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.4,
-                                      color: Colors.white,
+                            const SizedBox(height: 18),
+                            const _RegisterBrandMark(),
+                            const SizedBox(height: 20),
+                            Text(
+                              '创建账号',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: palette.textPrimary,
+                                fontSize: 29,
+                                height: 1.15,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.4,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              '填写信息，开始使用全信',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: palette.textSecondary,
+                                fontSize: 14.5,
+                              ),
+                            ),
+                            const SizedBox(height: 30),
+                            _buildFormCard(palette),
+                            const SizedBox(height: 12),
+                            AgreementConsent(
+                              prefix: 'register',
+                              accepted: _agreementAccepted,
+                              showError: _showConsentError,
+                              onChanged: (value) => setState(() {
+                                _agreementAccepted = value;
+                                _showConsentError = false;
+                              }),
+                            ),
+                            const SizedBox(height: 14),
+                            SizedBox(
+                              height: 52,
+                              child: ElevatedButton(
+                                key: const Key('register_submit_button'),
+                                onPressed: _isRegistering ? null : _register,
+                                style: ElevatedButton.styleFrom(
+                                  elevation: 0,
+                                  backgroundColor: AppColors.primary,
+                                  foregroundColor: Colors.white,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(18),
+                                  ),
+                                ),
+                                child: _isRegistering
+                                    ? const SizedBox(
+                                        width: 22,
+                                        height: 22,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.4,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : const Text(
+                                        '注册',
+                                        style: TextStyle(
+                                          fontSize: 17,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                              ),
+                            ),
+                            const SizedBox(height: 13),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  '已有账号？',
+                                  style: TextStyle(
+                                    color: palette.textSecondary,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                                TextButton(
+                                  key: const Key('register_login_link'),
+                                  onPressed: _returnToLogin,
+                                  style: TextButton.styleFrom(
+                                    minimumSize: const Size(0, 40),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
                                     ),
-                                  )
-                                : const Text(
-                                    '注册',
+                                  ),
+                                  child: Text(
+                                    '立即登录',
                                     style: TextStyle(
-                                      fontSize: 17,
+                                      color: palette.accentIcon,
+                                      fontSize: 14,
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
-                          ),
-                        ),
-                        const SizedBox(height: 13),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              '已有账号？',
-                              style: TextStyle(
-                                color: context.appTextSecondary,
-                                fontSize: 14,
-                              ),
-                            ),
-                            TextButton(
-                              key: const Key('register_login_link'),
-                              onPressed: _returnToLogin,
-                              style: TextButton.styleFrom(
-                                minimumSize: const Size(0, 40),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 3,
                                 ),
-                              ),
-                              child: const Text(
-                                '立即登录',
-                                style: TextStyle(
-                                  color: AppColors.primary,
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
+                              ],
                             ),
                           ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildFormCard() {
+  Widget _buildFormCard(JadeGlassPalette palette) {
     return Container(
       key: const Key('register_form_card'),
       decoration: BoxDecoration(
-        color: context.appSurface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: context.isDarkMode ? context.appDivider : Colors.transparent,
-        ),
-        boxShadow: context.isDarkMode
-            ? null
-            : const [
-                BoxShadow(
-                  color: Color(0x0D000000),
-                  blurRadius: 24,
-                  offset: Offset(0, 8),
-                ),
-              ],
+        color: palette.glassCardBg,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: palette.glassCardBorder, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: palette.glassShadow,
+            blurRadius: 22,
+            offset: const Offset(0, 8),
+          ),
+        ],
       ),
       child: Column(
         children: [
@@ -309,7 +333,7 @@ class _RegisterPageState extends State<RegisterPage> {
             inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             validator: _validatePhone,
           ),
-          _RegisterDivider(color: context.appDivider),
+          _RegisterDivider(color: palette.divider),
           _RegisterField(
             key: const Key('register_password_field'),
             controller: _passwordController,
@@ -326,7 +350,7 @@ class _RegisterPageState extends State<RegisterPage> {
                   setState(() => _isPasswordVisible = !_isPasswordVisible),
             ),
           ),
-          _RegisterDivider(color: context.appDivider),
+          _RegisterDivider(color: palette.divider),
           _RegisterField(
             key: const Key('register_confirm_password_field'),
             controller: _confirmPasswordController,
@@ -356,16 +380,22 @@ class _RegisterBrandMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     return Center(
       child: Container(
-        width: 76,
-        height: 76,
+        width: 78,
+        height: 78,
         decoration: BoxDecoration(
-          color: AppColors.primary,
-          borderRadius: BorderRadius.circular(22),
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF07C160), Color(0xFF10B981)],
+          ),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: palette.glassCardBorder, width: 1.5),
           boxShadow: const [
             BoxShadow(
-              color: Color(0x2907C160),
+              color: Color(0x3307C160),
               blurRadius: 22,
               offset: Offset(0, 8),
             ),
@@ -374,7 +404,7 @@ class _RegisterBrandMark extends StatelessWidget {
         child: const Icon(
           Icons.chat_bubble_rounded,
           color: Colors.white,
-          size: 39,
+          size: 38,
         ),
       ),
     );
@@ -413,6 +443,7 @@ class _RegisterField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     return TextFormField(
       controller: controller,
       keyboardType: keyboardType,
@@ -422,18 +453,18 @@ class _RegisterField extends StatelessWidget {
       obscureText: obscureText,
       validator: validator,
       onFieldSubmitted: onFieldSubmitted,
-      style: TextStyle(color: context.appTextPrimary, fontSize: 16),
+      style: TextStyle(color: palette.textPrimary, fontSize: 16),
       decoration: InputDecoration(
         labelText: label,
         hintText: hint,
         floatingLabelBehavior: FloatingLabelBehavior.always,
         labelStyle: TextStyle(
-          color: context.appTextPrimary,
+          color: palette.textPrimary,
           fontSize: 15,
           fontWeight: FontWeight.w600,
         ),
-        hintStyle: TextStyle(color: context.appTextSecondary, fontSize: 14),
-        prefixIcon: Icon(icon, color: AppColors.primary, size: 23),
+        hintStyle: TextStyle(color: palette.textSecondary, fontSize: 14),
+        prefixIcon: Icon(icon, color: palette.accentIcon, size: 22),
         suffixIcon: suffix,
         border: InputBorder.none,
         enabledBorder: InputBorder.none,
@@ -453,7 +484,13 @@ class _RegisterDivider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Divider(height: 1, thickness: 1, indent: 56, color: color);
+    return Divider(
+      height: 1,
+      thickness: 1,
+      indent: 56,
+      endIndent: 16,
+      color: color,
+    );
   }
 }
 
@@ -465,9 +502,10 @@ class _VisibilityButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     return IconButton(
       onPressed: onPressed,
-      color: context.appTextSecondary,
+      color: palette.textSecondary,
       icon: Icon(
         visible ? Icons.visibility_rounded : Icons.visibility_off_rounded,
       ),

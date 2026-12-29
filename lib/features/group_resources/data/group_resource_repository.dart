@@ -1,3 +1,6 @@
+import 'dart:io';
+import '../../../core/media/video_media.dart';
+import '../../../core/network/large_transfer.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
@@ -75,34 +78,47 @@ class GroupResourceRepository {
     String? coverPath,
     ProgressCallback? onProgress,
   }) async {
+    final owner = _userName;
     final hasCover = coverPath != null && coverPath.isNotEmpty;
     final mediaFile = await MultipartFile.fromFile(
       path,
       filename: originalName,
     );
-    // Keep the established single-file upload contract. The video must not be
-    // rolled back just because a server version cannot yet accept its cover.
-    final response = await _http.upload(
-      '/api/group/resource/upload',
-      [mediaFile],
-      fieldName: 'file',
-      queryParameters: {
-        'groupId': groupId,
-        'userName': _userName,
-        'resourceType': type == GroupResourceType.file ? 1 : 2,
-      },
-      options: Options(
-        sendTimeout: const Duration(minutes: 20),
-        receiveTimeout: const Duration(minutes: 2),
-      ),
-      onSendProgress: (sent, total) {
-        if (!hasCover || total <= 0) {
-          onProgress?.call(sent, total);
-          return;
-        }
-        onProgress?.call((sent * 94 / 100).round(), total);
-      },
-    );
+    void progress(int sent, int total) {
+      onProgress?.call(
+        hasCover && total > 0 ? (sent * 94 / 100).round() : sent,
+        total,
+      );
+    }
+
+    final response =
+        mediaFile.length >= transferThreshold &&
+            (type == GroupResourceType.file ||
+                hasCover ||
+                isVideoPath(originalName))
+        ? await _http.transfers.upload(
+            file: File(path),
+            owner: owner,
+            name: originalName,
+            kind: type == GroupResourceType.file ? 'groupFile' : 'album',
+            groupId: groupId,
+            onProgress: progress,
+          )
+        : await _http.upload(
+            '/api/group/resource/upload',
+            [mediaFile],
+            fieldName: 'file',
+            queryParameters: {
+              'groupId': groupId,
+              'userName': owner,
+              'resourceType': type == GroupResourceType.file ? 1 : 2,
+            },
+            options: Options(
+              sendTimeout: const Duration(minutes: 20),
+              receiveTimeout: const Duration(minutes: 2),
+            ),
+            onSendProgress: progress,
+          );
     final data = response.data;
     if (data is! Map || data['code'] != 100) {
       throw Exception(data is Map ? data['message'] : '上传失败');
@@ -112,6 +128,7 @@ class GroupResourceRepository {
     var resource = GroupResource.fromJson(Map<String, dynamic>.from(uploaded));
     if (resource.id <= 0) throw Exception('服务器未返回有效资源ID');
 
+    if (_userName != owner) throw const TransferFailure('登录账号已变化，传输已停止');
     var coverUploaded = false;
     if (hasCover) {
       try {
@@ -125,7 +142,7 @@ class GroupResourceRepository {
           '/api/group/resource/cover/upload',
           [coverFile],
           fieldName: 'file',
-          queryParameters: {'resourceId': resource.id, 'userName': _userName},
+          queryParameters: {'resourceId': resource.id, 'userName': owner},
           options: Options(
             sendTimeout: const Duration(minutes: 1),
             receiveTimeout: const Duration(seconds: 30),
@@ -146,6 +163,7 @@ class GroupResourceRepository {
       onProgress?.call(1, 1);
     }
 
+    if (_userName != owner) throw const TransferFailure('登录账号已变化，传输已停止');
     final localPath = await _mediaCache.persistUpload(
       resource: resource,
       sourcePath: path,
@@ -169,8 +187,8 @@ class GroupResourceRepository {
       }
     }
     try {
-      final existing = _cache.load(_userName, groupId, type);
-      await _cache.save(_userName, groupId, type, [
+      final existing = _cache.load(owner, groupId, type);
+      await _cache.save(owner, groupId, type, [
         resource,
         ...existing.where((item) => item.id != resource.id),
       ]);

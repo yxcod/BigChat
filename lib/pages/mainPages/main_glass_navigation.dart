@@ -1,3 +1,5 @@
+import 'package:flutter_base/features/star_shop/skin.dart';
+import 'package:flutter_base/features/star_shop/themed_icons.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -172,6 +174,7 @@ class _MainGlassNavigationState extends State<MainGlassNavigation>
                                     _to,
                                     dark,
                                     rtl,
+                                    ShopSkin.of(context).suite,
                                   ),
                                 ),
                               ),
@@ -200,7 +203,9 @@ class _MainGlassNavigationState extends State<MainGlassNavigation>
     final selected = index == widget.currentIndex;
     final count = index == 0 ? widget.unreadCount : 0;
     final dot = index == 2 && widget.hasNewMoments;
-    final color = selected
+    final color = selected && ShopSkin.of(context).suite != 0
+        ? Theme.of(context).colorScheme.primary
+        : selected
         ? (context.isDarkMode
               ? const Color(0xFF63EEAC)
               : const Color(0xFF00854B))
@@ -229,10 +234,23 @@ class _MainGlassNavigationState extends State<MainGlassNavigation>
               clipBehavior: Clip.none,
               alignment: Alignment.center,
               children: [
-                CustomPaint(
-                  size: const Size(25, 25),
-                  painter: _TabGlyph(index, selected, color),
-                ),
+                if (ShopSkin.of(context).suite != 0)
+                  ShopThemedIcon(
+                    kind: const [
+                      ShopThemedIconKind.chat,
+                      ShopThemedIconKind.friends,
+                      ShopThemedIconKind.profile,
+                    ][index],
+                    fallback: Icons.circle,
+                    size: 25,
+                    color: color,
+                    active: selected,
+                  )
+                else
+                  CustomPaint(
+                    size: const Size(25, 25),
+                    painter: _TabGlyph(index, selected, color),
+                  ),
                 if (count > 0 || dot)
                   Positioned(
                     left: 22,
@@ -300,12 +318,13 @@ class _MainGlassNavigationState extends State<MainGlassNavigation>
 
 // 位置以单个入口的宽度为单位，横竖屏切换不改变动画进度。
 class _LensPainter extends CustomPainter {
-  _LensPainter(this.motion, this.from, this.to, this.dark, this.rtl)
+  _LensPainter(this.motion, this.from, this.to, this.dark, this.rtl, this.suite)
     : super(repaint: motion);
 
   final Animation<double> motion;
   final double from, to;
   final bool dark, rtl;
+  final int suite;
 
   static double position(double from, double to, double t) {
     final phase = ((t - .08) / .56).clamp(0.0, 1.0);
@@ -337,9 +356,18 @@ class _LensPainter extends CustomPainter {
       rect,
       Radius.circular(rect.height / 2),
     );
-    final mint = dark ? const Color(0xFF12593F) : const Color(0xFFC7F4DD);
+    final spec = ShopSkin.suiteSpec(suite);
+    final mint = suite != 0
+        ? Color.lerp(spec.lightBg, spec.accentLight, dark ? .78 : .18)!
+        : dark
+        ? const Color(0xFF12593F)
+        : const Color(0xFFC7F4DD);
     final shine = Colors.white.withValues(alpha: dark ? .40 : .94);
-    final edge = dark ? const Color(0xAC398C70) : const Color(0xD4EEFFF6);
+    final edge = suite != 0
+        ? spec.highlight
+        : dark
+        ? const Color(0xAC398C70)
+        : const Color(0xD4EEFFF6);
     canvas.drawRRect(
       lens,
       Paint()
@@ -381,7 +409,7 @@ class _LensPainter extends CustomPainter {
       if (phase <= 0 || phase >= 1) return;
       stroke
         ..strokeWidth = 2.2 - phase * 1.7
-        ..color = AppColors.primary.withValues(
+        ..color = (suite != 0 ? spec.accentLight : AppColors.primary).withValues(
           alpha: math.sin(phase * math.pi) * .60,
         );
       canvas.drawOval(
@@ -400,7 +428,7 @@ class _LensPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_LensPainter old) =>
-      old.from != from || old.to != to || old.dark != dark || old.rtl != rtl;
+      old.from != from || old.to != to || old.dark != dark || old.rtl != rtl || old.suite != suite;
 }
 
 class _TabGlyph extends CustomPainter {

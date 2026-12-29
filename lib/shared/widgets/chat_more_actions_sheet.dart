@@ -2,6 +2,9 @@ import 'star_shell.dart';
 import 'package:flutter/material.dart';
 
 import '../../app/theme/app_theme_context.dart';
+import '../../features/star_shop/skin.dart';
+import '../../features/star_shop/themed_icons.dart';
+import 'jade_glass_scaffold.dart';
 
 const chatChromeBackgroundColor = Colors.white;
 const chatChromeDividerColor = Color(0xFFE8E8E8);
@@ -30,6 +33,10 @@ class ChatMoreActionsSheet extends StatelessWidget {
     }
 
     final dark = context.isDarkMode;
+    final palette = JadeGlassPalette.of(context);
+    final skin = ShopSkin.of(context);
+    final spec = skin.spec;
+    final mist = dark ? spec.mistDark : spec.mistLight;
     final actions = [
       _GlassAction(
         '照片/视频',
@@ -40,11 +47,13 @@ class ChatMoreActionsSheet extends StatelessWidget {
         '拍摄',
         Icons.camera_alt_outlined,
         () => select(ChatMoreActionType.capture),
+        themedIcon: ShopThemedIconKind.camera,
       ),
       _GlassAction(
         '位置',
         Icons.location_on_outlined,
         () => select(ChatMoreActionType.location),
+        themedIcon: ShopThemedIconKind.nearby,
       ),
       _GlassAction(
         '文件',
@@ -66,17 +75,17 @@ class ChatMoreActionsSheet extends StatelessWidget {
         ),
     ];
     return Material(
-      color: context.appPageBackground,
+      color: palette.pageBg,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          border: Border(top: BorderSide(color: context.appDivider)),
+          border: Border(top: BorderSide(color: palette.glassCardBorder)),
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [
-              dark ? const Color(0xff18392f) : const Color(0xffd7f5e8),
-              context.appPageBackground,
-              dark ? const Color(0xff1c3043) : const Color(0xffdbeaf9),
+              mist.first,
+              palette.pageBg,
+              mist.last,
             ],
           ),
         ),
@@ -120,16 +129,26 @@ class ChatMoreActionsSheet extends StatelessWidget {
 }
 
 class _GlassAction extends StatelessWidget {
-  const _GlassAction(this.label, this.icon, this.onTap, {this.hint});
+  const _GlassAction(
+    this.label,
+    this.icon,
+    this.onTap, {
+    this.hint,
+    this.themedIcon,
+  });
 
   final String label;
   final IconData? icon;
   final VoidCallback onTap;
   final String? hint;
+  final ShopThemedIconKind? themedIcon;
 
   @override
   Widget build(BuildContext context) {
-    final dark = context.isDarkMode;
+    final palette = JadeGlassPalette.of(context);
+    final skin = ShopSkin.of(context);
+    final spec = skin.spec;
+    final dark = palette.isDark;
     return Semantics(
       button: true,
       hint: hint,
@@ -149,41 +168,58 @@ class _GlassAction extends StatelessWidget {
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     border: Border.all(
-                      color: dark
-                          ? const Color(0x42ffffff)
-                          : const Color(0xebffffff),
+                      color: skin.suite != 0
+                          ? spec.highlight.withValues(alpha: dark ? 0.36 : 0.65)
+                          : (dark
+                                ? const Color(0x42ffffff)
+                                : const Color(0xebffffff)),
+                      width: 1.1,
                     ),
                     gradient: LinearGradient(
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                       colors: dark
-                          ? const [
-                              Color(0xff50605e),
-                              Color(0xff263235),
-                              Color(0xff1c292c),
+                          ? [
+                              Color.alphaBlend(
+                                spec.accentDark.withValues(alpha: 0.20),
+                                spec.darkBg,
+                              ),
+                              Color.alphaBlend(
+                                spec.deep.withValues(alpha: 0.45),
+                                spec.darkBg,
+                              ),
                             ]
-                          : const [
+                          : [
                               Colors.white,
-                              Color(0xbdffffff),
-                              Color(0xb0e4f2ee),
+                              Color.alphaBlend(
+                                spec.lightBg.withValues(alpha: 0.72),
+                                Colors.white,
+                              ),
                             ],
                     ),
-                    boxShadow: const [
+                    boxShadow: [
                       BoxShadow(
-                        color: Color(0x14396855),
-                        blurRadius: 10,
-                        offset: Offset(0, 4),
+                        color: palette.glassShadow,
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
                       ),
                     ],
                   ),
                   child: icon == null
                       ? const Center(child: StarShell(size: 36, animate: true))
+                      : themedIcon != null
+                      ? Center(
+                          child: ShopThemedIcon(
+                            kind: themedIcon!,
+                            fallback: icon!,
+                            size: 27,
+                            color: palette.accentIcon,
+                          ),
+                        )
                       : Icon(
                           icon,
                           size: 28,
-                          color: dark
-                              ? const Color(0xff8cecc2)
-                              : const Color(0xff147357),
+                          color: palette.accentIcon,
                         ),
                 ),
                 const SizedBox(height: 8),

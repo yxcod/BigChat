@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../app/theme/app_colors.dart';
-import '../app/theme/app_theme_context.dart';
 import '../features/location/data/app_location_service.dart';
+import '../shared/widgets/jade_glass_scaffold.dart';
 
 typedef CityLocator = Future<String> Function();
 
@@ -98,90 +97,138 @@ class _RegionEditorPageState extends State<RegionEditorPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.appPageBackground,
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        backgroundColor: context.appSurface,
-        surfaceTintColor: context.appSurface,
-        elevation: 0,
-        centerTitle: true,
-        leadingWidth: 76,
-        leading: TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(
-            '取消',
-            style: TextStyle(color: context.appTextPrimary, fontSize: 16),
+    final palette = JadeGlassPalette.of(context);
+    return JadeGlassPageScaffold(
+      title: '设置地区',
+      leading: TextButton(
+        onPressed: () => Navigator.pop(context),
+        style: TextButton.styleFrom(
+          foregroundColor: palette.textPrimary,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          minimumSize: const Size(48, 36),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        child: Text(
+          '取消',
+          style: TextStyle(
+            color: palette.textPrimary,
+            fontSize: 15.5,
+            fontWeight: FontWeight.w500,
           ),
         ),
-        title: const Text('设置地区'),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: UnconstrainedBox(
-              child: SizedBox(
-                height: 32,
-                child: FilledButton(
-                  key: const Key('region_complete_button'),
-                  onPressed: _complete,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(7),
-                    ),
-                  ),
-                  child: const Text(
-                    '保存',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
       ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Material(
-            color: context.appSurface,
-            child: InkWell(
-              key: const Key('use_current_location_button'),
-              onTap: _isLocating ? null : _useCurrentLocation,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 15,
-                ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.my_location,
-                      color: AppColors.primary,
-                      size: 21,
+      trailing: SizedBox(
+        height: 32,
+        child: FilledButton(
+          key: const Key('region_complete_button'),
+          onPressed: _complete,
+          style: FilledButton.styleFrom(
+            backgroundColor: palette.accentIcon,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            minimumSize: const Size(56, 32),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+          ),
+          child: const Text(
+            '保存',
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          ),
+        ),
+      ),
+      body: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          12,
+          10,
+          12,
+          MediaQuery.paddingOf(context).bottom + 24,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            JadeGlassCard(
+              radius: 20,
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  key: const Key('use_current_location_button'),
+                  onTap: _isLocating ? null : _useCurrentLocation,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 14,
                     ),
-                    const SizedBox(width: 10),
-                    const Expanded(
-                      child: Text('使用当前位置', style: TextStyle(fontSize: 16)),
+                    child: Row(
+                      children: [
+                        JadeGlassIconBox(
+                          icon: Icons.my_location_rounded,
+                          background: palette.emeraldTileBg,
+                          color: palette.accentIcon,
+                          size: 40,
+                          iconSize: 20,
+                          radius: 12,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '使用当前位置',
+                                style: TextStyle(
+                                  color: palette.textPrimary,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '自动获取所在城市',
+                                style: TextStyle(
+                                  color: palette.textSecondary,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (_isLocating)
+                          SizedBox.square(
+                            dimension: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: palette.accentIcon,
+                            ),
+                          )
+                        else
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            color: palette.textSecondary,
+                            size: 22,
+                          ),
+                      ],
                     ),
-                    if (_isLocating)
-                      const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                  ],
+                  ),
                 ),
               ),
             ),
-          ),
-          const SizedBox(height: 12),
-          ColoredBox(
-            color: context.appSurface,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+            const SizedBox(height: 16),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 2, 8, 8),
+              child: Text(
+                '手动填写',
+                style: TextStyle(
+                  color: palette.textSecondary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            JadeGlassCard(
+              radius: 20,
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
               child: TextField(
                 key: const Key('region_manual_field'),
                 controller: _controller,
@@ -189,24 +236,35 @@ class _RegionEditorPageState extends State<RegionEditorPage> {
                 maxLength: 8,
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => _complete(),
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   hintText: '手动填写，例如：山东省 济南市',
+                  hintStyle: TextStyle(color: palette.textSecondary),
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
+                  counterStyle: TextStyle(
+                    color: palette.textSecondary,
+                    fontSize: 12,
+                  ),
                 ),
-                style: const TextStyle(fontSize: 17),
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 16.5,
+                ),
               ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-            child: Text(
-              '地区信息精确到市即可，不会保存具体街道位置。',
-              style: TextStyle(color: context.appTextSecondary, fontSize: 13),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 10, 8, 0),
+              child: Text(
+                '地区信息精确到市即可，不会保存具体街道位置。',
+                style: TextStyle(
+                  color: palette.textSecondary,
+                  fontSize: 12.5,
+                ),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

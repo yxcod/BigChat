@@ -1,3 +1,4 @@
+import Network
 import QuickLook
 import CoreGraphics
 import Flutter
@@ -24,6 +25,22 @@ import UIKit
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     engineBridge.applicationRegistrar.register(DocumentFactory(), withId: "com.yxcod.bigchat/document")
+    let network = FlutterMethodChannel(name: "com.yxcod.bigchat/network",
+      binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    network.setMethodCallHandler { call, result in
+      guard call.method == "wifi" else { result(FlutterMethodNotImplemented); return }
+      let monitor = NWPathMonitor()
+      var replied = false
+      monitor.pathUpdateHandler = { path in
+        guard !replied else { return }
+        replied = true
+        monitor.cancel()
+        monitor.pathUpdateHandler = nil
+        let connected = path.status == .satisfied && path.usesInterfaceType(.wifi)
+        DispatchQueue.main.async { result(connected) }
+      }
+      monitor.start(queue: DispatchQueue(label: "quanxin.network"))
+    }
     let preview = FlutterMethodChannel(name: "com.yxcod.bigchat/preview",
       binaryMessenger: engineBridge.applicationRegistrar.messenger())
     preview.setMethodCallHandler { call, result in

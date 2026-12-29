@@ -1,14 +1,15 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
+
+import '../../api/getFriendRequestsAPI.dart';
+import '../../app/theme/app_colors.dart';
 import '../../model/friendRequestModel.dart';
 import '../../model/messageModel.dart';
-import '../../utils/gloabl.dart';
-import '../../api/getFriendRequestsAPI.dart';
+import '../../shared/widgets/jade_glass_scaffold.dart';
 import '../../shared/widgets/user_avatar.dart';
-import '../../shared/widgets/app_back_button.dart';
-import '../../app/theme/app_colors.dart';
-import '../../app/theme/app_theme_context.dart';
 import '../../utils/WebSocketManager.dart';
+import '../../utils/gloabl.dart';
 
 typedef ExpiredFriendRequestDelete =
     Future<bool> Function(FriendRequestModel request);
@@ -32,8 +33,8 @@ class FriendAddManagerPage extends StatefulWidget {
 }
 
 class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
-  // 验证申请数据
   List<FriendRequestModel> _pendingRequests = [];
+  List<RecentFriendModel> _recentFriends = [];
   WebSocketMessageSubscription? _friendRequestSubscription;
   bool _isLoading = false;
   Timer? _refreshTime;
@@ -96,14 +97,12 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
     }
   }
 
-  // 最近添加的好友数据
-  List<RecentFriendModel> _recentFriends = [];
-
   Widget _buildCounterpartAvatar({
     required String userName,
     required String avatarName,
     required int avatarVersion,
     required double radius,
+    required JadeGlassPalette palette,
   }) {
     final normalizedUserName = userName.trim();
     final normalizedAvatar = avatarName.trim();
@@ -120,87 +119,102 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
         // The session may have expired while loading a request.
       }
     }
-    return UserAvatar(imageUrl: url, radius: radius);
+    return Container(
+      padding: const EdgeInsets.all(1.5),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: palette.glassCardBorder, width: 1),
+      ),
+      child: UserAvatar(imageUrl: url, radius: radius),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.appPageBackground,
-      appBar: AppBar(
-        title: Text(
-          '新的朋友',
-          style: TextStyle(
-            color: context.appTextPrimary,
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        centerTitle: true,
-        backgroundColor: context.appSurface,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        leading: const AppBackButton(),
-      ),
+    final palette = JadeGlassPalette.of(context);
+    return JadeGlassPageScaffold(
+      title: '新的朋友',
       body: ListView(
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: const EdgeInsets.fromLTRB(16, 18, 16, 28),
+        padding: EdgeInsets.fromLTRB(
+          12,
+          8,
+          12,
+          MediaQuery.paddingOf(context).bottom + 28,
+        ),
         children: [
-          _buildVerificationSection(),
-          const SizedBox(height: 24),
-          _buildRecentFriendsSection(),
+          _buildVerificationSection(palette),
+          const SizedBox(height: 22),
+          _buildRecentFriendsSection(palette),
         ],
       ),
     );
   }
 
-  Widget _buildVerificationSection() {
+  Widget _buildVerificationSection(JadeGlassPalette palette) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text.rich(
-          TextSpan(
-            children: [
-              TextSpan(
-                text: '待处理',
-                style: TextStyle(
-                  color: context.appTextPrimary,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 2, 8, 9),
+          child: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: '待处理',
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-              ),
-              TextSpan(
-                text: '  ${_pendingRequests.length}',
-                style: TextStyle(color: context.appTextSecondary, fontSize: 14),
-              ),
-            ],
+                TextSpan(
+                  text: '  ${_pendingRequests.length}',
+                  style: TextStyle(
+                    color: palette.accentIcon,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
-        const SizedBox(height: 11),
-        Container(
+        JadeGlassCard(
           key: const ValueKey('friend_request_card'),
-          decoration: BoxDecoration(
-            color: context.appSurface,
-            borderRadius: BorderRadius.circular(16),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x08000000),
-                blurRadius: 14,
-                offset: Offset(0, 3),
-              ),
-            ],
-          ),
+          radius: 20,
           child: _pendingRequests.isEmpty
-              ? SizedBox(
-                  height: 100,
-                  child: Center(
-                    child: Text(
-                      '暂无待处理的好友申请',
-                      style: TextStyle(
-                        color: context.appTextSecondary,
-                        fontSize: 13,
+              ? Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 26,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 46,
+                        height: 46,
+                        decoration: BoxDecoration(
+                          color: palette.emeraldTileBg,
+                          shape: BoxShape.circle,
+                        ),
+                        alignment: Alignment.center,
+                        child: Icon(
+                          Icons.person_add_alt_1_outlined,
+                          size: 22,
+                          color: palette.accentIcon,
+                        ),
                       ),
-                    ),
+                      const SizedBox(height: 10),
+                      Text(
+                        '暂无待处理的好友申请',
+                        style: TextStyle(
+                          color: palette.textSecondary,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                    ],
                   ),
                 )
               : Column(
@@ -230,7 +244,7 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
                                   );
                                 },
                                 background: Container(
-                                  color: const Color(0xFFE53935),
+                                  color: palette.dangerFg,
                                   alignment: Alignment.centerLeft,
                                   padding: const EdgeInsets.only(left: 22),
                                   child: const Row(
@@ -251,15 +265,15 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
                                     ],
                                   ),
                                 ),
-                                child: _buildRequestItem(request),
+                                child: _buildRequestItem(request, palette),
                               )
-                            : _buildRequestItem(request),
+                            : _buildRequestItem(request, palette),
                         if (index < _pendingRequests.length - 1)
                           Divider(
                             height: 1,
                             indent: 78,
-                            endIndent: 14,
-                            color: context.appDivider,
+                            endIndent: 16,
+                            color: palette.divider,
                           ),
                       ],
                     );
@@ -270,59 +284,72 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
     );
   }
 
-  Widget _buildRecentFriendsSection() {
+  Widget _buildRecentFriendsSection(JadeGlassPalette palette) {
     final now = DateTime.now().millisecondsSinceEpoch;
     final recent = _recentFriends.where((item) => item.isRecentAt(now)).toList()
       ..sort((a, b) => b.addTime!.compareTo(a.addTime!));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          '最近消息',
-          style: TextStyle(
-            color: context.appTextPrimary,
-            fontSize: 15,
-            fontWeight: FontWeight.w600,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 2, 8, 9),
+          child: Text(
+            '最近消息',
+            style: TextStyle(
+              color: palette.textPrimary,
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
-        const SizedBox(height: 11),
-        Container(
+        JadeGlassCard(
           key: const ValueKey('recent_friends_card'),
-          decoration: BoxDecoration(
-            color: context.appSurface,
-            borderRadius: BorderRadius.circular(16),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x08000000),
-                blurRadius: 14,
-                offset: Offset(0, 3),
-              ),
-            ],
-          ),
+          radius: 20,
           child: recent.isEmpty
-              ? SizedBox(
-                  height: 100,
-                  child: Center(
-                    child: Text(
-                      '最近三天没有好友申请消息',
-                      style: TextStyle(
-                        color: context.appTextSecondary,
-                        fontSize: 13,
+              ? Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 26,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 46,
+                        height: 46,
+                        decoration: BoxDecoration(
+                          color: palette.tealTileBg,
+                          shape: BoxShape.circle,
+                        ),
+                        alignment: Alignment.center,
+                        child: Icon(
+                          Icons.history_rounded,
+                          size: 22,
+                          color: palette.tealIcon,
+                        ),
                       ),
-                    ),
+                      const SizedBox(height: 10),
+                      Text(
+                        '最近三天没有好友申请消息',
+                        style: TextStyle(
+                          color: palette.textSecondary,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                    ],
                   ),
                 )
               : Column(
                   children: List.generate(recent.length, (index) {
                     return Column(
                       children: [
-                        _buildFriendItem(recent[index]),
+                        _buildFriendItem(recent[index], palette),
                         if (index < recent.length - 1)
                           Divider(
                             height: 1,
                             indent: 76,
-                            endIndent: 14,
-                            color: context.appDivider,
+                            endIndent: 16,
+                            color: palette.divider,
                           ),
                       ],
                     );
@@ -333,8 +360,11 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
     );
   }
 
-  Widget _buildRequestItem(FriendRequestModel request) {
-    return Container(
+  Widget _buildRequestItem(
+    FriendRequestModel request,
+    JadeGlassPalette palette,
+  ) {
+    return Padding(
       padding: const EdgeInsets.fromLTRB(14, 15, 14, 15),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -344,6 +374,7 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
             avatarName: request.avatar ?? '',
             avatarVersion: request.avatarVersion,
             radius: 25,
+            palette: palette,
           ),
           const SizedBox(width: 13),
           Expanded(
@@ -355,7 +386,7 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: context.appTextPrimary,
+                    color: palette.textPrimary,
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
                   ),
@@ -368,9 +399,9 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
                       ? '申请添加你为好友'
                       : '已发送好友申请',
                   style: TextStyle(
-                    color: context.appTextSecondary,
+                    color: palette.textSecondary,
                     fontSize: 13,
-                    height: 1.3,
+                    height: 1.35,
                   ),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
@@ -378,8 +409,8 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
                 const SizedBox(height: 6),
                 Text(
                   _formatTime(request.requestTime ?? DateTime.now()),
-                  style: const TextStyle(
-                    color: Color(0xFFA0A3A8),
+                  style: TextStyle(
+                    color: palette.textSecondary.withValues(alpha: 0.78),
                     fontSize: 11.5,
                   ),
                 ),
@@ -387,30 +418,49 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
             ),
           ),
           const SizedBox(width: 10),
-          _buildRequestAction(request),
+          _buildRequestAction(request, palette),
         ],
       ),
     );
   }
 
-  Widget _buildRequestAction(FriendRequestModel request) {
+  Widget _buildRequestAction(
+    FriendRequestModel request,
+    JadeGlassPalette palette,
+  ) {
     if (!request.canRespond) {
-      final (label, color) = switch (request.status) {
-        RequestStatus.rejected => ('已拒绝', const Color(0xFF9A6B49)),
-        RequestStatus.expired => ('已过期', context.appTextSecondary),
-        RequestStatus.accepted => ('已添加', AppColors.primary),
-        _ => ('待验证', const Color(0xFF8A8E95)),
+      final (label, fg, bg) = switch (request.status) {
+        RequestStatus.rejected => (
+          '已拒绝',
+          palette.isDark ? const Color(0xFFFBBF24) : const Color(0xFFB45309),
+          palette.isDark ? const Color(0x28F59E0B) : const Color(0xFFFEF3C7),
+        ),
+        RequestStatus.expired => (
+          '已过期',
+          palette.textSecondary,
+          palette.slateTileBg,
+        ),
+        RequestStatus.accepted => (
+          '已添加',
+          palette.accentIcon,
+          palette.emeraldTileBg,
+        ),
+        _ => (
+          '待验证',
+          palette.slateIcon,
+          palette.slateTileBg,
+        ),
       };
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
         decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.10),
-          borderRadius: BorderRadius.circular(10),
+          color: bg,
+          borderRadius: BorderRadius.circular(12),
         ),
         child: Text(
           label,
           style: TextStyle(
-            color: color,
+            color: fg,
             fontSize: 12.5,
             fontWeight: FontWeight.w600,
           ),
@@ -427,12 +477,12 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
             child: ElevatedButton(
               onPressed: () => _handleAccept(request),
               style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
+                backgroundColor: const Color(0xFF10B981),
                 foregroundColor: Colors.white,
                 elevation: 0,
                 padding: EdgeInsets.zero,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(12),
                 ),
               ),
               child: const Text(
@@ -448,14 +498,18 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
             child: OutlinedButton(
               onPressed: () => _handleReject(request),
               style: OutlinedButton.styleFrom(
-                foregroundColor: context.appTextSecondary,
+                foregroundColor: palette.textSecondary,
+                backgroundColor: palette.slateTileBg.withValues(alpha: 0.45),
                 padding: EdgeInsets.zero,
-                side: const BorderSide(color: Color(0xFFD4D6DA)),
+                side: BorderSide(color: palette.divider),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(12),
                 ),
               ),
-              child: const Text('拒绝', style: TextStyle(fontSize: 13)),
+              child: const Text(
+                '拒绝',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+              ),
             ),
           ),
         ],
@@ -463,13 +517,19 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
     );
   }
 
-  Widget _buildFriendItem(RecentFriendModel friend) {
+  Widget _buildFriendItem(
+    RecentFriendModel friend,
+    JadeGlassPalette palette,
+  ) {
     final eventTime = DateTime.fromMillisecondsSinceEpoch(friend.addTime!);
     final isAccepted = friend.status == RequestStatus.accepted;
     final statusText = isAccepted ? '已添加' : '已拒绝';
-    final statusColor = isAccepted
-        ? AppColors.primary
-        : const Color(0xFF9A6B49);
+    final statusFg = isAccepted
+        ? palette.accentIcon
+        : (palette.isDark ? const Color(0xFFFBBF24) : const Color(0xFFB45309));
+    final statusBg = isAccepted
+        ? palette.emeraldTileBg
+        : (palette.isDark ? const Color(0x28F59E0B) : const Color(0xFFFEF3C7));
     final description = switch ((friend.status, friend.direction)) {
       (RequestStatus.rejected, FriendRequestDirection.outgoing) =>
         '对方拒绝了你的好友申请',
@@ -481,7 +541,7 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
     };
 
     return Material(
-      color: context.appSurface,
+      color: Colors.transparent,
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 82),
         child: Padding(
@@ -493,6 +553,7 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
                 avatarName: friend.avatar ?? '',
                 avatarVersion: friend.avatarVersion,
                 radius: 24,
+                palette: palette,
               ),
               const SizedBox(width: 13),
               Expanded(
@@ -505,7 +566,7 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: context.appTextPrimary,
+                        color: palette.textPrimary,
                         fontSize: 16,
                         fontWeight: FontWeight.w600,
                       ),
@@ -516,7 +577,7 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: context.appTextSecondary,
+                        color: palette.textSecondary,
                         fontSize: 12.5,
                         height: 1.35,
                       ),
@@ -528,19 +589,19 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
               Column(
                 children: [
                   SizedBox(
-                    width: 58,
+                    width: 60,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: statusColor.withValues(alpha: 0.10),
-                        borderRadius: BorderRadius.circular(10),
+                        color: statusBg,
+                        borderRadius: BorderRadius.circular(11),
                       ),
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 7),
+                        padding: const EdgeInsets.symmetric(vertical: 6.5),
                         child: Text(
                           statusText,
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            color: statusColor,
+                            color: statusFg,
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
                           ),
@@ -553,7 +614,7 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
                     _formatTime(eventTime),
                     maxLines: 1,
                     style: TextStyle(
-                      color: context.appTextSecondary,
+                      color: palette.textSecondary,
                       fontSize: 11.5,
                     ),
                   ),
@@ -580,7 +641,7 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('已同意 ${request.nickName} 的好友申请'),
-          backgroundColor: Colors.green,
+          backgroundColor: AppColors.primary,
           duration: const Duration(seconds: 2),
         ),
       );

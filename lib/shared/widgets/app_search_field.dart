@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_theme_context.dart';
+import 'jade_glass_scaffold.dart';
 
 class AppSearchField extends StatelessWidget {
   const AppSearchField({
@@ -64,7 +64,9 @@ class AppSearchField extends StatelessWidget {
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(height / 2),
-            borderSide: const BorderSide(color: AppColors.primary),
+            borderSide: BorderSide(
+              color: JadeGlassPalette.of(context).accentIcon,
+            ),
           ),
           contentPadding: const EdgeInsets.symmetric(
             horizontal: 16,

@@ -7,6 +7,7 @@ import '../../shared/widgets/app_modal.dart';
 import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../core/config/app_config.dart';
 import 'release.dart';
 
 class AndroidUpdates {
@@ -25,7 +26,9 @@ class AndroidUpdates {
       () => client.close(force: true),
     );
     try {
-      final req = await client.getUrl(Uri.https('quanxinapp.com', '/version'));
+      final req = await client.getUrl(
+        Uri.parse('${AppConfig.website}/version'),
+      );
       req.followRedirects = false;
       final res = await req.close();
       if (res.statusCode != 200) throw const FormatException();

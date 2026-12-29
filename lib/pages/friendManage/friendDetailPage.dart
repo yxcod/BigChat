@@ -1,3 +1,7 @@
+import 'package:flutter_base/features/star_shop/shop.dart';
+import 'package:flutter_base/features/star_shop/skin.dart';
+import 'package:flutter_base/features/star_shop/space_theme_fx.dart';
+import 'package:flutter_base/features/star_shop/themed_icons.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -20,6 +24,8 @@ import '../../shared/widgets/fullscreen_image_viewer.dart';
 import '../../core/media/video_media.dart';
 import '../../shared/widgets/app_video_player.dart';
 import '../../shared/widgets/app_back_button.dart';
+import '../../shared/widgets/jade_glass_effects.dart';
+import '../../shared/widgets/jade_glass_scaffold.dart';
 import 'friendSettingsPage.dart';
 import '../../model/userInfoModel.dart';
 import '../../features/reporting/presentation/user_report_page.dart';
@@ -47,6 +53,7 @@ class FriendDetailPage extends StatefulWidget {
 class _FriendDetailPageState extends State<FriendDetailPage>
     with WidgetsBindingObserver {
   StreamSubscription<String>? _gameWatch;
+  final ScrollController _scrollController = ScrollController();
   String _playing = '';
   bool _foreground = true, _currentRoute = false;
   final GlobalUtil _globalUtil = GlobalUtil();
@@ -124,6 +131,7 @@ class _FriendDetailPageState extends State<FriendDetailPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _gameWatch?.cancel();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -209,183 +217,421 @@ class _FriendDetailPageState extends State<FriendDetailPage>
     return friendList?.any((friend) => friend.userName == userName) ?? false;
   }
 
-  Color get _ink =>
-      context.isDarkMode ? context.appTextPrimary : const Color(0xFF102039);
-  Color get _accent =>
-      context.isDarkMode ? const Color(0xFFACD6FF) : const Color(0xFF1255A7);
-  Color get _tint =>
-      context.isDarkMode ? const Color(0xFF193552) : const Color(0xFFE3F2FF);
+  bool get _isFriendOnline {
+    if (!_isFriend || _targetUserName.isEmpty) return false;
+    final list = _globalUtil.userInfoModel.friendListData;
+    if (list == null) return false;
+    for (final item in list) {
+      if (item.userName == _targetUserName) return item.isOnline ?? false;
+    }
+    return false;
+  }
+
+  Widget _buildGlassNavButton(BuildContext context, {required Widget child}) {
+    final skin = ShopSkin.of(context);
+    return Container(
+      width: 36,
+      height: 36,
+      decoration: BoxDecoration(
+        color: skin.suite > 0
+            ? skin.spec.deep.withValues(alpha: 0.44)
+            : const Color(0x470F231C),
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: (skin.suite > 0 ? skin.spec.highlight : Colors.white)
+              .withValues(alpha: 0.42),
+          width: 0.9,
+        ),
+      ),
+      alignment: Alignment.center,
+      child: child,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width;
-    final header = (width * .5).clamp(170.0, 270.0);
-    final avatarSize = (width * .24).clamp(76.0, 104.0);
-    final space = _space;
-    final games =
-        <String>{
-              if (_playing.isNotEmpty) _playing,
-              if (space != null && (_isFriend || space.isOwner))
-                ...space.recentGames,
-            }
-            .map((id) => BuiltInGame.catalog[id])
-            .whereType<BuiltInGame>()
-            .take(4)
-            .toList();
-    final customCover = _space?.coverImageUrl ?? '';
-    return Scaffold(
+    final isSelf = _targetUserName.isNotEmpty &&
+        _targetUserName == (_globalUtil.userName ?? '').trim();
+    return PeerSpaceThemeHost(
+      targetUserName: _targetUserName,
+      isOwner: isSelf,
+      ownerDisplayName: _displayName,
+      builder: (context, effectiveLook, replayEntrance) {
+        final palette = _DetailGlassPalette.of(context);
+        final skin = ShopSkin.of(context);
+        final frameStyle = effectiveLook.length > 3 ? effectiveLook[3] : 0;
+        final width = MediaQuery.sizeOf(context).width;
+        final avatarSize = (width * .215).clamp(72.0, 88.0);
+        final space = _space;
+        final games =
+            <String>{
+                  if (_playing.isNotEmpty) _playing,
+                  if (space != null && (_isFriend || space.isOwner))
+                    ...space.recentGames,
+                }
+                .map((id) => BuiltInGame.catalog[id])
+                .whereType<BuiltInGame>()
+                .take(4)
+                .toList();
+        final isEmptyShowcase =
+            games.isEmpty &&
+            !_isLoadingMoments &&
+            !_momentLoadFailed &&
+            _latestVisibleMoment == null;
+        final header = isEmptyShowcase
+            ? (width * .60).clamp(218.0, 286.0)
+            : (width * .48).clamp(174.0, 236.0);
+        final customCover = _space?.coverImageUrl ?? '';
+        return Scaffold(
       extendBodyBehindAppBar: true,
-      backgroundColor: context.appSurface,
+      backgroundColor: palette.pageBg,
       appBar: AppBar(
         backgroundColor: WidgetStateColor.resolveWith(
           (states) => states.contains(WidgetState.scrolledUnder)
-              ? context.appSurface
+              ? palette.pageBg.withValues(alpha: 0.94)
               : Colors.transparent,
         ),
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
-        foregroundColor: _ink,
-        leading: AppBackButton(color: _ink),
+        leadingWidth: 56,
+        leading: Center(
+          child: _buildGlassNavButton(
+            context,
+            child: const AppBackButton(color: Colors.white),
+          ),
+        ),
         centerTitle: true,
-        title: Text(
+        title: const Text(
           '个人资料',
           style: TextStyle(
-            fontSize: 20,
-            color: _ink,
+            fontSize: 17,
+            color: Colors.white,
             fontWeight: FontWeight.w600,
+            letterSpacing: 0.4,
+            shadows: [
+              Shadow(
+                color: Color(0x48000000),
+                blurRadius: 8,
+                offset: Offset(0, 1),
+              ),
+            ],
           ),
         ),
         actions: [
-          if (_isFriend)
-            IconButton(
-              icon: Icon(Icons.more_horiz, color: _ink),
-              tooltip: '好友设置',
-              onPressed: _openFriendSettings,
-            )
-          else
-            IconButton(
-              icon: Icon(Icons.outlined_flag_rounded, color: _ink),
-              tooltip: '举报用户',
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => UserReportPage(
-                    userName: _targetUserName,
-                    displayName: _displayName,
-                  ),
-                ),
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Center(
+              child: _buildGlassNavButton(
+                context,
+                child: _isFriend
+                    ? IconButton(
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 36,
+                          height: 36,
+                        ),
+                        icon: const Icon(
+                          Icons.more_horiz,
+                          color: Colors.white,
+                          size: 20,
+                        ),
+                        tooltip: '好友设置',
+                        onPressed: _openFriendSettings,
+                      )
+                    : IconButton(
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 36,
+                          height: 36,
+                        ),
+                        icon: const Icon(
+                          Icons.outlined_flag_rounded,
+                          color: Colors.white,
+                          size: 19,
+                        ),
+                        tooltip: '举报用户',
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => UserReportPage(
+                              userName: _targetUserName,
+                              displayName: _displayName,
+                            ),
+                          ),
+                        ),
+                      ),
               ),
             ),
+          ),
         ],
       ),
-      bottomNavigationBar: _buildBottomActionBar(),
-      body: SingleChildScrollView(
-        child: Stack(
-          children: [
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              height: header + 24,
-              child: SpaceCover(imageUrl: customCover, loading: _loadingCover),
+      bottomNavigationBar: _buildBottomActionBar(context, palette),
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: RepaintBoundary(
+              child: JadeAmbientBackdrop(
+                palette: JadeGlassPalette.of(context),
+              ),
             ),
-            if (customCover.isNotEmpty || context.isDarkMode)
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                height: header,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        context.appSurface.withValues(alpha: .92),
-                        context.appSurface.withValues(alpha: .74),
-                        context.appSurface.withValues(alpha: 0),
-                      ],
-                      stops: const [0, .43, 1],
+          ),
+          SingleChildScrollView(
+            controller: _scrollController,
+            physics: const BouncingScrollPhysics(
+              parent: AlwaysScrollableScrollPhysics(),
+            ),
+            child: Stack(
+              children: [
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: header + 28,
+                  child: ClipRect(
+                    child: AnimatedBuilder(
+                      animation: _scrollController,
+                      builder: (context, child) {
+                        final offset = _scrollController.positions.length == 1
+                            ? _scrollController.offset
+                            : 0.0;
+                        final stretch = offset < 0
+                            ? (1 + (-offset / 240)).clamp(1.0, 1.26)
+                            : 1.0;
+                        final parallaxY = offset > 0
+                            ? (offset * 0.24).clamp(0.0, 56.0)
+                            : 0.0;
+                        return Transform.translate(
+                          offset: Offset(0, parallaxY),
+                          child: Transform.scale(scale: stretch, child: child),
+                        );
+                      },
+                      child: SpaceCover(
+                        imageUrl: customCover,
+                        loading: _loadingCover,
+                        cacheWidth: 960,
+                        showAmbientLayer: false,
+                        alignment: isEmptyShowcase
+                            ? const Alignment(0, -0.12)
+                            : const Alignment(0, -0.35),
+                      ),
                     ),
                   ),
                 ),
-              ),
-            Container(
-              margin: EdgeInsets.only(top: header),
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-              decoration: BoxDecoration(
-                color: context.appSurface,
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(24),
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildFriendInfoSection(avatarSize),
-                  if (games.isNotEmpty) _buildGames(games),
-                  _buildMomentsSection(),
-                ],
-              ),
-            ),
-            Positioned(
-              top: header - avatarSize * .27,
-              left: 20,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: context.appSurface,
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(4),
-                  child: UserAvatar(
-                    imageUrl: _resolvedAvatarUrl(),
-                    radius: avatarSize / 2 - 4,
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: header + 28,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            const Color(0x52081C16),
+                            const Color(0x14081C16),
+                            const Color(0x00081C16),
+                            palette.pageBg.withValues(alpha: 0.34),
+                          ],
+                          stops: const [0, 0.34, 0.72, 1],
+                        ),
+                      ),
+                    ),
                   ),
                 ),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(12, header - 18, 12, 24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _buildProfileInfoCard(
+                        context,
+                        avatarSize,
+                        palette,
+                        skin.suite,
+                      ),
+                      if (games.isNotEmpty) ...[
+                        const SizedBox(height: 11),
+                        _buildGames(context, games, palette),
+                      ],
+                      const SizedBox(height: 11),
+                      if (isEmptyShowcase)
+                        _buildAdaptiveEmptyBento(
+                          context,
+                          palette,
+                          skin,
+                          replayEntrance,
+                        )
+                      else
+                        _buildMomentsSection(context, palette, skin),
+                    ],
+                  ),
+                ),
+                Positioned(
+                  top: header - avatarSize * 0.44,
+                  left: 26,
+                  child: _buildProfileAvatar(
+                    context,
+                    avatarSize,
+                    palette,
+                    frameStyle: frameStyle,
+                  ),
+                ),
+                if (skin.suite > 0)
+                  Positioned(
+                    top: header - 50,
+                    right: 14,
+                    child: SpaceReplayFxPill(
+                      suite: skin.suite,
+                      onTap: replayEntrance,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+        );
+      },
+    );
+  }
+
+  Widget _buildProfileAvatar(
+    BuildContext context,
+    double avatarSize,
+    _DetailGlassPalette palette, {
+    int frameStyle = 0,
+  }) {
+    final skin = ShopSkin.of(context);
+    final resolved = _resolvedAvatarUrl();
+    final innerRadius = avatarSize / 2 - 5;
+    final core = resolved.isEmpty
+        ? Container(
+            width: innerRadius * 2,
+            height: innerRadius * 2,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: palette.isDark
+                    ? const [Color(0xFF1A3A2E), Color(0xFF132A21)]
+                    : const [Color(0xFFD9F7E9), Color(0xFFBBEFD7)],
               ),
             ),
-          ],
+            alignment: Alignment.center,
+            child: Icon(
+              Icons.person_rounded,
+              color: palette.isDark
+                  ? const Color(0xFF6EE7B7)
+                  : const Color(0xFF0F766E),
+              size: innerRadius * 1.18,
+            ),
+          )
+        : UserAvatar(imageUrl: resolved, radius: innerRadius);
+
+    final ringColors = skin.suite > 0
+        ? [skin.spec.highlight, skin.spec.accentLight, skin.spec.accentEndLight]
+        : const [Color(0xFF6EE7B7), Color(0xFF10B981), Color(0xFF059669)];
+    return Container(
+      padding: const EdgeInsets.all(2.5),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: ringColors,
         ),
+        boxShadow: [
+          BoxShadow(
+            color: (skin.suite > 0
+                    ? skin.spec.accentLight
+                    : const Color(0xFF0C4831))
+                .withValues(alpha: palette.isDark ? 0.36 : 0.22),
+            blurRadius: 18,
+            offset: const Offset(0, 7),
+          ),
+        ],
+      ),
+      child: Container(
+        padding: const EdgeInsets.all(2.5),
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: palette.ringInner,
+        ),
+        child: DressedAvatar(style: frameStyle, child: core),
       ),
     );
   }
 
-  Widget _buildBottomActionBar() {
+  Widget _buildBottomActionBar(
+    BuildContext context,
+    _DetailGlassPalette palette,
+  ) {
+    final skin = ShopSkin.of(context);
     return Container(
       decoration: BoxDecoration(
-        color: context.appSurface,
-        border: Border(top: BorderSide(color: context.appDivider)),
+        color: palette.bottomBarBg.withValues(
+          alpha: palette.isDark ? 0.94 : 0.95,
+        ),
+        border: Border(
+          top: BorderSide(
+            color: skin.suite > 0
+                ? skin.spec.highlight.withValues(
+                    alpha: palette.isDark ? 0.26 : 0.65,
+                  )
+                : palette.bottomBarBorder,
+          ),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: palette.glassShadow,
+            blurRadius: 16,
+            offset: const Offset(0, -5),
+          ),
+        ],
       ),
       child: SafeArea(
         top: false,
-        minimum: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-        child: _buildActionButtons(),
+        minimum: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+        child: _buildActionButtons(context, palette),
       ),
     );
   }
 
-  Widget _chip(IconData icon, String text, {bool region = false}) {
+  Widget _chip(
+    IconData icon,
+    String text,
+    _DetailGlassPalette palette, {
+    bool region = false,
+  }) {
     final female = icon == Icons.female;
-    final color = female
-        ? (context.isDarkMode
-              ? const Color(0xFFFFADD2)
-              : const Color(0xFFAE326D))
-        : _accent;
+    final bg = female
+        ? (palette.isDark ? const Color(0x2EFF77B2) : const Color(0xFFFDECF4))
+        : (region ? palette.chipTealBg : palette.chipBg);
+    final fg = female
+        ? (palette.isDark ? const Color(0xFFFFADD2) : const Color(0xFFAE326D))
+        : (region ? palette.chipTealFg : palette.chipFg);
+    final border = female
+        ? fg.withValues(alpha: 0.18)
+        : (region ? palette.chipTealBorder : palette.chipBorder);
+
     return Container(
       decoration: BoxDecoration(
-        color: female ? color.withValues(alpha: .12) : _tint,
+        color: bg,
         borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: border, width: 0.8),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
             icon,
             key: region ? const Key('profile_region_icon') : null,
-            size: 17,
-            color: color,
+            size: 14.5,
+            color: fg,
           ),
           const SizedBox(width: 4),
           Flexible(
@@ -394,7 +640,11 @@ class _FriendDetailPageState extends State<FriendDetailPage>
               key: region ? const Key('profile_region_label') : null,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: color, fontSize: 14),
+              style: TextStyle(
+                color: fg,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ),
         ],
@@ -402,99 +652,246 @@ class _FriendDetailPageState extends State<FriendDetailPage>
     );
   }
 
-  Widget _buildFriendInfoSection(double avatarSize) {
+  Widget _buildProfileInfoCard(
+    BuildContext context,
+    double avatarSize,
+    _DetailGlassPalette palette,
+    int activeSuite,
+  ) {
+    final skin = ShopSkin.of(context);
+    final spec = skin.spec;
     final nickname = widget.friendData['nickname']?.toString().trim() ?? '';
-    final secondary = TextStyle(color: context.appTextSecondary, fontSize: 14);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: EdgeInsets.only(left: avatarSize + 14),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: avatarSize * .73 - 12),
-            child: Column(
+    final secondary = TextStyle(color: palette.textSecondary, fontSize: 12.5);
+    final pack = activeSuite == 0 ? 0 : spec.iconPack;
+    final cardRadius = pack == 4 ? 18.0 : 24.0;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(cardRadius),
+      child: CustomPaint(
+        painter: activeSuite > 0
+            ? _DetailCardOrnamentPainter(
+                pack: pack,
+                spec: spec,
+                isDark: palette.isDark,
+              )
+            : null,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+          decoration: BoxDecoration(
+            color: palette.glassCardBg.withValues(
+              alpha: palette.isDark ? 0.88 : 0.93,
+            ),
+            borderRadius: BorderRadius.circular(cardRadius),
+            border: Border.all(
+              color: activeSuite > 0
+                  ? spec.highlight.withValues(
+                      alpha: palette.isDark ? 0.36 : 0.82,
+                    )
+                  : palette.glassCardBorder,
+              width: 1.1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: palette.glassShadow,
+                blurRadius: 18,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  _displayName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w700,
-                    color: _ink,
+                Padding(
+                  padding: EdgeInsets.only(left: avatarSize + 14),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: avatarSize * 0.56),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                _displayName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 20.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: palette.textPrimary,
+                                ),
+                              ),
+                            ),
+                            if (_isFriendOnline) ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 1.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: palette.chipBg,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  '在线',
+                                  style: TextStyle(
+                                    color: palette.chipFg,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w600,
+                                    height: 1.1,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text('账号：$_targetUserName', style: secondary),
+                        if (_isFriend &&
+                            nickname.isNotEmpty &&
+                            _displayName != nickname)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 1.5),
+                            child: Text(
+                              '昵称：$nickname',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: secondary,
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
-                const SizedBox(height: 3),
-                Text('账号：$_targetUserName', style: secondary),
-                if (_isFriend &&
-                    nickname.isNotEmpty &&
-                    _displayName != nickname)
-                  Text(
-                    '昵称：$nickname',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: secondary,
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    if (activeSuite > 0)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              spec.accentLight.withValues(
+                                alpha: palette.isDark ? 0.28 : 0.14,
+                              ),
+                              spec.accentEndLight.withValues(
+                                alpha: palette.isDark ? 0.22 : 0.12,
+                              ),
+                            ],
+                          ),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: spec.accentLight.withValues(alpha: 0.30),
+                            width: 0.85,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Charm(activeSuite, size: 12),
+                            const SizedBox(width: 4),
+                            Text(
+                              ShopCatalog.nameOf(activeSuite),
+                              style: TextStyle(
+                                color: palette.isDark
+                                    ? spec.highlight
+                                    : spec.accentLight,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (_gender != 0)
+                      _chip(
+                        _gender == 2 ? Icons.female : Icons.male,
+                        userGenderLabel(_gender),
+                        palette,
+                      ),
+                    _chip(
+                      Icons.location_on_outlined,
+                      _region.isEmpty ? '未知' : _region,
+                      palette,
+                      region: true,
+                    ),
+                  ],
+                ),
+                if (_signature.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: palette.subBoxBg,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: palette.subBoxBorder,
+                        width: 0.8,
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        RotatedBox(
+                          quarterTurns: 2,
+                          child: Icon(
+                            Icons.format_quote_rounded,
+                            color: palette.accentIcon,
+                            size: 18,
+                          ),
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '个性签名',
+                                style: TextStyle(
+                                  color: palette.textSecondary,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                              const SizedBox(height: 2.5),
+                              Text(
+                                _signature,
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  height: 1.4,
+                                  color: palette.textPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
+                ],
               ],
             ),
           ),
         ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 12,
-          runSpacing: 6,
-          children: [
-            if (_gender != 0)
-              _chip(
-                _gender == 2 ? Icons.female : Icons.male,
-                userGenderLabel(_gender),
-              ),
-            _chip(
-              Icons.location_on_outlined,
-              _region.isEmpty ? '未知' : _region,
-              region: true,
-            ),
-          ],
-        ),
-        if (_signature.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              const RotatedBox(
-                quarterTurns: 2,
-                child: Icon(
-                  Icons.format_quote_rounded,
-                  color: Color(0xFF7EBCFF),
-                  size: 21,
-                ),
-              ),
-              const SizedBox(width: 5),
-              Text('个性签名', style: secondary),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Padding(
-            padding: const EdgeInsets.only(left: 10),
-            child: Text(
-              _signature,
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 16, height: 1.4, color: _ink),
-            ),
-          ),
-        ],
-        const SizedBox(height: 18),
-      ],
     );
   }
 
-  TextStyle get _sectionTitle =>
-      TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: _ink);
-
   Widget _gameIcon(BuiltInGame game, double size) {
     return ClipRRect(
-      borderRadius: BorderRadius.circular(size * .23),
+      borderRadius: BorderRadius.circular(size * .25),
       child: SizedBox.square(
         dimension: size,
         child: Stack(
@@ -512,7 +909,7 @@ class _FriendDetailPageState extends State<FriendDetailPage>
                 bottom: 0,
                 child: Container(
                   key: const Key('profile_playing_badge'),
-                  color: const Color(0xFF008364),
+                  color: const Color(0xEB047857),
                   height: size * .29,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 5,
@@ -522,14 +919,14 @@ class _FriendDetailPageState extends State<FriendDetailPage>
                     fit: BoxFit.scaleDown,
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(
+                      children: const [
+                        Icon(
                           Icons.circle,
                           size: 6,
                           color: Color(0xFF98FFD7),
                         ),
-                        const SizedBox(width: 3),
-                        const Text(
+                        SizedBox(width: 3),
+                        Text(
                           '正在游玩',
                           style: TextStyle(
                             color: Colors.white,
@@ -548,60 +945,439 @@ class _FriendDetailPageState extends State<FriendDetailPage>
     );
   }
 
-  Widget _buildGames(List<BuiltInGame> games) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Divider(height: 1, color: context.appDivider),
-        const SizedBox(height: 14),
-        Text('最近玩过', style: _sectionTitle),
-        const SizedBox(height: 11),
-        LayoutBuilder(
-          builder: (context, box) {
-            final size = (box.maxWidth / 4 - 10).clamp(40.0, 68.0);
-            return Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: List.generate(4, (index) {
-                if (index >= games.length) return SizedBox(width: size + 8);
-                final game = games[index];
-                return SizedBox(
-                  width: size + 8,
-                  child: Column(
+  Widget _buildGames(
+    BuildContext context,
+    List<BuiltInGame> games,
+    _DetailGlassPalette palette,
+  ) {
+    final skin = ShopSkin.of(context);
+    final pack = skin.suite == 0 ? 0 : skin.spec.iconPack;
+    return Container(
+      padding: const EdgeInsets.all(15),
+      decoration: BoxDecoration(
+        color: palette.glassCardBg,
+        borderRadius: BorderRadius.circular(pack == 4 ? 16 : 22),
+        border: Border.all(
+          color: skin.suite > 0
+              ? skin.spec.highlight.withValues(
+                  alpha: palette.isDark ? 0.28 : 0.72,
+                )
+              : palette.glassCardBorder,
+          width: 1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: palette.glassShadow,
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: palette.jadeTileBg,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: ShopThemedIcon(
+                  kind: ShopThemedIconKind.games,
+                  fallback: Icons.sports_esports_outlined,
+                  color: palette.jadeIcon,
+                  size: 16.5,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '最近玩过',
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w600,
+                  color: palette.textPrimary,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          LayoutBuilder(
+            builder: (context, box) {
+              final size = (box.maxWidth / 4 - 10).clamp(40.0, 62.0);
+              return Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: List.generate(4, (index) {
+                  if (index >= games.length) return SizedBox(width: size + 8);
+                  final game = games[index];
+                  return SizedBox(
+                    width: size + 8,
+                    child: Column(
+                      children: [
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(size * .25),
+                            boxShadow: [
+                              BoxShadow(
+                                color: palette.glassShadow,
+                                blurRadius: 10,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: _gameIcon(game, size),
+                        ),
+                        const SizedBox(height: 5),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            game.name,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: palette.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Adaptive 2-column Bento Showcase displayed when the friend currently has
+  /// no visible moments and no recent games — keeps the profile visually rich,
+  /// purposeful, and seamlessly connected to the friend's Space & Guestbook.
+  Widget _buildAdaptiveEmptyBento(
+    BuildContext context,
+    _DetailGlassPalette palette,
+    ShopSkin skin,
+    VoidCallback replayEntrance,
+  ) {
+    final spec = skin.spec;
+    final hasSuite = skin.suite > 0;
+    final pack = hasSuite ? spec.iconPack : 0;
+    final radius = pack == 4 ? 16.0 : 22.0;
+    final spaceName = hasSuite ? ShopCatalog.nameOf(skin.suite) : '玉雾空间';
+    final leftColors = hasSuite
+        ? spec.balanceGradient
+        : (palette.isDark
+              ? const [Color(0xFF0E3A2F), Color(0xFF155E4B), Color(0xFF0F766E)]
+              : const [Color(0xFF0E6B53), Color(0xFF109872), Color(0xFF2CC29E)]);
+
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Left Bento Card: Direct Portal to Friend's Suite Space
+          Expanded(
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(radius),
+              child: InkWell(
+                onTap: _viewAllMoments,
+                borderRadius: BorderRadius.circular(radius),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(radius),
+                  child: Stack(
                     children: [
-                      _gameIcon(game, size),
-                      const SizedBox(height: 4),
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
+                      Positioned.fill(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: leftColors,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (hasSuite)
+                        Positioned.fill(
+                          child: Opacity(
+                            opacity: 0.32,
+                            child: Image(
+                              image: ResizeImage.resizeIfNeeded(
+                                420,
+                                null,
+                                wallImageProvider(skin.suite),
+                              ),
+                              fit: BoxFit.cover,
+                              alignment: Alignment.center,
+                              filterQuality: FilterQuality.low,
+                              gaplessPlayback: true,
+                            ),
+                          ),
+                        ),
+                      Positioned.fill(
+                        child: CustomPaint(
+                          painter: _DetailBentoOrnamentPainter(
+                            pack: pack,
+                            highlight: hasSuite
+                                ? spec.highlight
+                                : const Color(0xFFA7F3D0),
+                          ),
+                        ),
+                      ),
+                      Container(
+                        constraints: const BoxConstraints(minHeight: 152),
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(radius),
+                          border: Border.all(
+                            color: (hasSuite ? spec.highlight : Colors.white)
+                                .withValues(alpha: 0.42),
+                            width: 1,
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Row(
+                              children: [
+                                if (hasSuite) ...[
+                                  Charm(skin.suite, size: 15),
+                                  const SizedBox(width: 6),
+                                ] else ...[
+                                  const Icon(
+                                    Icons.auto_awesome_rounded,
+                                    color: Color(0xFFA7F3D0),
+                                    size: 16,
+                                  ),
+                                  const SizedBox(width: 5),
+                                ],
+                                const Expanded(
+                                  child: Text(
+                                    'TA 的空间',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                                const Icon(
+                                  Icons.chevron_right_rounded,
+                                  color: Colors.white,
+                                  size: 18,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  hasSuite
+                                      ? '$spaceName · ${spec.badgeLabel}'
+                                      : '玉雾流光 · 个人主页',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.90),
+                                    fontSize: 12,
+                                    height: 1.35,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.22),
+                                    borderRadius: BorderRadius.circular(
+                                      pack == 4 ? 10 : 999,
+                                    ),
+                                    border: Border.all(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.42,
+                                      ),
+                                      width: 0.85,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    hasSuite ? '进入欣赏特效' : '逛逛空间',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          // Right Bento Card: Moments & Guestbook Quick Invitation
+          Expanded(
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(radius),
+              child: InkWell(
+                key: const Key('friend_moments_section'),
+                onTap: _viewAllMoments,
+                borderRadius: BorderRadius.circular(radius),
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 152),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: palette.glassCardBg,
+                    borderRadius: BorderRadius.circular(radius),
+                    border: Border.all(
+                      color: hasSuite
+                          ? spec.highlight.withValues(
+                              alpha: palette.isDark ? 0.34 : 0.78,
+                            )
+                          : palette.glassCardBorder,
+                      width: 1,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: palette.glassShadow,
+                        blurRadius: 16,
+                        offset: const Offset(0, 5),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 26,
+                            height: 26,
+                            decoration: BoxDecoration(
+                              color: palette.emeraldTileBg,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: ShopThemedIcon(
+                              kind: ShopThemedIconKind.space,
+                              fallback: Icons.forum_outlined,
+                              color: palette.accentIcon,
+                              size: 15,
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          Expanded(
+                            child: Text(
+                              _isFriend ? '动态与留言' : '公开动态',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: palette.textPrimary,
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            color: palette.accentIcon,
+                            size: 17,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        _isFriend
+                            ? '去空间给 TA 留个言打声招呼吧～'
+                            : '点击进入 TA 的空间查看更多动态与点评',
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: palette.textSecondary,
+                          fontSize: 12,
+                          height: 1.42,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: palette.subBoxBg,
+                          borderRadius: BorderRadius.circular(
+                            pack == 4 ? 10 : 12,
+                          ),
+                          border: Border.all(
+                            color: palette.subBoxBorder,
+                            width: 0.9,
+                          ),
+                        ),
                         child: Text(
-                          game.name,
+                          _isFriend ? '去空间留言' : '查看空间',
                           style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: _ink,
+                            color: palette.accentIcon,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
                     ],
                   ),
-                );
-              }),
-            );
-          },
-        ),
-        const SizedBox(height: 15),
-      ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
-  // 构建朋友圈区域
-  Widget _buildMomentsSection() {
+  // 构建朋友圈区域（有动态 / 加载中 / 失败态）
+  Widget _buildMomentsSection(
+    BuildContext context,
+    _DetailGlassPalette palette,
+    ShopSkin skin,
+  ) {
     final previewImages =
         _latestVisibleMoment?.mediaPaths.take(6).toList() ?? const <String>[];
+    final pack = skin.suite == 0 ? 0 : skin.spec.iconPack;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: context.appDivider)),
+        color: palette.glassCardBg,
+        borderRadius: BorderRadius.circular(pack == 4 ? 16 : 22),
+        border: Border.all(
+          color: skin.suite > 0
+              ? skin.spec.highlight.withValues(
+                  alpha: palette.isDark ? 0.28 : 0.72,
+                )
+              : palette.glassCardBorder,
+          width: 1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: palette.glassShadow,
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -611,19 +1387,48 @@ class _FriendDetailPageState extends State<FriendDetailPage>
             borderRadius: BorderRadius.circular(10),
             onTap: _viewAllMoments,
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
+              padding: const EdgeInsets.symmetric(vertical: 2),
               child: Row(
                 children: [
-                  Expanded(child: Text('动态', style: _sectionTitle)),
+                  Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      color: palette.emeraldTileBg,
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: ShopThemedIcon(
+                      kind: ShopThemedIconKind.space,
+                      fallback: Icons.auto_awesome_rounded,
+                      color: palette.accentIcon,
+                      size: 16,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '动态',
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w600,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                  ),
                   Text(
-                    '查看全部',
+                    '进入空间',
                     style: TextStyle(
-                      fontSize: 14,
-                      color: context.appTextSecondary,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: palette.accentIcon,
                     ),
                   ),
                   const SizedBox(width: 2),
-                  Icon(Icons.chevron_right, color: context.appTextSecondary),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    color: palette.accentIcon,
+                    size: 18,
+                  ),
                 ],
               ),
             ),
@@ -631,20 +1436,38 @@ class _FriendDetailPageState extends State<FriendDetailPage>
           if (_isLoadingMoments ||
               _momentLoadFailed ||
               _latestVisibleMoment != null)
-            const SizedBox(height: 6),
+            const SizedBox(height: 10),
           if (_isLoadingMoments)
             const SizedBox(
-              height: 72,
-              child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+              height: 68,
+              child: Center(
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: Color(0xFF10B981),
+                ),
+              ),
             )
           else if (_momentLoadFailed)
             GestureDetector(
               onTap: _viewAllMoments,
-              child: _buildMomentStatus('动态加载失败，点击进入空间重试'),
+              child: _buildMomentStatus('动态加载失败，点击进入空间重试', palette),
             )
           else if (_latestVisibleMoment == null)
             const SizedBox.shrink()
           else ...[
+            if (_latestVisibleMoment!.content.isNotEmpty) ...[
+              Text(
+                _latestVisibleMoment!.content,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 13.5,
+                  height: 1.45,
+                ),
+              ),
+              if (previewImages.isNotEmpty) const SizedBox(height: 10),
+            ],
             if (previewImages.isNotEmpty)
               GridView.builder(
                 padding: EdgeInsets.zero,
@@ -652,9 +1475,9 @@ class _FriendDetailPageState extends State<FriendDetailPage>
                 physics: const NeverScrollableScrollPhysics(),
                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: 3,
-                  crossAxisSpacing: 6,
-                  mainAxisSpacing: 6,
-                  childAspectRatio: .68,
+                  crossAxisSpacing: 7,
+                  mainAxisSpacing: 7,
+                  childAspectRatio: .85,
                 ),
                 itemCount: previewImages.length,
                 itemBuilder: (context, index) =>
@@ -672,76 +1495,120 @@ class _FriendDetailPageState extends State<FriendDetailPage>
                         ),
                         child: ClipRRect(
                           key: ValueKey('friend_moment_preview_image_$index'),
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(12),
                           child: PhotoPreview(
                             thumbnailSide: 320,
                             image: AppImageCache.provider(previewImages[index]),
                             fit: BoxFit.cover,
                             errorBuilder: (_, _, _) => ColoredBox(
-                              color: Colors.grey[200]!,
+                              color: palette.subBoxBg,
                               child: Icon(
                                 Icons.broken_image_outlined,
-                                color: Colors.grey[400],
+                                color: palette.textSecondary,
                               ),
                             ),
                           ),
                         ),
                       ),
               ),
-            if (_latestVisibleMoment!.content.isNotEmpty) ...[
-              if (previewImages.isNotEmpty) const SizedBox(height: 10),
-              Text(
-                _latestVisibleMoment!.content,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: context.appTextSecondary,
-                  fontSize: 14,
-                  height: 1.4,
-                ),
-              ),
-            ],
             if (previewImages.isEmpty && _latestVisibleMoment!.content.isEmpty)
-              _buildMomentStatus('最近一条动态暂无图片'),
+              _buildMomentStatus('最近一条动态暂无图片', palette),
           ],
         ],
       ),
     );
   }
 
-  Widget _buildMomentStatus(String message) {
+  Widget _buildMomentStatus(String message, _DetailGlassPalette palette) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 22),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 18),
       decoration: BoxDecoration(
-        color: context.appElevatedSurface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: context.appDivider),
+        color: palette.subBoxBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: palette.subBoxBorder, width: 0.8),
       ),
       child: Text(
         message,
         textAlign: TextAlign.center,
-        style: TextStyle(color: context.appTextSecondary, fontSize: 14),
+        style: TextStyle(color: palette.textSecondary, fontSize: 13),
       ),
     );
   }
 
-  // 构建操作按钮区域
-  Widget _buildActionButtons() {
+  // 构建操作按钮区域（配合当前套装呈现专属几何、渐变与装饰微效）
+  Widget _buildActionButtons(BuildContext context, _DetailGlassPalette palette) {
+    final skin = ShopSkin.of(context);
+    final spec = skin.spec;
+    final pack = skin.suite == 0 ? 0 : spec.iconPack;
+    final btnRadius = pack == 4 ? 12.0 : (pack == 7 ? 24.0 : 16.0);
+    final primaryColors = skin.suite == 0
+        ? const [Color(0xFF07C160), Color(0xFF10B981)]
+        : pack == 7
+        ? const [Color(0xFFD9468F), Color(0xFF8B5CF6), Color(0xFF38BDF8)]
+        : [spec.accentLight, spec.accentEndLight];
+
     if (!_isFriend) {
-      return SizedBox(
-        width: double.infinity,
-        height: 48,
-        child: ElevatedButton.icon(
-          key: const Key('profile_add_friend_button'),
-          onPressed: _addFriend,
-          icon: Icon(Icons.person_add_alt_1),
-          label: Text('添加好友'),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFF0875EA),
-            foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: primaryColors,
+          ),
+          borderRadius: BorderRadius.circular(pack == 4 ? 14 : 24),
+          border: Border.all(
+            color: (skin.suite > 0 ? spec.highlight : Colors.white).withValues(
+              alpha: pack == 4 ? 0.85 : 0.45,
+            ),
+            width: pack == 4 ? 1.2 : 0.9,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: primaryColors.first.withValues(
+                alpha: palette.isDark ? 0.34 : 0.30,
+              ),
+              blurRadius: 15,
+              offset: const Offset(0, 5),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(pack == 4 ? 14 : 24),
+          child: CustomPaint(
+            painter: skin.suite > 0
+                ? _DetailButtonOrnamentPainter(
+                    pack: pack,
+                    spec: spec,
+                    primary: true,
+                  )
+                : null,
+            child: SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: ElevatedButton.icon(
+                key: const Key('profile_add_friend_button'),
+                onPressed: _addFriend,
+                icon: ShopThemedIcon(
+                  kind: ShopThemedIconKind.addFriend,
+                  fallback: Icons.person_add_alt_1_rounded,
+                  size: 20,
+                  color: Colors.white,
+                  onSolidBackground: true,
+                ),
+                label: const Text(
+                  '添加好友',
+                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.transparent,
+                  shadowColor: Colors.transparent,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(pack == 4 ? 14 : 24),
+                  ),
+                ),
+              ),
             ),
           ),
         ),
@@ -750,51 +1617,131 @@ class _FriendDetailPageState extends State<FriendDetailPage>
     return Row(
       children: [
         Expanded(
-          child: SizedBox(
-            height: 50,
-            child: OutlinedButton.icon(
-              onPressed: () => _startVideoCall(),
-              icon: const Icon(Icons.videocam_outlined, size: 22),
-              label: const FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  '视频通话',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                ),
-              ),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: _accent,
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                backgroundColor: _tint,
-                side: BorderSide.none,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(btnRadius),
+            child: CustomPaint(
+              painter: skin.suite > 0
+                  ? _DetailButtonOrnamentPainter(
+                      pack: pack,
+                      spec: spec,
+                      primary: false,
+                    )
+                  : null,
+              child: SizedBox(
+                height: 48,
+                child: OutlinedButton.icon(
+                  onPressed: () => _startVideoCall(),
+                  icon: ShopThemedIcon(
+                    kind: ShopThemedIconKind.videoCall,
+                    fallback: Icons.videocam_outlined,
+                    size: 21,
+                    color: palette.secondaryBtnFg,
+                  ),
+                  label: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      '视频通话',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: palette.secondaryBtnFg,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    backgroundColor: palette.secondaryBtnBg,
+                    side: BorderSide(
+                      color: skin.suite > 0
+                          ? spec.accentLight.withValues(
+                              alpha: palette.isDark ? 0.50 : 0.34,
+                            )
+                          : palette.secondaryBtnBorder,
+                      width: pack == 4 ? 1.2 : 1.0,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(btnRadius),
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: 11),
         Expanded(
-          child: SizedBox(
-            height: 50,
-            child: ElevatedButton.icon(
-              onPressed: () => _sendMessage(),
-              icon: const Icon(Icons.chat_bubble_outline, size: 20),
-              label: const FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  '发消息',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                ),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: primaryColors,
               ),
-              style: ElevatedButton.styleFrom(
-                elevation: 0,
-                backgroundColor: const Color(0xFF0875EA),
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(btnRadius),
+              border: Border.all(
+                color: (skin.suite > 0 ? spec.highlight : Colors.white)
+                    .withValues(alpha: pack == 4 ? 0.85 : 0.45),
+                width: pack == 4 ? 1.25 : 0.9,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: primaryColors.first.withValues(
+                    alpha: palette.isDark ? 0.34 : 0.30,
+                  ),
+                  blurRadius: 15,
+                  offset: const Offset(0, 5),
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(btnRadius),
+              child: CustomPaint(
+                painter: skin.suite > 0
+                    ? _DetailButtonOrnamentPainter(
+                        pack: pack,
+                        spec: spec,
+                        primary: true,
+                      )
+                    : null,
+                child: SizedBox(
+                  height: 48,
+                  child: ElevatedButton.icon(
+                    onPressed: () => _sendMessage(),
+                    icon: skin.suite > 0
+                        ? ShopThemedIcon(
+                            kind: ShopThemedIconKind.chat,
+                            fallback: Icons.chat_bubble_outline_rounded,
+                            size: 19,
+                            color: Colors.white,
+                            onSolidBackground: true,
+                          )
+                        : const CustomPaint(
+                            size: Size.square(18),
+                            painter: _ProfileChatBubblePainter(
+                              color: Colors.white,
+                            ),
+                          ),
+                    label: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        '发消息',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      elevation: 0,
+                      backgroundColor: Colors.transparent,
+                      shadowColor: Colors.transparent,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(btnRadius),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -908,6 +1855,429 @@ class _FriendDetailPageState extends State<FriendDetailPage>
   void _showMessage(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), duration: Duration(seconds: 2)),
+    );
+  }
+}
+
+class _DetailCardOrnamentPainter extends CustomPainter {
+  const _DetailCardOrnamentPainter({
+    required this.pack,
+    required this.spec,
+    required this.isDark,
+  });
+
+  final int pack;
+  final ShopSuiteSpec spec;
+  final bool isDark;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final accent = isDark ? spec.highlight : spec.accentLight;
+    if (pack == 4) {
+      final p = Paint()
+        ..color = const Color(0xFF38E8FF).withValues(alpha: 0.65)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..strokeCap = StrokeCap.round;
+      canvas.drawLine(
+        Offset(size.width - 14, 24),
+        Offset(size.width - 14, 12),
+        p,
+      );
+      canvas.drawLine(
+        Offset(size.width - 14, 12),
+        Offset(size.width - 26, 12),
+        p,
+      );
+    } else if (pack == 7) {
+      for (int i = 0; i < 3; i++) {
+        canvas.drawCircle(
+          Offset(size.width - 16.0 - i * 8.0, 14.0),
+          1.4,
+          Paint()..color = const Color(0xFFFDE68A).withValues(alpha: 0.78),
+        );
+      }
+      _drawDetailStar(
+        canvas,
+        Offset(size.width - 18, 28),
+        3.8,
+        Paint()..color = const Color(0xFFF472B6).withValues(alpha: 0.45),
+      );
+    } else {
+      _drawDetailStar(
+        canvas,
+        Offset(size.width - 18, 18),
+        3.8,
+        Paint()..color = accent.withValues(alpha: 0.42),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DetailCardOrnamentPainter old) =>
+      old.pack != pack || old.isDark != isDark;
+}
+
+class _DetailBentoOrnamentPainter extends CustomPainter {
+  const _DetailBentoOrnamentPainter({
+    required this.pack,
+    required this.highlight,
+  });
+
+  final int pack;
+  final Color highlight;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    // Soft ambient radial glow in bottom-right corner.
+    final glowRect = Rect.fromCircle(
+      center: Offset(size.width * 0.88, size.height * 0.82),
+      radius: size.width * 0.52,
+    );
+    canvas.drawOval(
+      glowRect,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            highlight.withValues(alpha: 0.24),
+            Colors.transparent,
+          ],
+        ).createShader(glowRect),
+    );
+
+    if (pack == 4 || pack == 2 || pack == 5) {
+      canvas.drawArc(
+        Rect.fromCenter(
+          center: Offset(size.width * 0.85, size.height * 0.65),
+          width: size.width * 0.9,
+          height: size.height * 0.55,
+        ),
+        2.1,
+        2.6,
+        false,
+        Paint()
+          ..color = highlight.withValues(alpha: 0.34)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2,
+      );
+    }
+    _drawDetailStar(
+      canvas,
+      Offset(size.width - 22, size.height * 0.44),
+      4.5,
+      Paint()..color = highlight.withValues(alpha: 0.62),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_DetailBentoOrnamentPainter old) => old.pack != pack;
+}
+
+class _DetailButtonOrnamentPainter extends CustomPainter {
+  const _DetailButtonOrnamentPainter({
+    required this.pack,
+    required this.spec,
+    required this.primary,
+  });
+
+  final int pack;
+  final ShopSuiteSpec spec;
+  final bool primary;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final ink = primary ? Colors.white : spec.accentLight;
+    // Specular sheen on upper edge.
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, size.width, size.height * 0.42),
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.white.withValues(alpha: primary ? 0.22 : 0.14),
+            Colors.transparent,
+          ],
+        ).createShader(Rect.fromLTWH(0, 0, size.width, size.height * 0.42)),
+    );
+
+    if (pack == 4) {
+      final p = Paint()
+        ..color = const Color(0xFF7DF9FF).withValues(alpha: 0.85)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..strokeCap = StrokeCap.round;
+      const m = 4.5;
+      const l = 7.5;
+      canvas.drawLine(const Offset(m, m + l), const Offset(m, m), p);
+      canvas.drawLine(const Offset(m, m), const Offset(m + l, m), p);
+      canvas.drawLine(
+        Offset(size.width - m, size.height - m - l),
+        Offset(size.width - m, size.height - m),
+        p,
+      );
+      canvas.drawLine(
+        Offset(size.width - m, size.height - m),
+        Offset(size.width - m - l, size.height - m),
+        p,
+      );
+    } else if (pack == 7) {
+      final lace = Path()..moveTo(10, size.height - 2.5);
+      for (double x = 10; x < size.width - 12; x += 10) {
+        lace.quadraticBezierTo(
+          x + 5,
+          size.height - 6.0,
+          (x + 10).clamp(10.0, size.width - 10),
+          size.height - 2.5,
+        );
+      }
+      canvas.drawPath(
+        lace,
+        Paint()
+          ..color = ink.withValues(alpha: 0.34)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.9,
+      );
+      _drawDetailStar(
+        canvas,
+        Offset(size.width - 12, 10),
+        3.2,
+        Paint()..color = const Color(0xFFFDE68A).withValues(alpha: 0.88),
+      );
+    } else if (pack == 1) {
+      canvas.drawCircle(
+        Offset(size.width - 12, size.height * 0.35),
+        3.4,
+        Paint()
+          ..color = ink.withValues(alpha: 0.38)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.0,
+      );
+    } else if (pack == 6) {
+      canvas.drawCircle(
+        Offset(size.width - 12, 10),
+        2.4,
+        Paint()..color = const Color(0xFFFEF9C3).withValues(alpha: 0.85),
+      );
+    } else {
+      _drawDetailStar(
+        canvas,
+        Offset(size.width - 12, 10),
+        3.2,
+        Paint()..color = spec.highlight.withValues(alpha: 0.78),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DetailButtonOrnamentPainter old) =>
+      old.pack != pack || old.primary != primary;
+}
+
+void _drawDetailStar(Canvas canvas, Offset c, double r, Paint paint) {
+  final inn = r * 0.28;
+  final path = Path()
+    ..moveTo(c.dx, c.dy - r)
+    ..lineTo(c.dx + inn, c.dy - inn)
+    ..lineTo(c.dx + r, c.dy)
+    ..lineTo(c.dx + inn, c.dy + inn)
+    ..lineTo(c.dx, c.dy + r)
+    ..lineTo(c.dx - inn, c.dy + inn)
+    ..lineTo(c.dx - r, c.dy)
+    ..lineTo(c.dx - inn, c.dy - inn)
+    ..close();
+  canvas.drawPath(path, paint);
+}
+
+class _ProfileChatBubblePainter extends CustomPainter {
+  const _ProfileChatBubblePainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width / 24.0;
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0 * s
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    final path = Path()
+      ..moveTo(21 * s, 11.5 * s)
+      ..cubicTo(21 * s, 16.2 * s, 17.2 * s, 20 * s, 12.5 * s, 20 * s)
+      ..cubicTo(11.1 * s, 20 * s, 9.8 * s, 19.65 * s, 8.7 * s, 19.05 * s)
+      ..lineTo(3.5 * s, 20.6 * s)
+      ..lineTo(5.15 * s, 15.6 * s)
+      ..cubicTo(4.4 * s, 14.4 * s, 4 * s, 13 * s, 4 * s, 11.5 * s)
+      ..cubicTo(4 * s, 6.8 * s, 7.8 * s, 3 * s, 12.5 * s, 3 * s)
+      ..cubicTo(17.2 * s, 3 * s, 21 * s, 6.8 * s, 21 * s, 11.5 * s)
+      ..close();
+
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(_ProfileChatBubblePainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
+class _DetailGlassPalette {
+  const _DetailGlassPalette({
+    required this.isDark,
+    required this.pageBg,
+    required this.ringInner,
+    required this.glassCardBg,
+    required this.glassCardBorder,
+    required this.glassShadow,
+    required this.ambientGlowLeft,
+    required this.ambientGlowRight,
+    required this.subBoxBg,
+    required this.subBoxBorder,
+    required this.textPrimary,
+    required this.textSecondary,
+    required this.accentIcon,
+    required this.chipBg,
+    required this.chipFg,
+    required this.chipBorder,
+    required this.chipTealBg,
+    required this.chipTealFg,
+    required this.chipTealBorder,
+    required this.emeraldTileBg,
+    required this.jadeTileBg,
+    required this.jadeIcon,
+    required this.bottomBarBg,
+    required this.bottomBarBorder,
+    required this.secondaryBtnBg,
+    required this.secondaryBtnFg,
+    required this.secondaryBtnBorder,
+  });
+
+  final bool isDark;
+  final Color pageBg;
+  final Color ringInner;
+  final Color glassCardBg;
+  final Color glassCardBorder;
+  final Color glassShadow;
+  final Color ambientGlowLeft;
+  final Color ambientGlowRight;
+  final Color subBoxBg;
+  final Color subBoxBorder;
+  final Color textPrimary;
+  final Color textSecondary;
+  final Color accentIcon;
+  final Color chipBg;
+  final Color chipFg;
+  final Color chipBorder;
+  final Color chipTealBg;
+  final Color chipTealFg;
+  final Color chipTealBorder;
+  final Color emeraldTileBg;
+  final Color jadeTileBg;
+  final Color jadeIcon;
+  final Color bottomBarBg;
+  final Color bottomBarBorder;
+  final Color secondaryBtnBg;
+  final Color secondaryBtnFg;
+  final Color secondaryBtnBorder;
+
+  factory _DetailGlassPalette.of(BuildContext context) {
+    final skin = ShopSkin.of(context);
+    if (skin.suite != 0) {
+      final p = JadeGlassPalette.of(context);
+      return _DetailGlassPalette(
+        isDark: p.isDark,
+        pageBg: p.pageBg,
+        ringInner: p.glassCardBg,
+        glassCardBg: p.glassCardBg,
+        glassCardBorder: p.glassCardBorder,
+        glassShadow: p.glassShadow,
+        ambientGlowLeft: p.ambientGlowLeft,
+        ambientGlowRight: p.ambientGlowRight,
+        subBoxBg: p.softChipBg,
+        subBoxBorder: p.softChipBorder,
+        textPrimary: p.textPrimary,
+        textSecondary: p.textSecondary,
+        accentIcon: p.accentIcon,
+        chipBg: p.emeraldTileBg,
+        chipFg: p.accentIcon,
+        chipBorder: p.softChipBorder,
+        chipTealBg: p.tealTileBg,
+        chipTealFg: p.tealIcon,
+        chipTealBorder: p.tealIcon.withValues(alpha: 0.22),
+        emeraldTileBg: p.emeraldTileBg,
+        jadeTileBg: p.jadeTileBg,
+        jadeIcon: p.jadeIcon,
+        bottomBarBg: p.glassCardBg,
+        bottomBarBorder: p.glassCardBorder,
+        secondaryBtnBg: p.softChipBg,
+        secondaryBtnFg: p.accentIcon,
+        secondaryBtnBorder: p.softChipBorder,
+      );
+    }
+    if (context.isDarkMode) {
+      return const _DetailGlassPalette(
+        isDark: true,
+        pageBg: Color(0xFF0B1210),
+        ringInner: Color(0xFF16231E),
+        glassCardBg: Color(0xCC182520),
+        glassCardBorder: Color(0x266EE7B7),
+        glassShadow: Color(0x3D000000),
+        ambientGlowLeft: Color(0x2910B981),
+        ambientGlowRight: Color(0x1C2DD4BF),
+        subBoxBg: Color(0x1710B981),
+        subBoxBorder: Color(0x226EE7B7),
+        textPrimary: Color(0xFFEDF8F3),
+        textSecondary: Color(0xFF89A599),
+        accentIcon: Color(0xFF34D399),
+        chipBg: Color(0x2E10B981),
+        chipFg: Color(0xFFA7F3D0),
+        chipBorder: Color(0x3334D399),
+        chipTealBg: Color(0x2E14B8A6),
+        chipTealFg: Color(0xFF99F6E4),
+        chipTealBorder: Color(0x332DD4BF),
+        emeraldTileBg: Color(0x3310B981),
+        jadeTileBg: Color(0x334ADE80),
+        jadeIcon: Color(0xFF86EFAC),
+        bottomBarBg: Color(0xE0111A17),
+        bottomBarBorder: Color(0x226EE7B7),
+        secondaryBtnBg: Color(0x2910B981),
+        secondaryBtnFg: Color(0xFF6EE7B7),
+        secondaryBtnBorder: Color(0x3D6EE7B7),
+      );
+    }
+    return const _DetailGlassPalette(
+      isDark: false,
+      pageBg: Color(0xFFF3F8F6),
+      ringInner: Color(0xFFFFFFFF),
+      glassCardBg: Color(0xE6FFFFFF),
+      glassCardBorder: Color(0xFFFFFFFF),
+      glassShadow: Color(0x120F4C36),
+      ambientGlowLeft: Color(0x386EE7B7),
+      ambientGlowRight: Color(0x3399F6E4),
+      subBoxBg: Color(0xFFF1FAF5),
+      subBoxBorder: Color(0x1A10B981),
+      textPrimary: Color(0xFF11241D),
+      textSecondary: Color(0xFF677D74),
+      accentIcon: Color(0xFF059669),
+      chipBg: Color(0xFFE6F9F0),
+      chipFg: Color(0xFF057A55),
+      chipBorder: Color(0x1F10B981),
+      chipTealBg: Color(0xFFE5F6F4),
+      chipTealFg: Color(0xFF0F766E),
+      chipTealBorder: Color(0x1F14B8A6),
+      emeraldTileBg: Color(0xFFE6F9F0),
+      jadeTileBg: Color(0xFFE7F8E6),
+      jadeIcon: Color(0xFF15803D),
+      bottomBarBg: Color(0xDEFFFFFF),
+      bottomBarBorder: Color(0xF2FFFFFF),
+      secondaryBtnBg: Color(0xFFE6F9F0),
+      secondaryBtnFg: Color(0xFF057A55),
+      secondaryBtnBorder: Color(0x2E10B981),
     );
   }
 }

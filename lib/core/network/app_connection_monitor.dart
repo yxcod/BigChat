@@ -166,7 +166,7 @@ class AppConnectionMonitor extends ChangeNotifier {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
     try {
       final request = await client
-          .getUrl(Uri.parse('${AppConfig.apiBaseUrl}/hello'))
+          .getUrl(Uri.parse(AppConfig.probeUrl))
           .timeout(const Duration(seconds: 4));
       final response = await request.close().timeout(
         const Duration(seconds: 4),

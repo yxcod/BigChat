@@ -177,6 +177,8 @@ class BaiduPoiSearchClient {
     );
   }
 
+  Future<void> initializeForRoute() => _initialize();
+
   Future<void> _initialize() async {
     if (_initialized) return;
     BMFMapSDK.setAgreePrivacy(true);

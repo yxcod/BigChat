@@ -3,7 +3,8 @@ import 'package:flutter/services.dart';
 
 import '../../api/getInfoAPI.dart';
 import '../../app/theme/app_colors.dart';
-import '../../app/theme/app_theme_context.dart';
+import '../../shared/widgets/jade_glass_effects.dart';
+import '../../shared/widgets/jade_glass_scaffold.dart';
 
 typedef PasswordResetter =
     Future<int> Function(
@@ -148,170 +149,194 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
 
   @override
   Widget build(BuildContext context) {
-    final overlayStyle = context.isDarkMode
+    final palette = JadeGlassPalette.of(context);
+    final overlayStyle = palette.isDark
         ? SystemUiOverlayStyle.light
         : SystemUiOverlayStyle.dark;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: overlayStyle.copyWith(
         statusBarColor: Colors.transparent,
-        systemNavigationBarColor: context.appPageBackground,
+        systemNavigationBarColor: palette.pageBg,
       ),
       child: Scaffold(
-        backgroundColor: context.appPageBackground,
-        body: SafeArea(
-          child: LayoutBuilder(
-            builder: (context, constraints) => SingleChildScrollView(
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: constraints.maxHeight - 28,
-                ),
-                child: Form(
-                  key: _formKey,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: IconButton(
-                          key: const Key('forgot_password_back_button'),
-                          onPressed: _submitting ? null : _close,
-                          padding: EdgeInsets.zero,
-                          alignment: Alignment.centerLeft,
-                          iconSize: 34,
-                          color: context.appTextPrimary,
-                          icon: const Icon(Icons.chevron_left_rounded),
-                        ),
-                      ),
-                      const SizedBox(height: 22),
-                      const _RecoveryBrandMark(),
-                      const SizedBox(height: 22),
-                      Text(
-                        '找回密码',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: context.appTextPrimary,
-                          fontSize: 30,
-                          height: 1.15,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.4,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        '验证身份后设置新的登录密码',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: context.appTextSecondary,
-                          fontSize: 15,
-                        ),
-                      ),
-                      const SizedBox(height: 34),
-                      _buildFormCard(),
-                      const SizedBox(height: 12),
-                      Text(
-                        _requested
-                            ? '申请已提交，请联系管理员获取安全码。自首次申请起 15 分钟内有效，重复申请不会延长有效期。'
-                            : '请先申请，再联系管理员获取 4 位安全码。安全码有效期为 15 分钟。',
-                        style: TextStyle(
-                          height: 1.5,
-                          color: _requested
-                              ? AppColors.primary
-                              : context.appTextSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: 30),
-                      SizedBox(
-                        height: 52,
-                        child: ElevatedButton(
-                          key: const Key('forgot_password_submit_button'),
-                          onPressed: _submitting || _requesting
-                              ? null
-                              : _submit,
-                          style: ElevatedButton.styleFrom(
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
+        backgroundColor: palette.pageBg,
+        body: Stack(
+          children: [
+            Positioned.fill(child: JadeAmbientBackdrop(palette: palette)),
+            SafeArea(
+              child: LayoutBuilder(
+                builder: (context, constraints) => SingleChildScrollView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.fromLTRB(22, 10, 22, 24),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: (constraints.maxHeight - 34).clamp(0, 9999),
+                    ),
+                    child: Form(
+                      key: _formKey,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                color: palette.glassCardBg,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: palette.glassCardBorder,
+                                  width: 1,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: palette.glassShadow,
+                                    blurRadius: 12,
+                                    offset: const Offset(0, 4),
+                                  ),
+                                ],
+                              ),
+                              child: IconButton(
+                                key: const Key('forgot_password_back_button'),
+                                onPressed: _submitting ? null : _close,
+                                padding: EdgeInsets.zero,
+                                iconSize: 24,
+                                color: palette.textPrimary,
+                                icon: const Icon(Icons.chevron_left_rounded),
+                              ),
                             ),
                           ),
-                          child: _submitting
-                              ? const SizedBox.square(
-                                  dimension: 22,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2.4,
-                                    color: Colors.white,
+                          const SizedBox(height: 18),
+                          const _RecoveryBrandMark(),
+                          const SizedBox(height: 20),
+                          Text(
+                            '找回密码',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: palette.textPrimary,
+                              fontSize: 29,
+                              height: 1.15,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.4,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            '验证身份后设置新的登录密码',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: palette.textSecondary,
+                              fontSize: 14.5,
+                            ),
+                          ),
+                          const SizedBox(height: 30),
+                          _buildFormCard(palette),
+                          const SizedBox(height: 12),
+                          Text(
+                            _requested
+                                ? '申请已提交，请联系管理员获取安全码。自首次申请起 15 分钟内有效，重复申请不会延长有效期。'
+                                : '请先申请，再联系管理员获取 4 位安全码。安全码有效期为 15 分钟。',
+                            style: TextStyle(
+                              fontSize: 13,
+                              height: 1.5,
+                              color: _requested
+                                  ? palette.accentIcon
+                                  : palette.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 26),
+                          SizedBox(
+                            height: 52,
+                            child: ElevatedButton(
+                              key: const Key('forgot_password_submit_button'),
+                              onPressed: _submitting || _requesting
+                                  ? null
+                                  : _submit,
+                              style: ElevatedButton.styleFrom(
+                                elevation: 0,
+                                backgroundColor: AppColors.primary,
+                                foregroundColor: Colors.white,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(18),
+                                ),
+                              ),
+                              child: _submitting
+                                  ? const SizedBox.square(
+                                      dimension: 22,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2.4,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : const Text(
+                                      '确认修改',
+                                      style: TextStyle(
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                '想起密码了？',
+                                style: TextStyle(
+                                  color: palette.textSecondary,
+                                  fontSize: 14,
+                                ),
+                              ),
+                              TextButton(
+                                key: const Key('forgot_password_login_link'),
+                                onPressed: _submitting ? null : _close,
+                                style: TextButton.styleFrom(
+                                  minimumSize: const Size(0, 40),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
                                   ),
-                                )
-                              : const Text(
-                                  '确认修改',
+                                ),
+                                child: Text(
+                                  '返回登录',
                                   style: TextStyle(
-                                    fontSize: 17,
+                                    color: palette.accentIcon,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            '想起密码了？',
-                            style: TextStyle(
-                              color: context.appTextSecondary,
-                              fontSize: 14,
-                            ),
-                          ),
-                          TextButton(
-                            key: const Key('forgot_password_login_link'),
-                            onPressed: _submitting ? null : _close,
-                            style: TextButton.styleFrom(
-                              minimumSize: const Size(0, 40),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 3,
                               ),
-                            ),
-                            child: const Text(
-                              '返回登录',
-                              style: TextStyle(
-                                color: AppColors.primary,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
+                            ],
                           ),
                         ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildFormCard() {
+  Widget _buildFormCard(JadeGlassPalette palette) {
     return Container(
       key: const Key('forgot_password_form_card'),
       decoration: BoxDecoration(
-        color: context.appSurface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: context.isDarkMode ? context.appDivider : Colors.transparent,
-        ),
-        boxShadow: context.isDarkMode
-            ? null
-            : const [
-                BoxShadow(
-                  color: Color(0x0D000000),
-                  blurRadius: 24,
-                  offset: Offset(0, 8),
-                ),
-              ],
+        color: palette.glassCardBg,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: palette.glassCardBorder, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: palette.glassShadow,
+            blurRadius: 22,
+            offset: const Offset(0, 8),
+          ),
+        ],
       ),
       child: Column(
         children: [
@@ -329,7 +354,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
             textInputAction: TextInputAction.next,
             autofillHints: const [AutofillHints.username],
           ),
-          _RecoveryDivider(color: context.appDivider),
+          _RecoveryDivider(color: palette.divider),
           _RecoveryField(
             key: const Key('forgot_password_security_code_field'),
             controller: _securityCodeController,
@@ -337,6 +362,9 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
             hint: '4位数字',
             suffix: TextButton(
               key: const Key('request_recovery_code'),
+              style: TextButton.styleFrom(
+                foregroundColor: palette.accentIcon,
+              ),
               onPressed: _requesting || _submitting ? null : _getCode,
               child: Text(
                 _requesting
@@ -355,7 +383,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
               LengthLimitingTextInputFormatter(4),
             ],
           ),
-          _RecoveryDivider(color: context.appDivider),
+          _RecoveryDivider(color: palette.divider),
           _RecoveryField(
             key: const Key('forgot_password_new_password_field'),
             controller: _newPasswordController,
@@ -370,7 +398,7 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
             suffix: IconButton(
               onPressed: () =>
                   setState(() => _passwordVisible = !_passwordVisible),
-              color: context.appTextSecondary,
+              color: palette.textSecondary,
               icon: Icon(
                 _passwordVisible
                     ? Icons.visibility_rounded
@@ -389,16 +417,22 @@ class _RecoveryBrandMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     return Center(
       child: Container(
-        width: 76,
-        height: 76,
+        width: 78,
+        height: 78,
         decoration: BoxDecoration(
-          color: AppColors.primary,
-          borderRadius: BorderRadius.circular(22),
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF07C160), Color(0xFF10B981)],
+          ),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: palette.glassCardBorder, width: 1.5),
           boxShadow: const [
             BoxShadow(
-              color: Color(0x2907C160),
+              color: Color(0x3307C160),
               blurRadius: 22,
               offset: Offset(0, 8),
             ),
@@ -407,7 +441,7 @@ class _RecoveryBrandMark extends StatelessWidget {
         child: const Icon(
           Icons.lock_reset_rounded,
           color: Colors.white,
-          size: 43,
+          size: 42,
         ),
       ),
     );
@@ -448,6 +482,7 @@ class _RecoveryField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     return TextFormField(
       controller: controller,
       keyboardType: keyboardType,
@@ -458,18 +493,18 @@ class _RecoveryField extends StatelessWidget {
       validator: validator,
       onFieldSubmitted: onFieldSubmitted,
       onChanged: onChanged,
-      style: TextStyle(color: context.appTextPrimary, fontSize: 16),
+      style: TextStyle(color: palette.textPrimary, fontSize: 16),
       decoration: InputDecoration(
         labelText: label,
         hintText: hint,
         floatingLabelBehavior: FloatingLabelBehavior.always,
         labelStyle: TextStyle(
-          color: context.appTextPrimary,
+          color: palette.textPrimary,
           fontSize: 15,
           fontWeight: FontWeight.w600,
         ),
-        hintStyle: TextStyle(color: context.appTextSecondary, fontSize: 14),
-        prefixIcon: Icon(icon, color: AppColors.primary, size: 23),
+        hintStyle: TextStyle(color: palette.textSecondary, fontSize: 14),
+        prefixIcon: Icon(icon, color: palette.accentIcon, size: 22),
         suffixIcon: suffix,
         border: InputBorder.none,
         enabledBorder: InputBorder.none,
@@ -489,6 +524,12 @@ class _RecoveryDivider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Divider(height: 1, thickness: 1, indent: 56, color: color);
+    return Divider(
+      height: 1,
+      thickness: 1,
+      indent: 56,
+      endIndent: 16,
+      color: color,
+    );
   }
 }

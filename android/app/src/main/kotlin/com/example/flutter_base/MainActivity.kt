@@ -70,6 +70,13 @@ class MainActivity : FlutterActivity() {
                 else result.notImplemented()
             }
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        MethodChannel(messenger, "com.yxcod.bigchat/network").setMethodCallHandler { call, result ->
+            if (call.method == "wifi") {
+                val cm = getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+                result.success(cm.getNetworkCapabilities(cm.activeNetwork)
+                    ?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true)
+            } else result.notImplemented()
+        }
         MethodChannel(messenger, "com.yxcod.bigchat/pdf", io.flutter.plugin.common.StandardMethodCodec.INSTANCE,
             messenger.makeBackgroundTaskQueue()).setMethodCallHandler { call, result ->
             try {

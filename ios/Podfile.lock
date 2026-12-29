@@ -48,6 +48,8 @@ PODS:
   - audio_session (0.0.1):
     - Flutter
   - BaiduMapKit/Base (7.1.0)
+  - BaiduMapKit/Map (7.1.0):
+    - BaiduMapKit/Base
   - BaiduMapKit/Search (7.1.0):
     - BaiduMapKit/Base
   - BaiduMapKit/Utils (7.1.0):
@@ -90,6 +92,10 @@ PODS:
   - flutter_baidu_mapapi_base (4.0.1):
     - BaiduMapKit/Utils (= 7.1.0)
     - Flutter
+  - flutter_baidu_mapapi_map (4.0.1):
+    - BaiduMapKit/Map (= 7.1.0)
+    - Flutter
+    - flutter_baidu_mapapi_base
   - flutter_baidu_mapapi_search (4.0.1):
     - BaiduMapKit/Search (= 7.1.0)
     - Flutter
@@ -171,6 +177,7 @@ DEPENDENCIES:
   - file_picker (from `.symlinks/plugins/file_picker/ios`)
   - Flutter (from `Flutter`)
   - flutter_baidu_mapapi_base (from `.symlinks/plugins/flutter_baidu_mapapi_base/ios`)
+  - flutter_baidu_mapapi_map (from `.symlinks/plugins/flutter_baidu_mapapi_map/ios`)
   - flutter_baidu_mapapi_search (from `.symlinks/plugins/flutter_baidu_mapapi_search/ios`)
   - flutter_baidu_mapapi_utils (from `.symlinks/plugins/flutter_baidu_mapapi_utils/ios`)
   - geocoding_darwin (from `.symlinks/plugins/geocoding_darwin/darwin`)
@@ -217,6 +224,8 @@ EXTERNAL SOURCES:
     :path: Flutter
   flutter_baidu_mapapi_base:
     :path: ".symlinks/plugins/flutter_baidu_mapapi_base/ios"
+  flutter_baidu_mapapi_map:
+    :path: ".symlinks/plugins/flutter_baidu_mapapi_map/ios"
   flutter_baidu_mapapi_search:
     :path: ".symlinks/plugins/flutter_baidu_mapapi_search/ios"
   flutter_baidu_mapapi_utils:
@@ -270,6 +279,7 @@ SPEC CHECKSUMS:
   file_picker: a0560bc09d61de87f12d246fc47d2119e6ef37be
   Flutter: cabc95a1d2626b1b06e7179b784ebcf0c0cde467
   flutter_baidu_mapapi_base: e5d7ca4a38f7f04231f1c0a48686ccfd8c7504fb
+  flutter_baidu_mapapi_map: 446492d11696be46cf4b1a49222b4b116033a53c
   flutter_baidu_mapapi_search: 5e3471e8cf847136d3e9d772f551ab8164e5b0f0
   flutter_baidu_mapapi_utils: fbf68602cb2a21d92d5560e7975039e801370b04
   geocoding_darwin: 968545604e6896deeef55517d53a81b3b9801971

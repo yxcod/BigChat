@@ -1,11 +1,14 @@
+import 'package:flutter_base/core/network/media_capacity.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../shared/widgets/app_modal.dart';
+import '../../../shared/widgets/jade_glass_effects.dart';
+import '../../../shared/widgets/jade_glass_scaffold.dart';
 import '../../../app/theme/app_colors.dart';
-import '../../../app/theme/app_theme_context.dart';
 import '../../../core/cache/app_image_cache.dart';
 import '../../../shared/widgets/photo_preview.dart';
 import '../../../shared/widgets/fullscreen_image_viewer.dart';
@@ -193,7 +196,7 @@ class _MerchantReviewsPageState extends State<MerchantReviewsPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(SnackBar(content: Text('图片上传失败：$error')));
+      ).showSnackBar(SnackBar(content: Text(uploadFailure(error, '图片上传失败：$error'))));
     } finally {
       if (mounted) {
         setState(() => _uploadingMerchantIds.remove(review.merchant.id));
@@ -203,65 +206,127 @@ class _MerchantReviewsPageState extends State<MerchantReviewsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.appPageBackground,
-      appBar: AppBar(
-        centerTitle: true,
-        backgroundColor: context.appSurface,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        title: _searching
-            ? TextField(
-                key: const ValueKey('merchant_reviews_search_field'),
-                controller: _searchController,
-                autofocus: true,
-                textInputAction: TextInputAction.search,
-                style: TextStyle(color: context.appTextPrimary, fontSize: 15),
-                decoration: const InputDecoration(
-                  hintText: '搜索商家',
-                  border: InputBorder.none,
-                ),
-                onChanged: (_) => setState(() {}),
-              )
-            : Text(
-                widget.pageTitle ?? '我的点评',
-                style: const TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w600,
+    final palette = JadeGlassPalette.of(context);
+    return JadeGlassPageScaffold(
+      title: widget.pageTitle ?? '我的点评',
+      trailing: Tooltip(
+        message: _searching ? '关闭搜索' : '搜索',
+        child: Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: _searching ? palette.emeraldTileBg : palette.glassCardBg,
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: _searching
+                  ? palette.softChipBorder
+                  : palette.glassCardBorder,
+              width: 1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: palette.glassShadow,
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Material(
+            color: Colors.transparent,
+            shape: const CircleBorder(),
+            child: InkWell(
+              key: const ValueKey('merchant_reviews_search_action'),
+              customBorder: const CircleBorder(),
+              onTap: () {
+                setState(() {
+                  if (_searching) _searchController.clear();
+                  _searching = !_searching;
+                });
+              },
+              child: Center(
+                child: Icon(
+                  _searching ? Icons.close_rounded : Icons.search_rounded,
+                  size: 19,
+                  color: _searching ? palette.accentIcon : palette.textPrimary,
                 ),
               ),
-        actions: [
-          IconButton(
-            key: const ValueKey('merchant_reviews_search_action'),
-            tooltip: _searching ? '关闭搜索' : '搜索',
-            onPressed: () {
-              setState(() {
-                if (_searching) _searchController.clear();
-                _searching = !_searching;
-              });
-            },
-            icon: Icon(_searching ? Icons.close_rounded : Icons.search_rounded),
+            ),
           ),
-          const SizedBox(width: 4),
-        ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Divider(height: 1, color: context.appDivider),
         ),
       ),
       body: Column(
         children: [
-          _buildFilters(),
-          Expanded(child: _buildBody()),
+          if (_searching) _buildSearchBar(palette),
+          _buildFilters(palette),
+          Expanded(child: _buildBody(palette)),
         ],
       ),
     );
   }
 
-  Widget _buildFilters() {
-    return Container(
-      color: context.appSurface,
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 9),
+  Widget _buildSearchBar(JadeGlassPalette palette) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 4, 14, 6),
+      child: Container(
+        height: 44,
+        decoration: BoxDecoration(
+          color: palette.glassCardBg,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: palette.glassCardBorder, width: 1),
+          boxShadow: [
+            BoxShadow(
+              color: palette.glassShadow,
+              blurRadius: 14,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: Row(
+          children: [
+            Icon(Icons.search_rounded, size: 19, color: palette.accentIcon),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextField(
+                key: const ValueKey('merchant_reviews_search_field'),
+                controller: _searchController,
+                autofocus: true,
+                textInputAction: TextInputAction.search,
+                style: TextStyle(color: palette.textPrimary, fontSize: 14.5),
+                decoration: InputDecoration(
+                  hintText: '搜索商家名称、分类或地址',
+                  hintStyle: TextStyle(
+                    color: palette.textSecondary,
+                    fontSize: 14,
+                  ),
+                  isCollapsed: true,
+                  border: InputBorder.none,
+                ),
+                onChanged: (_) => setState(() {}),
+              ),
+            ),
+            if (_searchController.text.isNotEmpty)
+              GestureDetector(
+                onTap: () {
+                  _searchController.clear();
+                  setState(() {});
+                },
+                child: Icon(
+                  Icons.cancel_rounded,
+                  size: 18,
+                  color: palette.textSecondary,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFilters(JadeGlassPalette palette) {
+    final count = _visibleReviews.length;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 6, 14, 6),
       child: Column(
         children: [
           SizedBox(
@@ -269,38 +334,112 @@ class _MerchantReviewsPageState extends State<MerchantReviewsPage> {
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: _filters.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 9),
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
               itemBuilder: (context, index) {
                 final filter = _filters[index];
                 final selected = filter == _selectedFilter;
-                return ChoiceChip(
-                  key: ValueKey('merchant_review_filter_$filter'),
-                  label: Text(filter),
-                  selected: selected,
-                  showCheckmark: false,
-                  onSelected: (_) => setState(() => _selectedFilter = filter),
-                  labelStyle: TextStyle(
-                    color: selected ? Colors.white : context.appTextPrimary,
-                    fontSize: 13.5,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                return DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: selected
+                        ? const LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [Color(0xFF07C160), Color(0xFF10B981)],
+                          )
+                        : null,
+                    color: selected ? null : palette.glassCardBg,
+                    borderRadius: BorderRadius.circular(19),
+                    border: selected
+                        ? null
+                        : Border.all(color: palette.glassCardBorder, width: 1),
+                    boxShadow: [
+                      BoxShadow(
+                        color: selected
+                            ? const Color(0x2E07C160)
+                            : palette.glassShadow,
+                        blurRadius: selected ? 10 : 8,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
                   ),
-                  backgroundColor: context.appSearchBackground,
-                  selectedColor: AppColors.primary,
-                  side: BorderSide.none,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                  child: Material(
+                    color: Colors.transparent,
+                    borderRadius: BorderRadius.circular(19),
+                    child: InkWell(
+                      key: ValueKey('merchant_review_filter_$filter'),
+                      borderRadius: BorderRadius.circular(19),
+                      onTap: () {
+                        if (_selectedFilter != filter) {
+                          HapticFeedback.selectionClick();
+                          setState(() => _selectedFilter = filter);
+                        }
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 15,
+                          vertical: 8,
+                        ),
+                        child: Center(
+                          child: Text(
+                            filter,
+                            style: TextStyle(
+                              color: selected
+                                  ? Colors.white
+                                  : palette.textPrimary,
+                              fontSize: 13.5,
+                              fontWeight: selected
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
                 );
               },
             ),
           ),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerRight,
-            child: Text(
-              '按口碑排序',
-              style: TextStyle(color: context.appTextSecondary, fontSize: 11.5),
+          const SizedBox(height: 10),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: Row(
+              children: [
+                if (!_loading)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: palette.emeraldTileBg,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      '共 $count 家',
+                      style: TextStyle(
+                        color: palette.accentIcon,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                const Spacer(),
+                Icon(
+                  Icons.auto_awesome_rounded,
+                  size: 13,
+                  color: palette.accentIcon,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  '按口碑排序',
+                  style: TextStyle(
+                    color: palette.textSecondary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -308,32 +447,42 @@ class _MerchantReviewsPageState extends State<MerchantReviewsPage> {
     );
   }
 
-  Widget _buildBody() {
+  Widget _buildBody(JadeGlassPalette palette) {
     if (_loading) {
-      return const Center(
-        child: CircularProgressIndicator(
-          color: AppColors.primary,
-          strokeWidth: 2.4,
-        ),
-      );
+      return const JadeCardListSkeleton(itemCount: 3);
     }
     final reviews = _visibleReviews;
     if (reviews.isEmpty) {
       return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.rate_review_outlined,
-              size: 46,
-              color: context.appTextSecondary,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: JadeGlassCard(
+            radius: 24,
+            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 30),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                JadeGlassIconBox(
+                  icon: Icons.rate_review_outlined,
+                  background: palette.emeraldTileBg,
+                  color: palette.accentIcon,
+                  size: 56,
+                  radius: 18,
+                  iconSize: 28,
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  _selectedFilter == '全部' ? '还没有商家，去附近添加点评吧' : '该分类下还没有商家',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: palette.textSecondary,
+                    fontSize: 14,
+                    height: 1.45,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 12),
-            Text(
-              _selectedFilter == '全部' ? '还没有商家，去附近添加点评吧' : '该分类下还没有商家',
-              style: TextStyle(color: context.appTextSecondary),
-            ),
-          ],
+          ),
         ),
       );
     }
@@ -343,33 +492,47 @@ class _MerchantReviewsPageState extends State<MerchantReviewsPage> {
       child: ListView.separated(
         key: const ValueKey('merchant_reviews_list'),
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 28),
+        padding: EdgeInsets.fromLTRB(
+          14,
+          6,
+          14,
+          MediaQuery.paddingOf(context).bottom + 28,
+        ),
         itemCount: reviews.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 11),
+        separatorBuilder: (_, _) => const SizedBox(height: 12),
         itemBuilder: (context, index) {
           final review = reviews[index];
-          return _ReviewMerchantCard(
-            review: review,
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => NearbyMerchantDetailPage(
-                  merchant: review.merchant,
-                  uploadedImages: review.uploadedImages,
-                  uploadedImageProviderBuilder:
-                      widget.merchantImageProviderBuilder,
+          return JadeStaggeredEntrance(
+            index: index,
+            child: JadePressScale(
+              child: _ReviewMerchantCard(
+                review: review,
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => NearbyMerchantDetailPage(
+                      merchant: review.merchant,
+                      uploadedImages: review.uploadedImages,
+                      uploadedImageProviderBuilder:
+                          widget.merchantImageProviderBuilder,
+                    ),
+                  ),
                 ),
+                onLike: () =>
+                    _toggleReaction(review, MerchantReviewReaction.like),
+                onDislike: () =>
+                    _toggleReaction(review, MerchantReviewReaction.dislike),
+                onComment: () => _openComments(review),
+                onUploadImages: _canRemove
+                    ? () => _uploadMerchantImages(review)
+                    : null,
+                uploadingImages: _uploadingMerchantIds.contains(
+                  review.merchant.id,
+                ),
+                merchantImageProviderBuilder:
+                    widget.merchantImageProviderBuilder,
+                onRemove: _canRemove ? () => _removeReview(review) : null,
               ),
             ),
-            onLike: () => _toggleReaction(review, MerchantReviewReaction.like),
-            onDislike: () =>
-                _toggleReaction(review, MerchantReviewReaction.dislike),
-            onComment: () => _openComments(review),
-            onUploadImages: _canRemove
-                ? () => _uploadMerchantImages(review)
-                : null,
-            uploadingImages: _uploadingMerchantIds.contains(review.merchant.id),
-            merchantImageProviderBuilder: widget.merchantImageProviderBuilder,
-            onRemove: _canRemove ? () => _removeReview(review) : null,
           );
         },
       ),
@@ -403,150 +566,172 @@ class _ReviewMerchantCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     final merchant = review.merchant;
-    return Material(
+    final liked = review.reaction == MerchantReviewReaction.like;
+    final disliked = review.reaction == MerchantReviewReaction.dislike;
+    return JadeGlassCard(
       key: ValueKey('merchant-review-${merchant.id}'),
-      color: context.appSurface,
-      borderRadius: BorderRadius.circular(16),
-      clipBehavior: Clip.antiAlias,
+      radius: 22,
       child: Column(
         children: [
-          InkWell(
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 12, 10, 10),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _ReviewMerchantImage(merchant: merchant),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: SizedBox(
-                      height: 94,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  merchant.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: context.appTextPrimary,
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                              _CategoryBadge(
-                                label: _merchantCategory(merchant),
-                              ),
-                              if (onRemove == null)
-                                const Icon(
-                                  Icons.chevron_right_rounded,
-                                  color: Color(0xFFA5A8AD),
-                                  size: 21,
-                                )
-                              else
-                                AppMenuButton<String>(
-                                  key: ValueKey(
-                                    'merchant_review_menu_${merchant.id}',
-                                  ),
-                                  tooltip: '更多操作',
-
-                                  child: const SizedBox(
-                                    width: 28,
-                                    height: 24,
-                                    child: Icon(
-                                      Icons.more_horiz_rounded,
-                                      color: Color(0xFFA5A8AD),
-                                      size: 21,
+          Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 14, 12, 12),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _ReviewMerchantImage(
+                      merchant: merchant,
+                      borderColor: palette.glassCardBorder,
+                    ),
+                    const SizedBox(width: 13),
+                    Expanded(
+                      child: SizedBox(
+                        height: 94,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    merchant.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: palette.textPrimary,
+                                      fontSize: 16.5,
+                                      fontWeight: FontWeight.w700,
                                     ),
                                   ),
-                                  onSelected: (value) {
-                                    if (value == 'upload') {
-                                      onUploadImages?.call();
-                                    }
-                                    if (value == 'remove') onRemove?.call();
-                                  },
-                                  items: (sheet) => [
-                                    if (onUploadImages != null)
-                                      ListTile(
-                                        enabled: !uploadingImages,
-                                        leading: uploadingImages
-                                            ? const SizedBox.square(
-                                                dimension: 20,
-                                                child:
-                                                    CircularProgressIndicator(
-                                                      strokeWidth: 2,
-                                                    ),
-                                              )
-                                            : const Icon(
-                                                Icons
-                                                    .add_photo_alternate_outlined,
-                                              ),
-                                        title: Text(
-                                          uploadingImages
-                                              ? '正在上传'
-                                              : review.uploadedImages.length >=
-                                                    4
-                                              ? '更换商家图片'
-                                              : '上传商家图片',
+                                ),
+                                const SizedBox(width: 6),
+                                _CategoryBadge(
+                                  label: _merchantCategory(merchant),
+                                ),
+                                if (onRemove == null)
+                                  Icon(
+                                    Icons.chevron_right_rounded,
+                                    color: palette.textSecondary,
+                                    size: 20,
+                                  )
+                                else
+                                  AppMenuButton<String>(
+                                    key: ValueKey(
+                                      'merchant_review_menu_${merchant.id}',
+                                    ),
+                                    tooltip: '更多操作',
+                                    child: SizedBox(
+                                      width: 28,
+                                      height: 24,
+                                      child: Icon(
+                                        Icons.more_horiz_rounded,
+                                        color: palette.textSecondary,
+                                        size: 20,
+                                      ),
+                                    ),
+                                    onSelected: (value) {
+                                      if (value == 'upload') {
+                                        onUploadImages?.call();
+                                      }
+                                      if (value == 'remove') onRemove?.call();
+                                    },
+                                    items: (sheet) => [
+                                      if (onUploadImages != null)
+                                        ListTile(
+                                          enabled: !uploadingImages,
+                                          leading: uploadingImages
+                                              ? const SizedBox.square(
+                                                  dimension: 20,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                        strokeWidth: 2,
+                                                      ),
+                                                )
+                                              : const Icon(
+                                                  Icons
+                                                      .add_photo_alternate_outlined,
+                                                ),
+                                          title: Text(
+                                            uploadingImages
+                                                ? '正在上传'
+                                                : review
+                                                          .uploadedImages
+                                                          .length >=
+                                                      4
+                                                ? '更换商家图片'
+                                                : '上传商家图片',
+                                          ),
+                                          onTap: uploadingImages
+                                              ? null
+                                              : () => Navigator.pop(
+                                                  sheet,
+                                                  'upload',
+                                                ),
                                         ),
-                                        onTap: uploadingImages
-                                            ? null
-                                            : () => Navigator.pop(
-                                                sheet,
-                                                'upload',
-                                              ),
-                                      ),
-                                    ListTile(
-                                      leading: const Icon(
-                                        Icons.remove_circle_outline,
-                                        color: AppColors.danger,
-                                      ),
-                                      title: const Text(
-                                        '移除收录',
-                                        style: TextStyle(
+                                      ListTile(
+                                        leading: const Icon(
+                                          Icons.remove_circle_outline,
                                           color: AppColors.danger,
                                         ),
+                                        title: const Text(
+                                          '移除收录',
+                                          style: TextStyle(
+                                            color: AppColors.danger,
+                                          ),
+                                        ),
+                                        onTap: () =>
+                                            Navigator.pop(sheet, 'remove'),
                                       ),
-                                      onTap: () =>
-                                          Navigator.pop(sheet, 'remove'),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 7),
+                            Text(
+                              _merchantSubtitle(merchant),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: palette.accentIcon,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            const Spacer(),
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.location_on_outlined,
+                                  size: 13.5,
+                                  color: palette.textSecondary,
                                 ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            _merchantSubtitle(merchant),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: context.appTextSecondary,
-                              fontSize: 13,
+                                const SizedBox(width: 3),
+                                Expanded(
+                                  child: Text(
+                                    merchant.address.isEmpty
+                                        ? '暂无详细地址'
+                                        : merchant.address,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: palette.textSecondary,
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                          ),
-                          const Spacer(),
-                          Text(
-                            merchant.address.isEmpty
-                                ? '暂无详细地址'
-                                : merchant.address,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: context.appTextSecondary,
-                              fontSize: 12.5,
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -558,44 +743,61 @@ class _ReviewMerchantCard extends StatelessWidget {
             ),
           Divider(
             height: 1,
-            indent: 12,
-            endIndent: 12,
-            color: context.appDivider,
+            indent: 14,
+            endIndent: 14,
+            color: palette.divider,
           ),
-          SizedBox(
-            height: 46,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
             child: Row(
               children: [
                 Expanded(
-                  child: _ReviewMetricButton(
+                  child: JadeLikeBurstButton(
                     key: ValueKey('merchant_review_like_${merchant.id}'),
-                    icon: review.reaction == MerchantReviewReaction.like
-                        ? Icons.thumb_up_rounded
-                        : Icons.thumb_up_outlined,
-                    label: '赞 ${review.likes}',
-                    color: AppColors.primary,
+                    liked: liked,
+                    count: review.likes,
+                    prefix: '赞 ',
+                    icon: Icons.thumb_up_rounded,
+                    outlineIcon: Icons.thumb_up_outlined,
+                    activeColor: palette.accentIcon,
+                    inactiveColor: AppColors.primary,
+                    activeBackground: palette.emeraldTileBg,
+                    iconSize: 17,
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 9,
+                      horizontal: 6,
+                    ),
+                    burstColors: const [
+                      Color(0xFF07C160),
+                      Color(0xFF34D399),
+                      Color(0xFFF59E0B),
+                      Color(0xFF2DD4BF),
+                    ],
                     onTap: onLike,
                   ),
                 ),
-                _MetricDivider(color: context.appDivider),
+                const SizedBox(width: 6),
                 Expanded(
-                  child: _ReviewMetricButton(
+                  child: JadeDislikeShakeButton(
                     key: ValueKey('merchant_review_dislike_${merchant.id}'),
-                    icon: review.reaction == MerchantReviewReaction.dislike
-                        ? Icons.thumb_down_rounded
-                        : Icons.thumb_down_outlined,
-                    label: '踩 ${review.dislikes}',
-                    color: AppColors.danger,
+                    disliked: disliked,
+                    count: review.dislikes,
+                    prefix: '踩 ',
+                    activeColor: AppColors.danger,
+                    activeBackground: palette.dangerTileBg,
                     onTap: onDislike,
                   ),
                 ),
-                _MetricDivider(color: context.appDivider),
+                const SizedBox(width: 6),
                 Expanded(
                   child: _ReviewMetricButton(
                     key: ValueKey('merchant_review_comment_${merchant.id}'),
                     icon: Icons.chat_bubble_outline_rounded,
                     label: '评论 ${review.comments.length}',
-                    color: context.appTextSecondary,
+                    iconColor: palette.tealIcon,
+                    textColor: palette.textSecondary,
+                    background: Colors.transparent,
+                    active: false,
                     onTap: onComment,
                   ),
                 ),
@@ -609,18 +811,25 @@ class _ReviewMerchantCard extends StatelessWidget {
 }
 
 class _ReviewMerchantImage extends StatelessWidget {
-  const _ReviewMerchantImage({required this.merchant});
+  const _ReviewMerchantImage({
+    required this.merchant,
+    required this.borderColor,
+  });
 
   final NearbyMerchant merchant;
+  final Color borderColor;
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(13),
-      child: SizedBox.square(
-        dimension: 92,
-        child: MerchantImageView(merchant: merchant),
+    return Container(
+      width: 94,
+      height: 94,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: borderColor, width: 1),
       ),
+      clipBehavior: Clip.antiAlias,
+      child: MerchantImageView(merchant: merchant),
     );
   }
 }
@@ -694,12 +903,13 @@ class _MerchantUploadedImageCarouselState
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Column(
         children: [
           SizedBox(
-            height: 178,
+            height: 180,
             child: PageView.builder(
               controller: _pageController,
               itemCount: widget.images.length,
@@ -710,7 +920,7 @@ class _MerchantUploadedImageCarouselState
                 final heroTag =
                     'merchant-review-${image.ownerId}-${image.imageName}';
                 return Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  padding: const EdgeInsets.symmetric(horizontal: 5),
                   child: GestureDetector(
                     key: ValueKey('merchant_review_gallery_image_$index'),
                     onTap: () => showFullscreenImage(
@@ -719,7 +929,7 @@ class _MerchantUploadedImageCarouselState
                       heroTag: heroTag,
                     ),
                     child: ClipRRect(
-                      borderRadius: BorderRadius.circular(13),
+                      borderRadius: BorderRadius.circular(16),
                       child: Hero(
                         tag: heroTag,
                         child: PhotoPreview(
@@ -727,12 +937,12 @@ class _MerchantUploadedImageCarouselState
                           width: double.infinity,
                           fit: BoxFit.cover,
                           errorBuilder: (_, _, _) => Container(
-                            color: const Color(0xFFE8EDF0),
+                            color: palette.slateTileBg,
                             alignment: Alignment.center,
-                            child: const Icon(
+                            child: Icon(
                               Icons.broken_image_outlined,
-                              color: Color(0xFF98A0A6),
-                              size: 38,
+                              color: palette.textSecondary,
+                              size: 36,
                             ),
                           ),
                         ),
@@ -744,7 +954,7 @@ class _MerchantUploadedImageCarouselState
             ),
           ),
           if (widget.images.length > 1) ...[
-            const SizedBox(height: 7),
+            const SizedBox(height: 8),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: List.generate(
@@ -755,9 +965,7 @@ class _MerchantUploadedImageCarouselState
                   height: 6,
                   margin: const EdgeInsets.symmetric(horizontal: 2.5),
                   decoration: BoxDecoration(
-                    color: index == _page
-                        ? AppColors.primary
-                        : context.appDivider,
+                    color: index == _page ? AppColors.primary : palette.divider,
                     borderRadius: BorderRadius.circular(6),
                   ),
                 ),
@@ -777,17 +985,19 @@ class _CategoryBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     return Container(
       margin: const EdgeInsets.only(right: 2),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8.5, vertical: 3.5),
       decoration: BoxDecoration(
-        color: const Color(0xFFE7F7EE),
-        borderRadius: BorderRadius.circular(9),
+        color: palette.emeraldTileBg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: palette.softChipBorder, width: 0.8),
       ),
       child: Text(
         label,
-        style: const TextStyle(
-          color: AppColors.primary,
+        style: TextStyle(
+          color: palette.accentIcon,
           fontSize: 11.5,
           fontWeight: FontWeight.w600,
         ),
@@ -801,46 +1011,54 @@ class _ReviewMetricButton extends StatelessWidget {
     super.key,
     required this.icon,
     required this.label,
-    required this.color,
+    required this.iconColor,
+    required this.textColor,
+    required this.background,
+    required this.active,
     required this.onTap,
   });
 
   final IconData icon;
   final String label;
-  final Color color;
+  final Color iconColor;
+  final Color textColor;
+  final Color background;
+  final bool active;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, size: 18, color: color),
-          const SizedBox(width: 5),
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: context.appTextSecondary, fontSize: 12.5),
-            ),
+    return Material(
+      color: background,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 17, color: iconColor),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: textColor,
+                    fontSize: 12.5,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
-}
-
-class _MetricDivider extends StatelessWidget {
-  const _MetricDivider({required this.color});
-
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) =>
-      Container(width: 1, height: 18, color: color);
 }
 
 String _merchantCategory(NearbyMerchant merchant) {

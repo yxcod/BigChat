@@ -241,7 +241,8 @@ class AndroidUpdate : Service() {
         return START_NOT_STICKY
     }
     private fun download(manager: NotificationManager, part: File, path: String, size: Long) {
-        val http = URL("https://quanxinapp.com/android/$path").openConnection() as HttpsURLConnection
+        // Keep the update origin fixed even when arguments come from Flutter.
+        val http = URL("https://www.quanxinapp.com/android/$path").openConnection() as HttpsURLConnection
         try {
             val offset=part.length()
             http.instanceFollowRedirects=false

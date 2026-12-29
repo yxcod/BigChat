@@ -1,17 +1,17 @@
+import 'package:flutter_base/core/network/media_capacity.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../core/media/video_media.dart';
 import '../../../shared/widgets/app_modal.dart';
-import '../../../app/theme/app_colors.dart';
-import '../../../app/theme/app_theme_context.dart';
-import '../data/moment_media_uploader.dart';
+import '../../../shared/widgets/app_video_player.dart';
 import '../../../shared/widgets/fullscreen_image_viewer.dart';
+import '../../../shared/widgets/jade_glass_scaffold.dart';
+import '../data/moment_media_uploader.dart';
 import '../data/moments_repository.dart';
 import '../domain/moment.dart';
-import '../../../core/media/video_media.dart';
-import '../../../shared/widgets/app_video_player.dart';
 import 'moment_location_picker_page.dart';
 
 class MomentComposerPage extends StatefulWidget {
@@ -75,20 +75,22 @@ class _MomentComposerPageState extends State<MomentComposerPage> {
       final video = await _imagePicker.pickVideo(source: ImageSource.gallery);
       if (video == null) return;
       await validateVideoFile(video.path);
-      if (mounted)
+      if (mounted) {
         setState(() {
           _mediaPaths
             ..clear()
             ..add(video.path);
         });
+      }
     } catch (error) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('无法选择视频：$error'),
             duration: const Duration(seconds: 2),
           ),
         );
+      }
     }
   }
 
@@ -106,7 +108,7 @@ class _MomentComposerPageState extends State<MomentComposerPage> {
         ListTile(
           leading: const Icon(Icons.video_library_outlined),
           title: const Text('选择视频'),
-          subtitle: const Text('单个视频不超过300MB'),
+          subtitle: const Text('单个视频不超过4GB'),
           onTap: () => Navigator.pop(context, 'video'),
         ),
       ],
@@ -173,7 +175,7 @@ class _MomentComposerPageState extends State<MomentComposerPage> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('发布失败：$error'),
+          content: Text(uploadFailure(error, '发布失败：$error')),
           duration: const Duration(seconds: 2),
         ),
       );
@@ -197,7 +199,10 @@ class _MomentComposerPageState extends State<MomentComposerPage> {
           (visibility) => ListTile(
             title: Text(_visibilityLabel(visibility)),
             trailing: visibility == _visibility
-                ? const Icon(Icons.check, color: AppColors.primary)
+                ? Icon(
+                    Icons.check,
+                    color: JadeGlassPalette.of(context).accentIcon,
+                  )
                 : null,
             onTap: () => Navigator.pop(context, visibility),
           ),
@@ -225,106 +230,247 @@ class _MomentComposerPageState extends State<MomentComposerPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.appSurface,
-      appBar: AppBar(
-        leading: TextButton(
-          onPressed: () => Navigator.maybePop(context),
-          child: const Text('取消'),
+    final palette = JadeGlassPalette.of(context);
+    return JadeGlassPageScaffold(
+      title: '发布动态',
+      leading: TextButton(
+        onPressed: () => Navigator.maybePop(context),
+        style: TextButton.styleFrom(
+          foregroundColor: palette.textPrimary,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          minimumSize: const Size(48, 36),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
-        leadingWidth: 64,
-        title: const Text('发布动态'),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: FilledButton(
-              key: const Key('publish_moment_button'),
-              onPressed: _canPublish && !_isPublishing ? _publish : null,
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                minimumSize: const Size(64, 36),
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-              ),
-              child: _isPublishing
-                  ? Text('${(_publishProgress * 100).round()}%')
-                  : const Text('发布'),
+        child: Text(
+          '取消',
+          style: TextStyle(
+            color: palette.textPrimary,
+            fontSize: 15.5,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ),
+      trailing: SizedBox(
+        height: 34,
+        child: FilledButton(
+          key: const Key('publish_moment_button'),
+          onPressed: _canPublish && !_isPublishing ? _publish : null,
+          style: FilledButton.styleFrom(
+            backgroundColor: palette.accentIcon,
+            foregroundColor: Colors.white,
+            disabledBackgroundColor: palette.slateTileBg,
+            disabledForegroundColor: palette.textSecondary,
+            minimumSize: const Size(62, 34),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(17),
             ),
           ),
-        ],
+          child: _isPublishing
+              ? Text(
+                  '${(_publishProgress * 100).round()}%',
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                )
+              : const Text(
+                  '发布',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                ),
+        ),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(18, 16, 18, 28),
+        padding: EdgeInsets.fromLTRB(
+          12,
+          8,
+          12,
+          MediaQuery.paddingOf(context).bottom + 28,
+        ),
         children: [
           if (_isPublishing) ...[
-            LinearProgressIndicator(value: _publishProgress),
-            const SizedBox(height: 8),
-            Text(
-              _publishStatus,
-              textAlign: TextAlign.center,
-              style: TextStyle(color: context.appTextSecondary, fontSize: 13),
+            JadeGlassCard(
+              radius: 16,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Column(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      value: _publishProgress,
+                      color: palette.accentIcon,
+                      backgroundColor: palette.emeraldTileBg,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    _publishStatus,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 12),
           ],
-          TextField(
-            key: const Key('moment_content_field'),
-            controller: _contentController,
-            autofocus: true,
-            minLines: 5,
-            maxLines: 10,
-            maxLength: 1000,
-            onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(
-              hintText: '记录这一刻的想法……',
-              border: InputBorder.none,
-              counterText: '',
-            ),
-          ),
-          const SizedBox(height: 12),
-          _MediaGrid(
-            paths: _mediaPaths,
-            onAdd: _chooseMedia,
-            onRemove: (path) => setState(() => _mediaPaths.remove(path)),
-          ),
-          const SizedBox(height: 24),
-          const Divider(height: 1),
-          ListTile(
-            key: const Key('moment_location_button'),
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.location_on_outlined),
-            title: const Text('所在位置'),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
+          JadeGlassCard(
+            radius: 22,
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 150),
-                  child: Text(
-                    _location ?? '不显示',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: context.appTextSecondary),
+                TextField(
+                  key: const Key('moment_content_field'),
+                  controller: _contentController,
+                  autofocus: true,
+                  minLines: 5,
+                  maxLines: 10,
+                  maxLength: 1000,
+                  onChanged: (_) => setState(() {}),
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: 16,
+                    height: 1.5,
+                  ),
+                  decoration: InputDecoration(
+                    hintText: '记录这一刻的想法……',
+                    hintStyle: TextStyle(color: palette.textSecondary),
+                    border: InputBorder.none,
+                    counterText: '',
                   ),
                 ),
-                const Icon(Icons.chevron_right),
-              ],
-            ),
-            onTap: _editLocation,
-          ),
-          const Divider(height: 1),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.visibility_outlined),
-            title: const Text('谁可以看'),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  _visibilityLabel(_visibility),
-                  style: TextStyle(color: context.appTextSecondary),
+                const SizedBox(height: 12),
+                _MediaGrid(
+                  paths: _mediaPaths,
+                  palette: palette,
+                  onAdd: _chooseMedia,
+                  onRemove: (path) => setState(() => _mediaPaths.remove(path)),
                 ),
-                const Icon(Icons.chevron_right),
               ],
             ),
-            onTap: _chooseVisibility,
+          ),
+          const SizedBox(height: 14),
+          JadeGlassCard(
+            radius: 20,
+            child: Material(
+              color: Colors.transparent,
+              child: Column(
+                children: [
+                  ListTile(
+                    key: const Key('moment_location_button'),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 6,
+                    ),
+                    leading: JadeGlassIconBox(
+                      icon: Icons.location_on_outlined,
+                      background: palette.emeraldTileBg,
+                      color: palette.accentIcon,
+                      size: 40,
+                      iconSize: 21,
+                      radius: 12,
+                    ),
+                    title: Text(
+                      '所在位置',
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 150),
+                          child: Text(
+                            _location ?? '不显示',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: _location != null
+                                  ? palette.accentIcon
+                                  : palette.textSecondary,
+                              fontSize: 14,
+                              fontWeight: _location != null
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          color: palette.textSecondary,
+                        ),
+                      ],
+                    ),
+                    onTap: _editLocation,
+                  ),
+                  Divider(
+                    height: 1,
+                    indent: 68,
+                    endIndent: 16,
+                    color: palette.divider,
+                  ),
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 6,
+                    ),
+                    leading: JadeGlassIconBox(
+                      icon: Icons.visibility_outlined,
+                      background: palette.tealTileBg,
+                      color: palette.tealIcon,
+                      size: 40,
+                      iconSize: 21,
+                      radius: 12,
+                    ),
+                    title: Text(
+                      '谁可以看',
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 3.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: palette.emeraldTileBg,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Text(
+                            _visibilityLabel(_visibility),
+                            style: TextStyle(
+                              color: palette.accentIcon,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          color: palette.textSecondary,
+                        ),
+                      ],
+                    ),
+                    onTap: _chooseVisibility,
+                  ),
+                ],
+              ),
+            ),
           ),
         ],
       ),
@@ -335,11 +481,13 @@ class _MomentComposerPageState extends State<MomentComposerPage> {
 class _MediaGrid extends StatelessWidget {
   const _MediaGrid({
     required this.paths,
+    required this.palette,
     required this.onAdd,
     required this.onRemove,
   });
 
   final List<String> paths;
+  final JadeGlassPalette palette;
   final VoidCallback onAdd;
   final ValueChanged<String> onRemove;
 
@@ -358,23 +506,37 @@ class _MediaGrid extends StatelessWidget {
       itemCount: count,
       itemBuilder: (context, index) {
         if (index == paths.length) {
-          return InkWell(
-            key: const Key('add_moment_images'),
-            onTap: onAdd,
-            borderRadius: BorderRadius.circular(10),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: context.appSearchBackground,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: context.appDivider),
-              ),
-              child: const Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.add_photo_alternate_outlined, size: 30),
-                  SizedBox(height: 6),
-                  Text('图片/视频', style: TextStyle(fontSize: 12)),
-                ],
+          return Material(
+            color: palette.softChipBg,
+            borderRadius: BorderRadius.circular(14),
+            child: InkWell(
+              key: const Key('add_moment_images'),
+              onTap: onAdd,
+              borderRadius: BorderRadius.circular(14),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: palette.softChipBorder, width: 1),
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.add_photo_alternate_outlined,
+                      size: 30,
+                      color: palette.accentIcon,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '图片/视频',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: palette.textSecondary,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           );
@@ -384,11 +546,14 @@ class _MediaGrid extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             if (isVideoPath(path))
-              AppVideoPreview(
-                source: path,
-                isLocal: true,
-                width: double.infinity,
-                height: double.infinity,
+              ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: AppVideoPreview(
+                  source: path,
+                  isLocal: true,
+                  width: double.infinity,
+                  height: double.infinity,
+                ),
               )
             else
               GestureDetector(
@@ -397,18 +562,18 @@ class _MediaGrid extends StatelessWidget {
                   imageProvider: FileImage(File(path)),
                 ),
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(14),
                   child: Image.file(File(path), fit: BoxFit.cover),
                 ),
               ),
             Positioned(
-              top: 4,
-              right: 4,
+              top: 5,
+              right: 5,
               child: InkWell(
                 onTap: () => onRemove(path),
                 child: const CircleAvatar(
-                  radius: 11,
-                  backgroundColor: Color(0x99000000),
+                  radius: 12,
+                  backgroundColor: Color(0x990B1210),
                   child: Icon(Icons.close, size: 15, color: Colors.white),
                 ),
               ),

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_base/app/theme/app_theme.dart';
 import 'package:flutter_base/features/settings/presentation/settings_page.dart';
+import 'package:flutter_base/features/star_shop/skin.dart';
 import 'package:flutter_base/shared/widgets/app_modal.dart';
 import 'package:flutter_base/utils/storageUtil.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -240,6 +241,70 @@ void main() {
           reason: file.path,
         );
       }
+    }
+  });
+
+  testWidgets('全套主题风格下 AppDialog 与 AppSheet 均可正常渲染无异常', (tester) async {
+    for (final suite in [0, 1, 2, 3, 4, 5, 6, 7]) {
+      final dark = suite == 2 || suite == 4;
+      final base = dark ? AppTheme.dark : AppTheme.light;
+      final themed = ShopSkin(List.filled(5, suite)).apply(base);
+      late BuildContext host;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: themed,
+          home: Builder(
+            builder: (context) {
+              host = context;
+              return const Scaffold();
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final dialogFuture = showAppDialog<bool>(
+        context: host,
+        builder: (ctx) => AppDialog(
+          title: Text('套装 $suite 弹窗'),
+          content: const Text('验证弹窗与主题套装样式同步'),
+          actions: [
+            AppModalAction(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('取消'),
+            ),
+            AppModalAction(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('确定'),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(AppDialog), findsOneWidget);
+      await tester.tap(find.text('确定'));
+      await tester.pumpAndSettle();
+      expect(await dialogFuture, isTrue);
+
+      final sheetFuture = showAppSheet<bool>(
+        context: host,
+        builder: (ctx) => AppSheet(
+          title: Text('套装 $suite 抽屉'),
+          content: const Text('验证底部抽屉与主题套装样式同步'),
+          actions: [
+            AppModalAction(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('知道了'),
+            ),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(AppSheet), findsOneWidget);
+      await tester.tap(find.text('知道了'));
+      await tester.pumpAndSettle();
+      expect(await sheetFuture, isTrue);
+      expect(tester.takeException(), isNull);
     }
   });
 }

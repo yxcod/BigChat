@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:dio/dio.dart';
+import '../../core/network/large_transfer.dart';
 
 import '../widgets/app_modal.dart';
 import '../../core/media/chat_file.dart';
@@ -9,6 +11,7 @@ Future<void> saveChatFileWithFeedback(
   required ChatFilePayload payload,
   required String source,
 }) async {
+  final cancel = CancelToken();
   final progress = ValueNotifier<double?>(null);
   OverlayEntry? progressEntry;
 
@@ -27,7 +30,11 @@ Future<void> saveChatFileWithFeedback(
           valueListenable: progress,
           builder: (context, value, _) => AppDialog(
             title: Text(
-              value == null ? '正在接收文件…' : '正在接收文件 ${(value * 100).round()}%',
+              value == null
+                  ? '正在接收文件…'
+                  : value >= 0.99999 && value < 1
+                  ? '正在检查文件…'
+                  : '正在接收文件 ${(value * 100).floor()}%',
             ),
             content: Column(
               mainAxisSize: MainAxisSize.min,
@@ -45,7 +52,13 @@ Future<void> saveChatFileWithFeedback(
                 ),
               ],
             ),
-            actions: const [],
+            actions: [
+              AppModalAction(
+                secondary: true,
+                onPressed: () => cancel.cancel('手动停止下载'),
+                child: const Text('停止下载'),
+              ),
+            ],
           ),
         ),
       ],
@@ -56,6 +69,8 @@ Future<void> saveChatFileWithFeedback(
   try {
     final saved = await const ChatFileSaver().save(
       source: source,
+      cancelToken: cancel,
+      expectedBytes: payload.sizeBytes,
       fileName: payload.originalName,
       onProgress: (value) => progress.value = value,
       beforeChoosingLocation: () async => removeProgress(),
@@ -65,13 +80,16 @@ Future<void> saveChatFileWithFeedback(
         const SnackBar(content: Text('文件已保存'), duration: Duration(seconds: 2)),
       );
     }
-  } catch (_) {
+  } catch (e) {
     removeProgress();
+    if (cancel.isCancelled) return;
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('文件保存失败，请检查网络后重试'),
-          duration: Duration(seconds: 2),
+        SnackBar(
+          content: Text(
+            e is TransferFailure ? e.message : '文件保存失败，请检查网络和可用空间后重试',
+          ),
+          duration: const Duration(seconds: 2),
         ),
       );
     }

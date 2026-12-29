@@ -1,4 +1,7 @@
+import 'package:flutter_base/core/network/media_capacity.dart';
 import 'dart:typed_data';
+import 'dart:io';
+import '../core/network/large_transfer.dart';
 
 import 'package:flutter_base/core/config/app_config.dart';
 import 'package:dio/dio.dart';
@@ -13,6 +16,9 @@ class HttpUtil {
   static late Dio _dio;
   // 使用GlobalUtil实例
   final GlobalUtil _globalUtil = GlobalUtil();
+
+  LargeTransfer get transfers =>
+      LargeTransfer(_dio, () => _globalUtil.userName ?? '');
 
   factory HttpUtil() {
     return _instance;
@@ -32,18 +38,44 @@ class HttpUtil {
     // 添加请求拦截器
     _dio.interceptors.add(
       InterceptorsWrapper(
-        onRequest: (options, handler) {
-          options.path = AppConfig.resourceUrl(options.path);
+        onRequest: (options, handler) async {
+          final owner = options.extra[transferAccountKey];
+          if (owner != null &&
+              (owner != _globalUtil.userName || _globalUtil.token?.isNotEmpty != true)) {
+            return handler.reject(DioException(
+              requestOptions: options,
+              type: DioExceptionType.cancel,
+              error: '登录状态已变化',
+            ));
+          }
+          if (options.path.startsWith('/api/') &&
+              options.baseUrl == AppConfig.apiBaseUrl) {
+            options.path = AppConfig.requestUrl('${options.baseUrl}${options.path}');
+          } else {
+            options.path = AppConfig.requestUrl(options.path);
+          }
           if (AppConfig.isServer(options.uri) &&
               _globalUtil.token?.isNotEmpty == true) {
+            options.followRedirects = false;
             options.headers['Authorization'] = 'Bearer ${_globalUtil.token}';
+            if (options.data is FormData) {
+              try {
+                await checkMediaCapacity(_dio, options);
+              } on DioException catch (e) {
+                return handler.reject(e);
+              } catch (e) {
+                return handler.reject(DioException(requestOptions: options, error: e));
+              }
+            }
           }
           return handler.next(options);
         },
         onResponse: (response, handler) {
           AppConnectionMonitor.instance.reportHttpReachable();
           // 统一处理响应数据
-          if (response.statusCode == 200) {
+          if (response.statusCode == 200 ||
+              (response.statusCode == 206 &&
+                  response.requestOptions.extra.containsKey(transferAccountKey))) {
             return handler.next(response);
           } else {
             return handler.reject(
@@ -56,6 +88,18 @@ class HttpUtil {
           }
         },
         onError: (DioException e, handler) {
+          final code = e.response?.statusCode;
+          if (const {
+                DioExceptionType.connectionError,
+                DioExceptionType.connectionTimeout,
+                DioExceptionType.sendTimeout,
+                DioExceptionType.receiveTimeout,
+                DioExceptionType.badCertificate,
+              }.contains(e.type) ||
+              const {502, 503, 504}.contains(code)) {
+            // Affect subsequent requests only. Never replay this operation.
+            AppConfig.routes.failed(e.requestOptions.uri);
+          }
           if (e.response != null) {
             AppConnectionMonitor.instance.reportHttpReachable();
             if (e.response?.statusCode == 423 &&
@@ -65,6 +109,9 @@ class HttpUtil {
             }
           } else if (e.type != DioExceptionType.cancel) {
             AppConnectionMonitor.instance.reportHttpUnavailable();
+          }
+          if (e.requestOptions.extra.containsKey(transferAccountKey)) {
+            return handler.next(e);
           }
           // 统一处理错误
           String errorMsg = '网络请求失败';
@@ -77,7 +124,7 @@ class HttpUtil {
           } else if (e.type == DioExceptionType.cancel) {
             errorMsg = '请求取消';
           } else if (e.type == DioExceptionType.badResponse) {
-            errorMsg = '服务器错误，状态码：${e.response?.statusCode}';
+            errorMsg = uploadFailure(e, '服务器错误，状态码：${e.response?.statusCode}');
           } else if (e.type == DioExceptionType.unknown) {
             errorMsg = '网络错误，请检查网络连接';
           }
@@ -338,6 +385,21 @@ class HttpUtil {
   }) async {
     final finalUserName = userName ?? (_globalUtil.userName ?? '');
     if (finalUserName.isEmpty) throw Exception('无法获取当前用户信息');
+    final length = await File(filePath).length();
+    if (privacy && length > legacyTransferLimit) {
+      throw const TransferFailure('隐私消息不能超过300MB');
+    }
+    if (!privacy && length >= transferThreshold) {
+      await transfers.upload(
+        file: File(filePath),
+        owner: finalUserName,
+        kind: 'video',
+        name: videoName,
+        cancelToken: cancelToken,
+        onProgress: onSendProgress,
+      );
+      return true;
+    }
     final file = await MultipartFile.fromFile(
       filePath,
       filename: videoName,
@@ -373,6 +435,21 @@ class HttpUtil {
   }) async {
     final finalUserName = userName ?? (_globalUtil.userName ?? '');
     if (finalUserName.isEmpty) throw Exception('无法获取当前用户信息');
+    final length = await File(filePath).length();
+    if (privacy && length > legacyTransferLimit) {
+      throw const TransferFailure('隐私消息不能超过300MB');
+    }
+    if (!privacy && length >= transferThreshold) {
+      await transfers.upload(
+        file: File(filePath),
+        owner: finalUserName,
+        kind: 'file',
+        name: fileName,
+        cancelToken: cancelToken,
+        onProgress: onSendProgress,
+      );
+      return true;
+    }
     final file = await MultipartFile.fromFile(filePath, filename: fileName);
     final response = await _dio.post(
       '/api/file/upload',
@@ -467,9 +544,25 @@ class HttpUtil {
   Future<Response<dynamic>> downloadFile(
     String url,
     String savePath, {
+    int? streamAbove,
     CancelToken? cancelToken,
     ProgressCallback? onReceiveProgress,
   }) {
+    final normalized = AppConfig.resourceUrl(url);
+    final uri = Uri.tryParse(normalized);
+    if (uri != null &&
+        AppConfig.isServer(uri) &&
+        LargeTransfer.paths.contains(uri.path) &&
+        uri.queryParameters['privacy'] != '1' &&
+        uri.queryParameters['thumb'] != '1') {
+      return transfers.download(
+        normalized,
+        savePath,
+        streamAbove: streamAbove,
+        cancelToken: cancelToken,
+        onProgress: onReceiveProgress,
+      );
+    }
     return _dio.download(
       url,
       savePath,

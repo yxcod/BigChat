@@ -1,3 +1,5 @@
+import 'package:flutter_base/core/network/media_capacity.dart';
+import 'package:flutter_base/features/star_shop/shop.dart';
 import '../core/cache/image_download_service.dart';
 import '../features/chat/domain/chat_realtime_event.dart';
 import '../features/chat/domain/history_pager.dart';
@@ -234,6 +236,7 @@ class GlobalUtil {
   }
 
   void resetSessionState() {
+    Wardrobe.clear();
     ImageDiagnostics.active = null;
     GameSession.current.clear();
     for (final timer in _imageReceipts.values) {
@@ -1135,6 +1138,7 @@ class GlobalUtil {
         throw Exception('上传失败');
       }
     } catch (e) {
+      if (serverStorageFull(e)) rethrow;
       debugPrint('选择或上传头像失败: $e');
       return null;
     }

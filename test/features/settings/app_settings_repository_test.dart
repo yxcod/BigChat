@@ -18,6 +18,7 @@ void main() {
       expect(defaults.messageSoundEnabled, isTrue);
       expect(defaults.messageSoundId, NotificationSound.systemDefaultId);
       expect(defaults.chatBackgroundPath, isEmpty);
+      expect(defaults.dynamicEffectsEnabled, isTrue);
 
       await repository.setPrivacyMode(true);
       await repository.setLocationEnabled(false);
@@ -25,6 +26,7 @@ void main() {
       await repository.setBannerEnabled(false);
       await repository.setMessageSoundEnabled(false);
       await repository.setMessageSoundId('glass');
+      await repository.setDynamicEffectsEnabled(false);
 
       final restored = await repository.load();
       expect(restored.privacyMode, isTrue);
@@ -33,6 +35,7 @@ void main() {
       expect(restored.bannerEnabled, isFalse);
       expect(restored.messageSoundEnabled, isFalse);
       expect(restored.messageSoundId, 'glass');
+      expect(restored.dynamicEffectsEnabled, isFalse);
     },
   );
 
@@ -73,6 +76,9 @@ void main() {
       (await repository.load()).chatBackgroundPath,
       '/app/chat_backgrounds/alice.jpg',
     );
+
+    await repository.clearChatBackground();
+    expect((await repository.load()).chatBackgroundPath, isEmpty);
   });
 }
 

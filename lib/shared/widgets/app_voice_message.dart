@@ -9,9 +9,9 @@ import 'package:just_audio/just_audio.dart';
 
 import '../../core/media/voice_media.dart';
 import '../../core/media/voice_message.dart';
+import '../../features/star_shop/skin.dart';
 import '../../utils/http.dart';
-import '../../app/theme/app_colors.dart';
-import '../../app/theme/app_theme_context.dart';
+import 'jade_glass_scaffold.dart';
 import 'message_action_menu.dart';
 
 typedef VoiceTranscriber =
@@ -30,6 +30,7 @@ class AppVoiceMessage extends StatefulWidget {
     this.onDelete,
     this.onQuote,
     this.cacheEnabled = true,
+    this.bubbleStyle = 0,
   });
 
   final String source;
@@ -39,6 +40,7 @@ class AppVoiceMessage extends StatefulWidget {
   final VoidCallback? onDelete;
   final VoidCallback? onQuote;
   final bool cacheEnabled;
+  final int bubbleStyle;
 
   @override
   State<AppVoiceMessage> createState() => _AppVoiceMessageState();
@@ -208,7 +210,7 @@ class _AppVoiceMessageState extends State<AppVoiceMessage> {
   Future<void> _loadSource() async {
     if (!widget.cacheEnabled) {
       await _player.setUrl(
-        AppConfig.resourceUrl(widget.source),
+        AppConfig.requestUrl(widget.source),
         headers: AppConfig.mediaHeaders(widget.source),
       );
       _loadedSource = widget.source;
@@ -353,6 +355,7 @@ class _AppVoiceMessageState extends State<AppVoiceMessage> {
       case MessageActionType.quote:
         widget.onQuote?.call();
       case MessageActionType.copy:
+      case MessageActionType.drive:
       case MessageActionType.save:
         break;
     }
@@ -389,7 +392,171 @@ class _AppVoiceMessageState extends State<AppVoiceMessage> {
   Widget build(BuildContext context) {
     final seconds = widget.payload.durationSeconds;
     final width = voiceBubbleWidth(seconds);
-    final foregroundColor = widget.isMe ? Colors.white : context.appTextPrimary;
+    final palette = JadeGlassPalette.of(context);
+    final skin = ShopSkin.of(context);
+    final customStyle = widget.bubbleStyle > 0 ? widget.bubbleStyle : 0;
+    final useStyledBubble = customStyle > 0;
+    final Color foregroundColor = useStyledBubble
+        ? StyledBubble.ink(customStyle)
+        : widget.isMe
+        ? Colors.white
+        : palette.textPrimary;
+    final Color playedBarColor = useStyledBubble
+        ? foregroundColor
+        : widget.isMe
+        ? Colors.white
+        : palette.accentIcon;
+    final Color unplayedBarColor = foregroundColor.withValues(alpha: 0.28);
+
+    final innerRow = SizedBox(
+      width: width,
+      height: 50,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Row(
+          children: [
+            SizedBox.square(
+              dimension: 34,
+              child: _loading
+                  ? Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: foregroundColor,
+                      ),
+                    )
+                  : IconButton(
+                      key: const ValueKey('voice_play_button'),
+                      padding: EdgeInsets.zero,
+                      onPressed: _toggle,
+                      icon: Icon(
+                        _playing
+                            ? Icons.pause_circle_filled_rounded
+                            : Icons.play_circle_fill_rounded,
+                        size: 30,
+                        color: playedBarColor,
+                      ),
+                    ),
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final progress = _progressFraction;
+                  final barCount = (constraints.maxWidth / 5)
+                      .floor()
+                      .clamp(10, 34);
+                  return Semantics(
+                    label: '语音播放进度',
+                    value: '${(progress * 100).round()}%',
+                    child: GestureDetector(
+                      key: const ValueKey('voice_progress_track'),
+                      behavior: HitTestBehavior.opaque,
+                      onTapUp: (details) => _tapSeek(
+                        details.localPosition.dx,
+                        constraints.maxWidth,
+                      ),
+                      onHorizontalDragStart: (details) => _startSeeking(
+                        details.localPosition.dx,
+                        constraints.maxWidth,
+                      ),
+                      onHorizontalDragUpdate: (details) => _updateSeeking(
+                        details.localPosition.dx,
+                        constraints.maxWidth,
+                      ),
+                      onHorizontalDragEnd: (_) => _finishSeeking(),
+                      onHorizontalDragCancel: _finishSeeking,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: List.generate(barCount, (index) {
+                          final normalized = barCount <= 1
+                              ? 0.0
+                              : index / (barCount - 1);
+                          final played = normalized <= progress;
+                          return Container(
+                            width: 2.4,
+                            height: 7.0 + ((index * 7) % 16),
+                            decoration: BoxDecoration(
+                              color: played ? playedBarColor : unplayedBarColor,
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          );
+                        }),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(width: 7),
+            Text(
+              '$seconds″',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: foregroundColor,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final Widget voiceBubble;
+    if (useStyledBubble) {
+      voiceBubble = StyledBubble(
+        style: customStyle,
+        mine: widget.isMe,
+        padding: EdgeInsets.zero,
+        child: innerRow,
+      );
+    } else {
+      final sentColors = skin.suite != 0
+          ? [skin.spec.accentLight, skin.spec.accentEndLight]
+          : const [Color(0xFF07C160), Color(0xFF10B981)];
+      final radius = BorderRadius.only(
+        topLeft: const Radius.circular(18),
+        topRight: const Radius.circular(18),
+        bottomLeft: Radius.circular(widget.isMe ? 18 : 6),
+        bottomRight: Radius.circular(widget.isMe ? 6 : 18),
+      );
+      final incomingBg = skin.suite != 0
+          ? palette.glassCardBg
+          : palette.isDark
+          ? const Color(0xDC182520)
+          : const Color(0xEBFFFFFF);
+      voiceBubble = Container(
+        decoration: BoxDecoration(
+          color: widget.isMe ? null : incomingBg,
+          gradient: widget.isMe
+              ? LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: sentColors,
+                )
+              : null,
+          borderRadius: radius,
+          border: widget.isMe
+              ? null
+              : Border.all(color: palette.glassCardBorder, width: 1),
+          boxShadow: [
+            BoxShadow(
+              color: widget.isMe
+                  ? sentColors.first.withValues(alpha: 0.22)
+                  : palette.glassShadow,
+              blurRadius: 14,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Material(
+          color: Colors.transparent,
+          child: innerRow,
+        ),
+      );
+    }
+
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onLongPressStart: (_) => _showVoiceActions(),
@@ -399,116 +566,21 @@ class _AppVoiceMessageState extends State<AppVoiceMessage> {
             : CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Material(
-            color: widget.isMe ? AppColors.primary : context.appSurface,
-            borderRadius: BorderRadius.circular(16),
-            child: SizedBox(
-              width: width,
-              height: 50,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Row(
-                  children: [
-                    SizedBox.square(
-                      dimension: 34,
-                      child: _loading
-                          ? const Padding(
-                              padding: EdgeInsets.all(8),
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : IconButton(
-                              key: const ValueKey('voice_play_button'),
-                              padding: EdgeInsets.zero,
-                              onPressed: _toggle,
-                              icon: Icon(
-                                _playing
-                                    ? Icons.pause_circle_filled_rounded
-                                    : Icons.play_circle_fill_rounded,
-                                size: 30,
-                                color: foregroundColor,
-                              ),
-                            ),
-                    ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          final progress = _progressFraction;
-                          final barCount = (constraints.maxWidth / 5)
-                              .floor()
-                              .clamp(10, 34);
-                          return Semantics(
-                            label: '语音播放进度',
-                            value: '${(progress * 100).round()}%',
-                            child: GestureDetector(
-                              key: const ValueKey('voice_progress_track'),
-                              behavior: HitTestBehavior.opaque,
-                              onTapUp: (details) => _tapSeek(
-                                details.localPosition.dx,
-                                constraints.maxWidth,
-                              ),
-                              onHorizontalDragStart: (details) => _startSeeking(
-                                details.localPosition.dx,
-                                constraints.maxWidth,
-                              ),
-                              onHorizontalDragUpdate: (details) =>
-                                  _updateSeeking(
-                                    details.localPosition.dx,
-                                    constraints.maxWidth,
-                                  ),
-                              onHorizontalDragEnd: (_) => _finishSeeking(),
-                              onHorizontalDragCancel: _finishSeeking,
-                              child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: List.generate(barCount, (index) {
-                                  final normalized = barCount <= 1
-                                      ? 0.0
-                                      : index / (barCount - 1);
-                                  final played = normalized <= progress;
-                                  return Container(
-                                    width: 2.4,
-                                    height: 7.0 + ((index * 7) % 16),
-                                    decoration: BoxDecoration(
-                                      color: played
-                                          ? foregroundColor
-                                          : foregroundColor.withValues(
-                                              alpha: 0.28,
-                                            ),
-                                      borderRadius: BorderRadius.circular(2),
-                                    ),
-                                  );
-                                }),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 7),
-                    Text(
-                      '$seconds″',
-                      style: TextStyle(fontSize: 12, color: foregroundColor),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+          voiceBubble,
           if (_transcriptVisible && _transcript != null)
             Container(
               width: width,
-              margin: const EdgeInsets.only(top: 2),
+              margin: const EdgeInsets.only(top: 4),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
               decoration: BoxDecoration(
-                color: context.appElevatedSurface.withValues(alpha: 0.96),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: context.appDivider),
+                color: palette.glassCardBg,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: palette.glassCardBorder),
               ),
               child: SelectableText(
                 _transcript!,
-                style: const TextStyle(
-                  color: Color(0xFF333333),
+                style: TextStyle(
+                  color: palette.textPrimary,
                   fontSize: 14,
                   height: 1.35,
                 ),

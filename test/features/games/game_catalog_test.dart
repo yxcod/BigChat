@@ -4,6 +4,7 @@ import 'package:flutter_base/features/games/game_icon.dart';
 import 'package:flutter_base/features/games/game_room.dart';
 import 'package:flutter_base/features/games/game_session.dart';
 import 'package:flutter_base/features/games/games_page.dart';
+import 'package:flutter_base/shared/widgets/jade_glass_scaffold.dart';
 import 'package:flutter_base/utils/GlobalNavigatorKey.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -37,8 +38,8 @@ void main() {
           findsNWidgets(BuiltInGame.catalog.length),
         );
         expect(
-          find.byType(Divider),
-          findsNWidgets(BuiltInGame.catalog.length - 1),
+          find.byType(JadeGlassCard),
+          findsNWidgets(BuiltInGame.catalog.length),
         );
         expect(find.text('全信对决'), findsOneWidget);
         expect(find.text('全信麻将'), findsOneWidget);
@@ -46,11 +47,6 @@ void main() {
         expect(
           find.text('全信游戏'),
           size.height == 320 ? findsNothing : findsOneWidget,
-        );
-        final divider = tester.widget<Divider>(find.byType(Divider).first);
-        expect(
-          divider.indent,
-          greaterThan(tester.getSize(find.byType(GameIcon).first).width),
         );
         await tester.ensureVisible(find.text('五子棋'));
         await tester.pumpAndSettle();

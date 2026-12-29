@@ -87,7 +87,7 @@ void main() {
       find.byKey(const Key('register_form_card')),
     );
     final decoration = card.decoration! as BoxDecoration;
-    expect(decoration.color, AppTheme.dark.colorScheme.surface);
+    expect(decoration.color, const Color(0xC7182520));
     expect(decoration.color, isNot(Colors.white));
   });
   testWidgets('阅读隐私政策并关闭不会自动勾选', (tester) async {

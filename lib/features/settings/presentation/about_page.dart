@@ -1,10 +1,10 @@
 import '../../../shared/widgets/user_agreement_dialog.dart';
 import '../../../shared/widgets/app_modal.dart';
+import '../../../shared/widgets/jade_glass_scaffold.dart';
 import '../../updates/android_updates.dart';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
-import '../../../app/theme/app_theme_context.dart';
 import '../../../core/cache/image_download_service.dart';
 import '../../account/presentation/account_deletion_page.dart';
 
@@ -65,141 +65,339 @@ class _AboutPageState extends State<AboutPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.appPageBackground,
-      appBar: AppBar(title: const Text('关于全信')),
+    final palette = JadeGlassPalette.of(context);
+    return JadeGlassPageScaffold(
+      title: '关于全信',
       body: ListView(
+        padding: EdgeInsets.fromLTRB(
+          12,
+          8,
+          12,
+          MediaQuery.paddingOf(context).bottom + 24,
+        ),
         children: [
-          const SizedBox(height: 48),
-          Center(
-            child: Column(
+          JadeGlassCard(
+            radius: 24,
+            child: Stack(
+              alignment: Alignment.topCenter,
               children: [
-                Container(
-                  width: 96,
-                  height: 96,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(22),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x33000000),
-                        blurRadius: 16,
-                        offset: Offset(0, 6),
+                Positioned(
+                  top: -34,
+                  child: IgnorePointer(
+                    child: Container(
+                      width: 190,
+                      height: 190,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
+                          colors: [
+                            palette.accentIcon.withValues(
+                              alpha: palette.isDark ? 0.22 : 0.14,
+                            ),
+                            palette.accentIcon.withValues(alpha: 0),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 26,
+                  ),
+                  child: Column(
+                    children: [
+                      Container(
+                        width: 78,
+                        height: 78,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(22),
+                          boxShadow: [
+                            BoxShadow(
+                              color: palette.accentIcon.withValues(
+                                alpha: palette.isDark ? 0.36 : 0.24,
+                              ),
+                              blurRadius: 20,
+                              offset: const Offset(0, 8),
+                            ),
+                          ],
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(22),
+                          child: Image.asset(
+                            'assets/images/app_icon.png',
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      GestureDetector(
+                        onLongPress: _showImageStats,
+                        child: Text(
+                          _appName,
+                          style: TextStyle(
+                            fontSize: 21,
+                            fontWeight: FontWeight.w700,
+                            color: palette.textPrimary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      FutureBuilder<PackageInfo>(
+                        future: _package,
+                        builder: (context, snapshot) {
+                          final info = snapshot.data;
+                          if (info == null) {
+                            return snapshot.hasError
+                                ? Text(
+                                    '无法读取版本信息',
+                                    style: TextStyle(
+                                      color: palette.textSecondary,
+                                      fontSize: 12.5,
+                                    ),
+                                  )
+                                : const SizedBox(height: 24);
+                          }
+                          final build = info.buildNumber.isEmpty
+                              ? ''
+                              : ' (${info.buildNumber})';
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: palette.emeraldTileBg,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: SelectableText(
+                              '当前版本 ${info.version}$build',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: palette.accentIcon,
+                              ),
+                            ),
+                          );
+                        },
                       ),
                     ],
                   ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(22),
-                    child: Image.asset(
-                      'assets/images/app_icon.png',
-                      fit: BoxFit.cover,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                GestureDetector(
-                  onLongPress: _showImageStats,
-                  child: Text(
-                    _appName,
-                    style: TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w600,
-                      color: context.appTextPrimary,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                FutureBuilder<PackageInfo>(
-                  future: _package,
-                  builder: (context, snapshot) {
-                    final info = snapshot.data;
-                    if (info == null) {
-                      return snapshot.hasError
-                          ? const Text('无法读取版本信息')
-                          : const SizedBox(height: 20);
-                    }
-                    final build = info.buildNumber.isEmpty
-                        ? ''
-                        : ' (${info.buildNumber})';
-                    return SelectableText(
-                      '当前版本 ${info.version}$build',
-                      style: TextStyle(
-                        fontSize: 15,
-                        color: context.appTextSecondary,
-                      ),
-                    );
-                  },
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 40),
-          if (AndroidUpdates.enabled)
-            Material(
-              color: context.appSurface,
+          const SizedBox(height: 14),
+          if (AndroidUpdates.enabled) ...[
+            JadeGlassCard(
+              radius: 20,
+              child: Material(
+                color: Colors.transparent,
+                child: Column(
+                  children: [
+                    ValueListenableBuilder(
+                      valueListenable: AndroidUpdates.available,
+                      builder: (_, release, _) => ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 2,
+                        ),
+                        leading: JadeGlassIconBox(
+                          icon: Icons.system_update_alt_rounded,
+                          background: palette.emeraldTileBg,
+                          color: palette.accentIcon,
+                        ),
+                        title: Text(
+                          '检查更新',
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (release == null)
+                              Text(
+                                '检查新版本',
+                                style: TextStyle(
+                                  color: palette.textSecondary,
+                                  fontSize: 12.5,
+                                ),
+                              )
+                            else ...[
+                              const Badge(
+                                backgroundColor: Color(0xFFEF4444),
+                                smallSize: 8,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                '发现 ${release.version}',
+                                style: const TextStyle(
+                                  color: Color(0xFFEF4444),
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(width: 4),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              color: palette.textSecondary,
+                              size: 20,
+                            ),
+                          ],
+                        ),
+                        onTap: () => AndroidUpdates.check(context),
+                      ),
+                    ),
+                    Divider(
+                      height: 1,
+                      indent: 62,
+                      endIndent: 14,
+                      color: palette.divider,
+                    ),
+                    ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 2,
+                      ),
+                      leading: JadeGlassIconBox(
+                        icon: Icons.history_rounded,
+                        background: palette.tealTileBg,
+                        color: palette.tealIcon,
+                      ),
+                      title: Text(
+                        '版本记录',
+                        style: TextStyle(
+                          color: palette.textPrimary,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      trailing: Icon(
+                        Icons.chevron_right_rounded,
+                        color: palette.textSecondary,
+                        size: 20,
+                      ),
+                      onTap: () => AndroidUpdates.check(context, history: true),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          JadeGlassCard(
+            radius: 20,
+            child: Material(
+              color: Colors.transparent,
               child: Column(
                 children: [
-                  ValueListenableBuilder(
-                    valueListenable: AndroidUpdates.available,
-                    builder: (_, release, _) => ListTile(
-                      title: const Text('检查更新'),
-                      trailing: release == null
-                          ? const Text('检查新版本')
-                          : Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Badge(
-                                  backgroundColor: Colors.red,
-                                  smallSize: 8,
-                                ),
-                                const SizedBox(width: 8),
-                                Text('发现 ${release.version}'),
-                              ],
-                            ),
-                      onTap: () => AndroidUpdates.check(context),
+                  ListTile(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 2,
                     ),
+                    leading: JadeGlassIconBox(
+                      icon: Icons.description_outlined,
+                      background: palette.slateTileBg,
+                      color: palette.slateIcon,
+                    ),
+                    title: Text(
+                      '用户协议',
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    trailing: Icon(
+                      Icons.chevron_right_rounded,
+                      color: palette.textSecondary,
+                      size: 20,
+                    ),
+                    onTap: () => showUserAgreementDialog(context),
+                  ),
+                  Divider(
+                    height: 1,
+                    indent: 62,
+                    endIndent: 14,
+                    color: palette.divider,
                   ),
                   ListTile(
-                    title: const Text('版本记录'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => AndroidUpdates.check(context, history: true),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 2,
+                    ),
+                    leading: JadeGlassIconBox(
+                      icon: Icons.lock_outline_rounded,
+                      background: palette.slateTileBg,
+                      color: palette.slateIcon,
+                    ),
+                    title: Text(
+                      '隐私政策',
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    trailing: Icon(
+                      Icons.chevron_right_rounded,
+                      color: palette.textSecondary,
+                      size: 20,
+                    ),
+                    onTap: () => showPrivacyPolicyDialog(context),
                   ),
                 ],
               ),
             ),
-          Material(
-            color: context.appSurface,
-            child: Column(
-              children: [
-                ListTile(
-                  title: const Text('用户协议'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => showUserAgreementDialog(context),
+          ),
+          const SizedBox(height: 12),
+          JadeGlassCard(
+            radius: 18,
+            child: Material(
+              color: Colors.transparent,
+              child: ListTile(
+                key: const Key('account_deletion_tile'),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 2,
                 ),
-                ListTile(
-                  title: const Text('隐私政策'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => showPrivacyPolicyDialog(context),
+                leading: JadeGlassIconBox(
+                  icon: Icons.delete_outline_rounded,
+                  background: palette.dangerTileBg,
+                  color: palette.dangerFg,
                 ),
-              ],
+                title: Text(
+                  '账户注销',
+                  style: TextStyle(
+                    color: palette.dangerFg,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: Text(
+                  '永久注销当前账户',
+                  style: TextStyle(color: palette.textSecondary, fontSize: 12),
+                ),
+                trailing: Icon(
+                  Icons.chevron_right_rounded,
+                  color: palette.textSecondary,
+                  size: 20,
+                ),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const AccountDeletionPage(),
+                  ),
+                ),
+              ),
             ),
           ),
-          Material(
-            color: context.appSurface,
-            child: ListTile(
-              key: const Key('account_deletion_tile'),
-              title: const Text('账户注销'),
-              subtitle: const Text('永久注销当前账户'),
-              trailing: Icon(
-                Icons.chevron_right,
-                color: context.appTextSecondary,
-              ),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(builder: (_) => const AccountDeletionPage()),
-              ),
-            ),
-          ),
-          const SizedBox(height: 20),
         ],
       ),
     );

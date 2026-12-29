@@ -130,7 +130,7 @@ class ImageDownloadService extends FileService {
     String url, {
     Map<String, String>? headers,
   }) async {
-    final uri = Uri.parse(AppConfig.resourceUrl(url));
+    final uri = Uri.parse(AppConfig.requestUrl(url));
     final auth = AppConfig.mediaHeaders(uri.toString());
     final thumb = uri.queryParameters['thumb'] == '1';
     final priority = !thumb
@@ -181,6 +181,7 @@ class ImageDownloadService extends FileService {
           .timeout(const Duration(seconds: 15));
       final headerMs = watch.elapsedMilliseconds;
       final code = response.statusCode;
+      if (const {502, 503, 504}.contains(code)) AppConfig.routes.failed(uri);
       if (code != 200 && code != 202) {
         // The cache manager ignores the body of validators and errors.
         await response.stream.listen(null).cancel();
@@ -315,7 +316,10 @@ class ImageDownloadService extends FileService {
           contentLength: response.contentLength,
         ),
       );
-    } catch (_) {
+    } catch (error) {
+      if (error is TimeoutException || error is http.ClientException) {
+        AppConfig.routes.failed(uri);
+      }
       if (!abort.isCompleted) abort.complete();
       finish(false);
       rethrow;

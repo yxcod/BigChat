@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import '../core/network/app_connection_monitor.dart';
+import '../core/config/app_config.dart';
 import 'gloabl.dart';
 
 enum WebSocketStatus {
@@ -71,6 +73,31 @@ class WebSocketManager {
 
   WebSocketManager._internal() {
     AppConnectionMonitor.instance.addBackendReachableListener(reconnectNow);
+    AppConfig.routes.addListener(_networkChanged);
+  }
+
+  int _epoch = 0;
+  String? _connectedTarget;
+  int _networkRevision = AppConfig.routes.networkRevision;
+
+  void _networkChanged() {
+    final routes = AppConfig.routes;
+    if (routes.checking) return;
+    final changed = _networkRevision != routes.networkRevision;
+    _networkRevision = routes.networkRevision;
+    final url = _url;
+    if (!_shouldReconnect || url == null || !AppConfig.isChatSocket(url)) return;
+    // Prefer the verified direct route when it becomes available. Keep a
+    // healthy socket on transient HTTP errors until it needs reconnecting.
+    if (!changed && (!isConnected || _gameWatchdog ||
+        _connectedTarget != url || AppConfig.requestUrl(url) == url)) return;
+    _epoch++;
+    _stopHeartbeat();
+    _stopReconnectTimer();
+    _socket?.close();
+    _socket = null;
+    _setStatus(WebSocketStatus.disconnected);
+    reconnectNow();
   }
 
   String? _url;
@@ -103,7 +130,7 @@ class WebSocketManager {
     Duration? reconnectDelay,
   }) async {
     _shouldReconnect = true;
-    _url = url;
+    _url = AppConfig.resourceUrl(url);
     AppConnectionMonitor.instance.expectRealtimeConnection(true);
     if (onStatusChanged != null) {
       _statusListeners.add(onStatusChanged);
@@ -182,16 +209,33 @@ class WebSocketManager {
       return;
     }
 
+    final epoch = ++_epoch;
+    final target = AppConfig.requestUrl(_url!);
     _setStatus(WebSocketStatus.connecting);
 
     try {
       final token = GlobalUtil().token?.trim() ?? '';
-      _socket = await WebSocket.connect(
-        _url!,
-        headers: token.isEmpty
+      final opening = WebSocket.connect(
+        target,
+        headers: token.isEmpty || !AppConfig.isChatSocket(target)
             ? null
             : <String, dynamic>{'Authorization': 'Bearer $token'},
       );
+      final socket = await opening.timeout(
+        const Duration(seconds: 8),
+        onTimeout: () {
+          unawaited(opening.then<void>((lateSocket) {
+            lateSocket.close();
+          }, onError: (Object _) {}));
+          throw TimeoutException('连接超时');
+        },
+      );
+      if (epoch != _epoch || !_shouldReconnect) {
+        await socket.close();
+        return;
+      }
+      _connectedTarget = target;
+      _socket = socket;
       if (_gameWatchdog) _socket!.pingInterval = const Duration(seconds: 6);
       _reconnectAttempts = 0;
       _setStatus(WebSocketStatus.connected);
@@ -199,9 +243,15 @@ class WebSocketManager {
 
       // 监听消息
       _socket!.listen(
-        _handleMessage,
-        onError: _handleError,
-        onDone: _handleDone,
+        (data) {
+          if (_epoch == epoch) _handleMessage(data);
+        },
+        onError: (Object error) {
+          if (_epoch == epoch) _handleError(error);
+        },
+        onDone: () {
+          if (_epoch == epoch) _handleDone();
+        },
         cancelOnError: true,
       );
 
@@ -211,6 +261,11 @@ class WebSocketManager {
       // 启动心跳检测
       _startHeartbeat();
     } catch (e) {
+      if (_epoch != epoch || !_shouldReconnect) return;
+      if (e is SocketException || e is TimeoutException ||
+          e is HandshakeException || e is WebSocketException) {
+        AppConfig.routes.failed(Uri.parse(target));
+      }
       _handleError(e);
     }
   }
@@ -229,7 +284,7 @@ class WebSocketManager {
   final _grants = <int, Completer<String?>>{};
   int _grantId = 0;
   String? get gameEndpoint {
-    final uri = Uri.tryParse(_url ?? '');
+    final uri = Uri.tryParse(AppConfig.requestUrl(_url ?? ''));
     if (uri == null || !uri.path.endsWith('/api/chat')) return null;
     return uri
         .replace(
@@ -405,6 +460,7 @@ class WebSocketManager {
     final delay = reconnectDelayForAttempt(
       _reconnectAttempts,
       baseDelay: _reconnectDelay,
+      jitter: math.Random().nextDouble(),
     );
     _reconnectTimer = Timer(delay, () {
       _reconnectAttempts++;
@@ -422,12 +478,14 @@ class WebSocketManager {
     int attempt, {
     Duration baseDelay = const Duration(seconds: 2),
     Duration maximumDelay = const Duration(seconds: 30),
+    double jitter = 1.0,
   }) {
     final exponent = attempt.clamp(0, 10);
     final milliseconds = baseDelay.inMilliseconds * (1 << exponent);
-    return Duration(
-      milliseconds: milliseconds.clamp(0, maximumDelay.inMilliseconds),
-    );
+    // Spread retries even at the cap after a simultaneous disconnect.
+    final capped = milliseconds.clamp(0, maximumDelay.inMilliseconds);
+    final factor = 0.75 + 0.25 * jitter.clamp(0.0, 1.0);
+    return Duration(milliseconds: (capped * factor).round());
   }
 
   void reconnectNow() {
@@ -449,6 +507,7 @@ class WebSocketManager {
 
   /// 断开连接
   void disconnect() {
+    _epoch++;
     _shouldReconnect = false;
     _gameWatchdog = false;
     _stopHeartbeat();

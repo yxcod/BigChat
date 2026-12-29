@@ -52,6 +52,7 @@ void main() {
     expect(find.text('保持热爱，奔赴山海'), findsOneWidget);
     expect(find.byKey(const Key('my_space_card')), findsOneWidget);
     expect(find.text('动态 2 · 获赞 11'), findsOneWidget);
+    expect(find.text('进入空间'), findsNothing);
     expect(find.text('还没有带图片的动态'), findsNothing);
     expect(find.byIcon(Icons.photo_outlined), findsNothing);
     expect(find.text('偏好设置与更多'), findsOneWidget);

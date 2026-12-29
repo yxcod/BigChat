@@ -1,14 +1,19 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_base/app/theme/app_theme.dart';
 import 'package:flutter_base/core/cache/app_image_cache.dart';
 import 'package:flutter_base/features/moments/data/moments_repository.dart';
 import 'package:flutter_base/features/moments/domain/moment.dart';
+import 'package:flutter_base/features/star_shop/shop.dart';
+import 'package:flutter_base/features/star_shop/skin.dart';
+import 'package:flutter_base/features/star_shop/space_theme_fx.dart';
 import 'package:flutter_base/pages/friendManage/friendDetailPage.dart';
 import 'package:flutter_base/features/user_space/domain/user_space.dart';
 import 'package:flutter_base/features/user_space/presentation/space_cover.dart';
 import 'package:flutter_base/shared/widgets/user_avatar.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   testWidgets(
@@ -437,4 +442,56 @@ void main() {
     expect(find.text('公开动态'), findsOneWidget);
     expect(find.text('仅自己可见动态'), findsNothing);
   });
+
+  testWidgets(
+    'empty profile renders adaptive 2-column Bento space dock cleanly across all 8 themes on narrow screen',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(320, 680);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      addTearDown(PeerOutfitCache.clear);
+
+      for (final suite in [0, 1, 2, 3, 4, 5, 6, 7]) {
+        PeerOutfitCache.clear();
+        PeerOutfitCache.overrideLoader = (user) async =>
+            List<int>.filled(5, suite);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ShopSkin(List<int>.filled(5, suite)).apply(
+              isDarkLockedSuite(suite) ? AppTheme.dark : AppTheme.light,
+            ),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: const TextScaler.linear(1.25),
+              ),
+              child: child!,
+            ),
+            home: FriendDetailPage(
+              friendData: const {
+                'userName': 'bento_friend',
+                'nickname': '林浅夏',
+                'avatar': '',
+                'gender': 2,
+                'region': '杭州',
+                'isFriend': true,
+              },
+              momentsRepository: LocalMomentsRepository(),
+              spaceLoader: (name) async => UserSpaceData(
+                ownerUserName: name,
+                isOwner: false,
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(find.text('TA 的空间'), findsOneWidget);
+        expect(find.text('动态与留言'), findsOneWidget);
+        expect(find.byKey(const Key('friend_moments_section')), findsOneWidget);
+        expect(find.text('视频通话'), findsOneWidget);
+        expect(find.text('发消息'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
 }

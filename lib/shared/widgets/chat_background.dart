@@ -1,15 +1,20 @@
+import 'package:flutter_base/features/star_shop/skin.dart';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import '../../core/cache/app_image_cache.dart';
 import '../../app/theme/app_theme_context.dart';
 import '../../features/settings/data/app_settings_repository.dart';
 import '../../utils/gloabl.dart';
+import 'jade_glass_effects.dart';
+import 'jade_glass_scaffold.dart';
 
 class ChatBackground extends StatefulWidget {
-  const ChatBackground({super.key, required this.child, this.repository});
+  const ChatBackground({super.key, required this.child, this.repository, this.peer, this.group});
+
+  final String? peer;
+  final int? group;
 
   final Widget child;
   final AppSettingsRepository? repository;
@@ -19,8 +24,8 @@ class ChatBackground extends StatefulWidget {
 }
 
 class _ChatBackgroundState extends State<ChatBackground> {
-  static const _defaultBackgroundUrl =
-      'https://images.unsplash.com/photo-1518837695005-2083093ee35b?ixlib=rb-1.2.1&auto=format&fit=crop&w=1350&q=80';
+  static const _defaultLightWallpaper = 'assets/images/chat/jade_silk_light.webp';
+  static const _defaultDarkWallpaper = 'assets/images/chat/jade_silk_dark.webp';
 
   String _localPath = '';
 
@@ -45,21 +50,50 @@ class _ChatBackgroundState extends State<ChatBackground> {
 
   @override
   Widget build(BuildContext context) {
-    final ImageProvider<Object> provider = _localPath.isNotEmpty
+    final palette = JadeGlassPalette.of(context);
+    final wall = ShopSkin.of(context).look[1];
+    final hasCustomFile = wall == 0 && _localPath.isNotEmpty;
+    final ImageProvider<Object> provider = hasCustomFile
         ? FileImage(File(_localPath))
-        : AppImageCache.provider(_defaultBackgroundUrl);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: context.appPageBackground,
-        image: DecorationImage(
-          image: provider,
-          fit: BoxFit.cover,
-          opacity: _localPath.isEmpty
-              ? (context.isDarkMode ? 0.025 : 0.08)
-              : (context.isDarkMode ? 0.16 : 0.28),
+        : wall != 0
+        ? wallImageProvider(wall)
+        : AssetImage(
+            context.isDarkMode ? _defaultDarkWallpaper : _defaultLightWallpaper,
+          );
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Positioned.fill(
+          child: IgnorePointer(
+            child: RepaintBoundary(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: palette.pageBg,
+                  image: DecorationImage(
+                    image: provider,
+                    fit: BoxFit.cover,
+                    filterQuality: FilterQuality.high,
+                    isAntiAlias: true,
+                    opacity: hasCustomFile
+                        ? (context.isDarkMode ? 0.22 : 0.34)
+                        : 1.0,
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
-      ),
-      child: widget.child,
+        if (!hasCustomFile && wall == 0)
+          Positioned.fill(
+            child: JadeAmbientBackdrop(palette: palette, intensity: 0.62),
+          )
+        else if (!hasCustomFile && wall != 0)
+          Positioned.fill(
+            child: ShopSuiteAmbientLayer(suite: wall, intensity: 0.72),
+          ),
+        PeerLooks(peer: widget.peer, group: widget.group, child: widget.child),
+      ],
     );
   }
 }

@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../shared/widgets/app_modal.dart';
-import '../../../app/theme/app_colors.dart';
-import '../../../app/theme/app_theme_context.dart';
+import '../../../shared/widgets/jade_glass_scaffold.dart';
+import '../../star_shop/skin.dart';
 import '../../../core/cache/app_image_cache.dart';
 import '../../../shared/widgets/photo_preview.dart';
 import '../../../shared/widgets/fullscreen_image_viewer.dart';
@@ -188,55 +188,67 @@ class _MerchantReviewCommentsPageState
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.appPageBackground,
-      appBar: AppBar(
-        centerTitle: true,
-        backgroundColor: context.appSurface,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        title: Text(
-          '${_review.merchant.name} · 评论',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-        ),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Divider(height: 1, color: context.appDivider),
-        ),
-      ),
+    final palette = JadeGlassPalette.of(context);
+    return JadeGlassPageScaffold(
+      title: '${_review.merchant.name} · 评论',
+      trailing: _review.comments.isEmpty
+          ? null
+          : Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: palette.emeraldTileBg,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                '${_review.comments.length} 条',
+                style: TextStyle(
+                  color: palette.accentIcon,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
       body: Column(
         children: [
-          Expanded(child: _buildComments()),
-          _buildComposer(),
+          Expanded(child: _buildComments(palette)),
+          _buildComposer(palette),
         ],
       ),
     );
   }
 
-  Widget _buildComments() {
+  Widget _buildComments(JadeGlassPalette palette) {
     if (_review.comments.isEmpty) {
       return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.chat_bubble_outline_rounded,
-              size: 42,
-              color: context.appTextSecondary,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: JadeGlassCard(
+            radius: 24,
+            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 30),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                JadeGlassIconBox(
+                  icon: Icons.chat_bubble_outline_rounded,
+                  background: palette.emeraldTileBg,
+                  color: palette.accentIcon,
+                  size: 56,
+                  radius: 18,
+                  iconSize: 27,
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  '还没有评论，说说你的体验吧',
+                  style: TextStyle(color: palette.textSecondary, fontSize: 14),
+                ),
+              ],
             ),
-            const SizedBox(height: 12),
-            Text(
-              '还没有评论，说说你的体验吧',
-              style: TextStyle(color: context.appTextSecondary),
-            ),
-          ],
+          ),
         ),
       );
     }
     return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 18),
       itemCount: _review.comments.length,
       separatorBuilder: (_, _) => const SizedBox(height: 12),
       itemBuilder: (context, index) {
@@ -248,34 +260,42 @@ class _MerchantReviewCommentsPageState
         return Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            CircleAvatar(
-              key: ValueKey('merchant_comment_avatar_${comment.id}'),
-              radius: 18,
-              backgroundColor: const Color(0xFFE5F7ED),
-              backgroundImage: avatar,
-              child: avatar == null
-                  ? Text(
-                      comment.displayName.trim().isEmpty
-                          ? '用户'
-                          : comment.displayName.trim().characters.first,
-                      style: const TextStyle(
-                        color: AppColors.primary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    )
-                  : null,
+            Container(
+              padding: const EdgeInsets.all(1.5),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: palette.glassCardBorder,
+                boxShadow: [
+                  BoxShadow(
+                    color: palette.glassShadow,
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: CircleAvatar(
+                key: ValueKey('merchant_comment_avatar_${comment.id}'),
+                radius: 19,
+                backgroundColor: palette.emeraldTileBg,
+                backgroundImage: avatar,
+                child: avatar == null
+                    ? Text(
+                        comment.displayName.trim().isEmpty
+                            ? '用户'
+                            : comment.displayName.trim().characters.first,
+                        style: TextStyle(
+                          color: palette.accentIcon,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      )
+                    : null,
+              ),
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 13,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: context.appSurface,
-                  borderRadius: BorderRadius.circular(14),
-                ),
+              child: JadeGlassCard(
+                radius: 18,
+                padding: const EdgeInsets.fromLTRB(14, 11, 12, 12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -288,7 +308,7 @@ class _MerchantReviewCommentsPageState
                                   ? '我'
                                   : comment.displayName,
                               style: TextStyle(
-                                color: context.appTextSecondary,
+                                color: palette.textSecondary,
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w600,
                               ),
@@ -305,28 +325,28 @@ class _MerchantReviewCommentsPageState
                               tooltip: '删除评论',
                               visualDensity: VisualDensity.compact,
                               constraints: const BoxConstraints.tightFor(
-                                width: 32,
-                                height: 28,
+                                width: 30,
+                                height: 26,
                               ),
                               padding: EdgeInsets.zero,
                               icon: Icon(
                                 Icons.delete_outline_rounded,
-                                size: 18,
-                                color: context.appTextSecondary,
+                                size: 17,
+                                color: palette.textSecondary,
                               ),
                             ),
                         ],
                       ),
                     if (comment.displayName.trim().isNotEmpty &&
                         comment.content.isNotEmpty)
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 5),
                     if (comment.content.isNotEmpty)
                       Text(
                         comment.content,
                         style: TextStyle(
-                          color: context.appTextPrimary,
+                          color: palette.textPrimary,
                           fontSize: 14.5,
-                          height: 1.4,
+                          height: 1.45,
                         ),
                       ),
                     if (_commentImageProvider(comment)
@@ -348,72 +368,116 @@ class _MerchantReviewCommentsPageState
     );
   }
 
-  Widget _buildComposer() {
+  Widget _buildComposer(JadeGlassPalette palette) {
     return SafeArea(
       top: false,
-      child: Container(
-        color: context.appSurface,
-        padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (_selectedImagePath case final path?) ...[
-              _SelectedCommentImage(
-                path: path,
-                onRemove: _sending
-                    ? null
-                    : () => setState(() => _selectedImagePath = null),
-              ),
-              const SizedBox(height: 9),
-            ],
-            Row(
-              children: [
-                IconButton(
-                  key: const ValueKey('merchant_review_pick_image'),
-                  onPressed: _sending ? null : _pickImage,
-                  tooltip: '添加图片',
-                  icon: const Icon(Icons.add_photo_alternate_outlined),
-                ),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: TextField(
-                    key: const ValueKey('merchant_review_comment_field'),
-                    controller: _controller,
-                    focusNode: _focusNode,
-                    minLines: 1,
-                    maxLines: 4,
-                    textInputAction: TextInputAction.newline,
-                    decoration: InputDecoration(
-                      hintText: '写下你的评论',
-                      filled: true,
-                      fillColor: context.appSearchBackground,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(18),
-                        borderSide: BorderSide.none,
-                      ),
-                    ),
-                    onChanged: (_) => setState(() {}),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+        child: JadeGlassCard(
+          radius: 26,
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (_selectedImagePath case final path?) ...[
+                Padding(
+                  padding: const EdgeInsets.only(left: 4, top: 4, bottom: 8),
+                  child: _SelectedCommentImage(
+                    path: path,
+                    onRemove: _sending
+                        ? null
+                        : () => setState(() => _selectedImagePath = null),
                   ),
                 ),
-                const SizedBox(width: 9),
-                _SendCommentButton(
-                  key: const ValueKey('merchant_review_send_comment'),
-                  onPressed:
-                      (_controller.text.trim().isEmpty &&
-                              _selectedImagePath == null) ||
-                          _sending
-                      ? null
-                      : _send,
-                  sending: _sending,
-                ),
               ],
-            ),
-          ],
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: palette.emeraldTileBg,
+                      shape: BoxShape.circle,
+                    ),
+                    child: IconButton(
+                      key: const ValueKey('merchant_review_pick_image'),
+                      onPressed: _sending ? null : _pickImage,
+                      tooltip: '添加图片',
+                      padding: EdgeInsets.zero,
+                      icon: Icon(
+                        Icons.add_photo_alternate_outlined,
+                        color: palette.accentIcon,
+                        size: 20,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      key: const ValueKey('merchant_review_comment_field'),
+                      controller: _controller,
+                      focusNode: _focusNode,
+                      minLines: 1,
+                      maxLines: 4,
+                      textInputAction: TextInputAction.newline,
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 14.5,
+                      ),
+                      decoration: InputDecoration(
+                        hintText: '写下你的评论',
+                        hintStyle: TextStyle(
+                          color: palette.textSecondary,
+                          fontSize: 14,
+                        ),
+                        filled: true,
+                        fillColor: palette.softChipBg,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(20),
+                          borderSide: BorderSide(
+                            color: palette.softChipBorder,
+                            width: 0.8,
+                          ),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(20),
+                          borderSide: BorderSide(
+                            color: palette.softChipBorder,
+                            width: 0.8,
+                          ),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(20),
+                          borderSide: BorderSide(
+                            color: palette.accentIcon.withValues(alpha: 0.5),
+                            width: 1,
+                          ),
+                        ),
+                      ),
+                      onChanged: (_) => setState(() {}),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _SendCommentButton(
+                    key: const ValueKey('merchant_review_send_comment'),
+                    onPressed:
+                        (_controller.text.trim().isEmpty &&
+                                _selectedImagePath == null) ||
+                            _sending
+                        ? null
+                        : _send,
+                    sending: _sending,
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -428,26 +492,57 @@ class _SendCommentButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
+    final skin = ShopSkin.of(context);
     final enabled = onPressed != null;
-    return Material(
-      color: enabled ? AppColors.primary : context.appDivider,
-      shape: const CircleBorder(),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onPressed,
-        customBorder: const CircleBorder(),
-        child: SizedBox.square(
-          dimension: 44,
-          child: Center(
-            child: sending
-                ? const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
+    final grad = skin.suite != 0
+        ? [skin.spec.accentLight, skin.spec.accentEndLight]
+        : const [Color(0xFF07C160), Color(0xFF10B981)];
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: enabled
+            ? LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: grad,
+              )
+            : null,
+        color: enabled ? null : palette.divider,
+        shape: BoxShape.circle,
+        boxShadow: enabled
+            ? [
+                BoxShadow(
+                  color: grad.first.withValues(alpha: 0.26),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3),
+                ),
+              ]
+            : null,
+      ),
+      child: Material(
+        color: Colors.transparent,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onPressed,
+          customBorder: const CircleBorder(),
+          child: SizedBox.square(
+            dimension: 40,
+            child: Center(
+              child: sending
+                  ? const SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : Icon(
+                      Icons.send_rounded,
+                      color: enabled ? Colors.white : palette.textSecondary,
+                      size: 19,
                     ),
-                  )
-                : const Icon(Icons.send_rounded, color: Colors.white, size: 21),
+            ),
           ),
         ),
       ),
@@ -467,6 +562,7 @@ class _CommentThumbnail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     return GestureDetector(
       onTap: () => showFullscreenImage(
         context,
@@ -476,15 +572,18 @@ class _CommentThumbnail extends StatelessWidget {
       child: Hero(
         tag: heroTag,
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(9),
+          borderRadius: BorderRadius.circular(12),
           child: SizedBox.square(
-            dimension: 92,
+            dimension: 94,
             child: PhotoPreview(
               image: imageProvider,
               fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => const ColoredBox(
-                color: Color(0xFFEDEDED),
-                child: Icon(Icons.broken_image_outlined, color: Colors.grey),
+              errorBuilder: (_, _, _) => ColoredBox(
+                color: palette.slateTileBg,
+                child: Icon(
+                  Icons.broken_image_outlined,
+                  color: palette.textSecondary,
+                ),
               ),
             ),
           ),

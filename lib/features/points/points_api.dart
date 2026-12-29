@@ -45,6 +45,15 @@ class PointsError implements Exception {
 Future<PointData> requestPoints(PointData body) async {
   final data = (await HttpUtil().post('/api/points', data: body)).data;
   if (data is Map<String, dynamic> && data['code'] == 100) return data;
+  if (const {'buyStyle','wearStyle','shop','peerStyles'}.contains(body['op'])) {
+    throw PointsError(switch (data is Map ? data['code'] : null) {
+      400 => '商城版本或账号已变化，请重新打开',
+      403 => '账号不可用或尚未拥有所选装扮',
+      409 => '价格、权益或搭配已变化，请刷新后确认',
+      422 => '可用星贝不足',
+      _ => '暂时无法确认结果，请刷新购买记录',
+    });
+  }
   throw PointsError(switch (data is Map ? data['code'] : null) {
     400 => '请检查星贝数量和份数',
     403 => '无法操作，请检查好友关系或群成员状态',
@@ -60,6 +69,7 @@ String entryTitle(PointData e) {
   final direct = e['mode'] == 'direct';
   final name = e['peer'] == '' ? '好友' : e['peer'];
   return switch (e['kind']) {
+    'shop' => '商城购买',
     'grant' => '官网分发',
     'deduct' => '官网扣除',
     'send' => direct ? '赠予$name' : '发出星贝福袋',
@@ -76,6 +86,7 @@ String entryState(PointData e) => switch (e['kind']) {
     'expired' => '已到期，余量已退回',
     _ => '已退回',
   },
+  'shop' => '已购买',
   'deduct' => '已扣除',
   'pending' => '待领取',
   _ => '已到账',

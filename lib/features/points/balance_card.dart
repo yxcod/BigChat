@@ -1,5 +1,6 @@
 import '../../shared/widgets/star_shell.dart';
 import 'package:flutter/material.dart';
+import '../star_shop/skin.dart';
 import 'points_api.dart';
 
 class BalanceCard extends StatelessWidget {
@@ -23,19 +24,20 @@ class BalanceCard extends StatelessWidget {
         : balance == null
         ? '—'
         : pointsText(balance!);
+    final spec = ShopSkin.of(context).spec;
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(21),
-        gradient: const LinearGradient(
+        gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xff064d42), Color(0xff08795f), Color(0xff17a780)],
+          colors: spec.balanceGradient,
         ),
-        boxShadow: const [
+        boxShadow: [
           BoxShadow(
-            color: Color(0x18076753),
+            color: spec.accentLight.withValues(alpha: 0.22),
             blurRadius: 18,
-            offset: Offset(0, 7),
+            offset: const Offset(0, 7),
           ),
         ],
       ),

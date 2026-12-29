@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_base/app/theme/app_theme.dart';
 import 'package:flutter_base/features/moments/data/moments_repository.dart';
 import 'package:flutter_base/features/moments/presentation/my_moments_page.dart';
+import 'package:flutter_base/features/star_shop/shop.dart';
+import 'package:flutter_base/features/star_shop/skin.dart';
 import 'package:flutter_base/features/user_space/data/user_space_repository.dart';
 import 'package:flutter_base/features/user_space/domain/user_space.dart';
 import 'package:flutter_base/features/user_space/presentation/space_cover.dart';
@@ -83,5 +86,57 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('访客: 最近怎么样'), findsOneWidget);
+  });
+
+  testWidgets('scheme 3 stage layout & suite-bespoke buttons render cleanly across all 8 themes on narrow screen', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 680);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    for (final suite in [0, 1, 2, 3, 4, 5, 6, 7]) {
+      Wardrobe.applied.value = List<int>.filled(5, suite);
+      final spaceRepository = InMemoryUserSpaceRepository(
+        currentUserName: 'owner',
+        initialData: const UserSpaceData(
+          ownerUserName: 'owner',
+          isOwner: true,
+        ),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ShopSkin(List<int>.filled(5, suite)).apply(
+            isDarkLockedSuite(suite) ? AppTheme.dark : AppTheme.light,
+          ),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: const TextScaler.linear(1.3),
+            ),
+            child: child!,
+          ),
+          home: MyMomentsPage(
+            repository: LocalMomentsRepository(),
+            spaceRepository: spaceRepository,
+            userId: 'owner',
+            displayName: '星野云舟',
+            avatarUrl: '',
+            gender: '女',
+            region: '杭州',
+            signature: '把温柔和星光都收藏在空间里',
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.byKey(const Key('manage_space_messages_button')), findsOneWidget);
+      expect(find.byKey(const Key('change_space_cover_button')), findsOneWidget);
+      expect(find.byKey(const Key('moment_publish_fab')), findsOneWidget);
+      if (suite > 0) {
+        expect(find.text('空间特效'), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+    }
+    Wardrobe.clear();
   });
 }

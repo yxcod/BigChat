@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import '../../shared/widgets/app_modal.dart';
+import '../../shared/widgets/jade_glass_scaffold.dart';
 import '../../utils/GlobalNavigatorKey.dart';
 import '../../utils/gloabl.dart';
 import 'arena_menu.dart';
@@ -99,8 +100,8 @@ void presentGame({bool pick = false}) {
 class GamesPage extends StatelessWidget {
   const GamesPage({super.key});
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('游戏')),
+  Widget build(BuildContext context) => JadeGlassPageScaffold(
+    title: '游戏',
     body: GameCatalogView(
       onSelect: (game) {
         final active = GameSession.current.game;

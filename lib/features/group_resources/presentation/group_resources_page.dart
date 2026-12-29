@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../../shared/widgets/app_back_button.dart';
-import '../../../app/theme/app_theme_context.dart';
-
+import '../../../shared/widgets/jade_glass_scaffold.dart';
 import '../domain/group_resource.dart';
 import 'group_resource_list_page.dart';
 
@@ -29,47 +27,65 @@ class GroupResourcesPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.appPageBackground,
-      appBar: AppBar(leading: const AppBackButton(), title: const Text('群资源')),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Container(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
-          decoration: BoxDecoration(
-            color: context.appSurface,
-            borderRadius: BorderRadius.circular(16),
-          ),
+    final palette = JadeGlassPalette.of(context);
+    return JadeGlassPageScaffold(
+      title: '群资源',
+      body: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          12,
+          8,
+          12,
+          MediaQuery.paddingOf(context).bottom + 24,
+        ),
+        child: JadeGlassCard(
+          radius: 22,
+          padding: const EdgeInsets.all(18),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 groupName,
-                style: Theme.of(
-                  context,
-                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 17.5,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-              const SizedBox(height: 6),
-              const Text(
+              const SizedBox(height: 4),
+              Text(
                 '群成员共享的文件、照片与视频',
-                style: TextStyle(color: Colors.grey, fontSize: 13),
+                style: TextStyle(color: palette.textSecondary, fontSize: 13),
               ),
-              const SizedBox(height: 26),
+              const SizedBox(height: 18),
               Row(
                 children: [
-                  _ResourceEntry(
-                    icon: Icons.folder_rounded,
-                    color: const Color(0xFFFFB41F),
-                    label: '群文件',
-                    onTap: () => _open(context, GroupResourceType.file),
+                  Expanded(
+                    child: _ResourceEntry(
+                      icon: Icons.folder_rounded,
+                      iconBg: palette.isDark
+                          ? const Color(0x33F59E0B)
+                          : const Color(0xFFFFF4DE),
+                      iconColor: palette.isDark
+                          ? const Color(0xFFFBBF24)
+                          : const Color(0xFFD97706),
+                      label: '群文件',
+                      subtitle: '查看与上传文档',
+                      palette: palette,
+                      onTap: () => _open(context, GroupResourceType.file),
+                    ),
                   ),
-                  const SizedBox(width: 38),
-                  _ResourceEntry(
-                    icon: Icons.photo_library_rounded,
-                    color: const Color(0xFF2B9DF4),
-                    label: '群相册',
-                    onTap: () => _open(context, GroupResourceType.album),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _ResourceEntry(
+                      icon: Icons.photo_library_rounded,
+                      iconBg: palette.tealTileBg,
+                      iconColor: palette.tealIcon,
+                      label: '群相册',
+                      subtitle: '浏览照片与视频',
+                      palette: palette,
+                      onTap: () => _open(context, GroupResourceType.album),
+                    ),
                   ),
                 ],
               ),
@@ -84,35 +100,64 @@ class GroupResourcesPage extends StatelessWidget {
 class _ResourceEntry extends StatelessWidget {
   const _ResourceEntry({
     required this.icon,
-    required this.color,
+    required this.iconBg,
+    required this.iconColor,
     required this.label,
+    required this.subtitle,
+    required this.palette,
     required this.onTap,
   });
+
   final IconData icon;
-  final Color color;
+  final Color iconBg;
+  final Color iconColor;
   final String label;
+  final String subtitle;
+  final JadeGlassPalette palette;
   final VoidCallback onTap;
+
   @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: onTap,
-    borderRadius: BorderRadius.circular(12),
-    child: Padding(
-      padding: const EdgeInsets.all(8),
-      child: Column(
-        children: [
-          Container(
-            width: 58,
-            height: 58,
-            decoration: BoxDecoration(
-              color: color,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Icon(icon, color: Colors.white, size: 34),
+  Widget build(BuildContext context) {
+    return Material(
+      color: palette.softChipBg,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 18),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: palette.softChipBorder, width: 1),
           ),
-          const SizedBox(height: 8),
-          Text(label),
-        ],
+          child: Column(
+            children: [
+              JadeGlassIconBox(
+                icon: icon,
+                background: iconBg,
+                color: iconColor,
+                size: 52,
+                iconSize: 28,
+                radius: 15,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                label,
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                subtitle,
+                style: TextStyle(color: palette.textSecondary, fontSize: 12),
+              ),
+            ],
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

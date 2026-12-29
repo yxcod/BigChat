@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-import '../../../app/theme/app_colors.dart';
-import '../../../app/theme/app_theme_context.dart';
+import '../../../shared/widgets/jade_glass_scaffold.dart';
 import '../../../shared/widgets/user_avatar.dart';
 import '../../../utils/gloabl.dart';
 import '../application/moment_notification_center.dart';
@@ -48,41 +47,72 @@ class _MomentNotificationsPageState extends State<MomentNotificationsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     final items = _center.items;
-    return Scaffold(
-      backgroundColor: context.appPageBackground,
-      appBar: AppBar(
-        title: const Text('动态互动'),
-        centerTitle: true,
-        backgroundColor: context.appSurface,
-        surfaceTintColor: Colors.transparent,
-      ),
+    return JadeGlassPageScaffold(
+      title: '动态互动',
       body: RefreshIndicator(
-        color: AppColors.primary,
+        color: palette.accentIcon,
         onRefresh: _load,
         child: _loading && items.isEmpty
-            ? const Center(child: CircularProgressIndicator())
+            ? Center(
+                child: CircularProgressIndicator(color: palette.accentIcon),
+              )
             : items.isEmpty
             ? ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                children: const [
-                  SizedBox(height: 180),
-                  Icon(
-                    Icons.notifications_none_rounded,
-                    size: 52,
-                    color: Color(0xFFB8BDC5),
+                padding: const EdgeInsets.symmetric(horizontal: 28),
+                children: [
+                  const SizedBox(height: 120),
+                  JadeGlassCard(
+                    radius: 24,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 28,
+                      vertical: 30,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 64,
+                          height: 64,
+                          decoration: BoxDecoration(
+                            color: palette.emeraldTileBg,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            Icons.notifications_none_rounded,
+                            size: 32,
+                            color: palette.accentIcon,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Text(
+                          '还没有动态互动',
+                          style: TextStyle(
+                            color: palette.textSecondary,
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  SizedBox(height: 14),
-                  Center(child: Text('还没有动态互动')),
                 ],
               )
             : ListView.separated(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 28),
+                padding: EdgeInsets.fromLTRB(
+                  12,
+                  8,
+                  12,
+                  MediaQuery.paddingOf(context).bottom + 28,
+                ),
                 itemCount: items.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 8),
+                separatorBuilder: (_, _) => const SizedBox(height: 9),
                 itemBuilder: (context, index) => _NotificationTile(
                   notification: items[index],
+                  palette: palette,
                   onTap: () => Navigator.pushNamed(context, '/myMoments'),
                 ),
               ),
@@ -92,84 +122,124 @@ class _MomentNotificationsPageState extends State<MomentNotificationsPage> {
 }
 
 class _NotificationTile extends StatelessWidget {
-  const _NotificationTile({required this.notification, required this.onTap});
+  const _NotificationTile({
+    required this.notification,
+    required this.palette,
+    required this.onTap,
+  });
 
   final MomentInteractionNotification notification;
+  final JadeGlassPalette palette;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: context.appSurface,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        key: ValueKey('moment_notification_${notification.id}'),
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _ActorAvatar(notification: notification),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(
-                            text: notification.displayActorName,
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                          TextSpan(text: ' ${notification.actionText}'),
-                        ],
-                      ),
+    final isLike = notification.type == MomentInteractionType.like;
+    return JadeGlassCard(
+      radius: 18,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: ValueKey('moment_notification_${notification.id}'),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(1.5),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: palette.glassCardBorder,
+                      width: 1,
                     ),
-                    if (notification.type == MomentInteractionType.comment &&
-                        notification.commentContent.trim().isNotEmpty) ...[
+                  ),
+                  child: _ActorAvatar(notification: notification),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text.rich(
+                        TextSpan(
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 15,
+                          ),
+                          children: [
+                            TextSpan(
+                              text: notification.displayActorName,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            TextSpan(
+                              text: ' ${notification.actionText}',
+                              style: TextStyle(color: palette.textSecondary),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (notification.type == MomentInteractionType.comment &&
+                          notification.commentContent.trim().isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 11,
+                            vertical: 9,
+                          ),
+                          decoration: BoxDecoration(
+                            color: palette.softChipBg,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: palette.softChipBorder,
+                              width: 1,
+                            ),
+                          ),
+                          child: Text(
+                            notification.commentContent.trim(),
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: palette.textPrimary,
+                              fontSize: 13.5,
+                              height: 1.4,
+                            ),
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 7),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 11,
-                          vertical: 9,
-                        ),
-                        decoration: BoxDecoration(
-                          color: context.appSearchBackground,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text(
-                          notification.commentContent.trim(),
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
+                      Text(
+                        DateFormat('MM-dd HH:mm').format(notification.createdAt),
+                        style: TextStyle(
+                          color: palette.textSecondary,
+                          fontSize: 12,
                         ),
                       ),
                     ],
-                    const SizedBox(height: 7),
-                    Text(
-                      DateFormat('MM-dd HH:mm').format(notification.createdAt),
-                      style: TextStyle(
-                        color: context.appTextSecondary,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Icon(
-                notification.type == MomentInteractionType.like
-                    ? Icons.favorite_rounded
-                    : Icons.mode_comment_rounded,
-                color: notification.type == MomentInteractionType.like
-                    ? const Color(0xFFFF5B68)
-                    : AppColors.primary,
-                size: 21,
-              ),
-            ],
+                const SizedBox(width: 8),
+                JadeGlassIconBox(
+                  icon: isLike
+                      ? Icons.favorite_rounded
+                      : Icons.mode_comment_rounded,
+                  background: isLike
+                      ? palette.dangerTileBg
+                      : palette.emeraldTileBg,
+                  color: isLike
+                      ? const Color(0xFFEF4444)
+                      : palette.accentIcon,
+                  size: 36,
+                  iconSize: 18,
+                  radius: 12,
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -184,7 +254,7 @@ class _ActorAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return UserAvatar(imageUrl: _avatarUrl(), radius: 23);
+    return UserAvatar(imageUrl: _avatarUrl(), radius: 22);
   }
 
   String _avatarUrl() {

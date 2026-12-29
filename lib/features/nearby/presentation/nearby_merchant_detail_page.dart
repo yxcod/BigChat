@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../app/theme/app_colors.dart';
-import '../../../app/theme/app_theme_context.dart';
+import '../../../shared/widgets/jade_glass_scaffold.dart';
 import '../../../core/cache/app_image_cache.dart';
 import '../../../shared/widgets/photo_preview.dart';
 import '../../../shared/widgets/fullscreen_image_viewer.dart';
@@ -79,42 +79,37 @@ class _NearbyMerchantDetailPageState extends State<NearbyMerchantDetailPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.appPageBackground,
-      appBar: AppBar(
-        centerTitle: true,
-        backgroundColor: context.appSurface,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        title: const Text(
-          '商家详情',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-        ),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Divider(height: 1, color: context.appDivider),
-        ),
-      ),
+    final palette = JadeGlassPalette.of(context);
+    return JadeGlassPageScaffold(
+      title: '商家详情',
       body: Stack(
         children: [
           ListView(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 30),
+            padding: EdgeInsets.fromLTRB(
+              14,
+              6,
+              14,
+              MediaQuery.paddingOf(context).bottom + 28,
+            ),
             children: [
-              _buildSummaryCard(),
+              _buildSummaryCard(palette),
               const SizedBox(height: 12),
-              _buildContactCard(),
+              _buildContactCard(palette),
               const SizedBox(height: 12),
-              _buildBusinessCard(),
+              _buildBusinessCard(palette),
             ],
           ),
           if (_loading)
             const Positioned(
               top: 0,
-              left: 0,
-              right: 0,
-              child: LinearProgressIndicator(
-                minHeight: 2,
-                color: AppColors.primary,
+              left: 14,
+              right: 14,
+              child: ClipRRect(
+                borderRadius: BorderRadius.all(Radius.circular(2)),
+                child: LinearProgressIndicator(
+                  minHeight: 2.5,
+                  color: AppColors.primary,
+                ),
               ),
             ),
         ],
@@ -122,13 +117,9 @@ class _NearbyMerchantDetailPageState extends State<NearbyMerchantDetailPage> {
     );
   }
 
-  Widget _buildSummaryCard() {
-    return Container(
-      decoration: BoxDecoration(
-        color: context.appSurface,
-        borderRadius: BorderRadius.circular(18),
-      ),
-      clipBehavior: Clip.antiAlias,
+  Widget _buildSummaryCard(JadeGlassPalette palette) {
+    return JadeGlassCard(
+      radius: 24,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -138,41 +129,52 @@ class _NearbyMerchantDetailPageState extends State<NearbyMerchantDetailPage> {
             uploadedImageProviderBuilder: widget.uploadedImageProviderBuilder,
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 17),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                InkWell(
-                  key: const ValueKey('nearby_detail_merchant_name'),
-                  onTap: () => _copy('商家名称', _merchant.name),
-                  borderRadius: BorderRadius.circular(8),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 2),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            _merchant.name,
-                            style: TextStyle(
-                              color: context.appTextPrimary,
-                              fontSize: 22,
-                              fontWeight: FontWeight.w700,
+                Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    key: const ValueKey('nearby_detail_merchant_name'),
+                    onTap: () => _copy('商家名称', _merchant.name),
+                    borderRadius: BorderRadius.circular(10),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              _merchant.name,
+                              style: TextStyle(
+                                color: palette.textPrimary,
+                                fontSize: 21,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Icon(
-                          Icons.content_copy_rounded,
-                          size: 17,
-                          color: context.appTextSecondary,
-                        ),
-                      ],
+                          const SizedBox(width: 8),
+                          Container(
+                            width: 30,
+                            height: 30,
+                            decoration: BoxDecoration(
+                              color: palette.softChipBg,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(
+                              Icons.content_copy_rounded,
+                              size: 15,
+                              color: palette.accentIcon,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 11),
                 Wrap(
-                  spacing: 10,
+                  spacing: 8,
                   runSpacing: 7,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
@@ -180,19 +182,26 @@ class _NearbyMerchantDetailPageState extends State<NearbyMerchantDetailPage> {
                       _InfoChip(
                         icon: Icons.star_rounded,
                         label: '${_merchant.rating!.toStringAsFixed(1)}分',
-                        color: const Color(0xFFE79B26),
+                        color: const Color(0xFFD98A1A),
+                        background: palette.isDark
+                            ? const Color(0x2EE79B26)
+                            : const Color(0xFFFFF5E5),
                       ),
                     if (_merchant.distanceMeters != null)
                       _InfoChip(
                         icon: Icons.near_me_outlined,
                         label: _formatDistance(_merchant.distanceMeters!),
-                        color: AppColors.primary,
+                        color: palette.accentIcon,
+                        background: palette.emeraldTileBg,
                       ),
                     if (_merchant.price != null && _merchant.price! > 0)
                       _InfoChip(
                         icon: Icons.payments_outlined,
                         label: '¥${_formatPrice(_merchant.price!)} / 人',
-                        color: const Color(0xFFE56F55),
+                        color: const Color(0xFFE05D44),
+                        background: palette.isDark
+                            ? const Color(0x2EE56F55)
+                            : const Color(0xFFFFF0EC),
                       ),
                   ],
                 ),
@@ -201,7 +210,7 @@ class _NearbyMerchantDetailPageState extends State<NearbyMerchantDetailPage> {
                   Text(
                     _merchant.category,
                     style: TextStyle(
-                      color: context.appTextSecondary,
+                      color: palette.textSecondary,
                       fontSize: 13,
                     ),
                   ),
@@ -214,18 +223,16 @@ class _NearbyMerchantDetailPageState extends State<NearbyMerchantDetailPage> {
     );
   }
 
-  Widget _buildContactCard() {
-    return Container(
-      decoration: BoxDecoration(
-        color: context.appSurface,
-        borderRadius: BorderRadius.circular(18),
-      ),
-      clipBehavior: Clip.antiAlias,
+  Widget _buildContactCard(JadeGlassPalette palette) {
+    return JadeGlassCard(
+      radius: 20,
       child: Column(
         children: [
           _DetailActionRow(
             key: const ValueKey('nearby_detail_address'),
             icon: Icons.location_on_outlined,
+            iconBg: palette.emeraldTileBg,
+            iconColor: palette.accentIcon,
             title: '位置信息',
             value: _merchant.address.isEmpty ? '暂无详细地址' : _merchant.address,
             enabled: _merchant.address.isNotEmpty,
@@ -233,13 +240,15 @@ class _NearbyMerchantDetailPageState extends State<NearbyMerchantDetailPage> {
           ),
           Divider(
             height: 1,
-            indent: 56,
-            endIndent: 14,
-            color: context.appDivider,
+            indent: 66,
+            endIndent: 16,
+            color: palette.divider,
           ),
           _DetailActionRow(
             key: const ValueKey('nearby_detail_phone'),
             icon: Icons.phone_outlined,
+            iconBg: palette.tealTileBg,
+            iconColor: palette.tealIcon,
             title: '联系电话',
             value: _merchant.phone.isEmpty ? '暂无电话' : _merchant.phone,
             enabled: _merchant.phone.isNotEmpty,
@@ -250,13 +259,10 @@ class _NearbyMerchantDetailPageState extends State<NearbyMerchantDetailPage> {
     );
   }
 
-  Widget _buildBusinessCard() {
-    return Container(
+  Widget _buildBusinessCard(JadeGlassPalette palette) {
+    return JadeGlassCard(
+      radius: 20,
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      decoration: BoxDecoration(
-        color: context.appSurface,
-        borderRadius: BorderRadius.circular(18),
-      ),
       child: Column(
         children: [
           _BusinessInfoRow(
@@ -266,7 +272,7 @@ class _NearbyMerchantDetailPageState extends State<NearbyMerchantDetailPage> {
                 : _merchant.openingHours,
           ),
           if (_merchant.latitude != null && _merchant.longitude != null) ...[
-            Divider(height: 1, color: context.appDivider),
+            Divider(height: 1, color: palette.divider),
             _BusinessInfoRow(
               label: '地图坐标',
               value:
@@ -458,28 +464,37 @@ class _InfoChip extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.color,
+    required this.background,
   });
 
   final IconData icon;
   final String label;
   final Color color;
+  final Color background;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 17, color: color),
-        const SizedBox(width: 3),
-        Text(
-          label,
-          style: TextStyle(
-            color: color,
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 15, color: color),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              color: color,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -488,6 +503,8 @@ class _DetailActionRow extends StatelessWidget {
   const _DetailActionRow({
     super.key,
     required this.icon,
+    required this.iconBg,
+    required this.iconColor,
     required this.title,
     required this.value,
     required this.enabled,
@@ -495,6 +512,8 @@ class _DetailActionRow extends StatelessWidget {
   });
 
   final IconData icon;
+  final Color iconBg;
+  final Color iconColor;
   final String title;
   final String value;
   final bool enabled;
@@ -502,16 +521,24 @@ class _DetailActionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     return Material(
-      color: context.appSurface,
+      color: Colors.transparent,
       child: InkWell(
         onTap: enabled ? onTap : null,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           child: Row(
             children: [
-              Icon(icon, color: AppColors.primary, size: 23),
-              const SizedBox(width: 14),
+              JadeGlassIconBox(
+                icon: icon,
+                background: iconBg,
+                color: iconColor,
+                size: 38,
+                radius: 12,
+                iconSize: 20,
+              ),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -519,18 +546,18 @@ class _DetailActionRow extends StatelessWidget {
                     Text(
                       title,
                       style: TextStyle(
-                        color: context.appTextPrimary,
-                        fontSize: 14,
+                        color: palette.textPrimary,
+                        fontSize: 14.5,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 3),
                     Text(
                       value,
                       style: TextStyle(
                         color: enabled
-                            ? context.appTextSecondary
-                            : context.appTextSecondary.withValues(alpha: 0.65),
+                            ? palette.textSecondary
+                            : palette.textSecondary.withValues(alpha: 0.65),
                         fontSize: 13,
                       ),
                     ),
@@ -538,10 +565,10 @@ class _DetailActionRow extends StatelessWidget {
                 ),
               ),
               if (enabled)
-                const Icon(
+                Icon(
                   Icons.content_copy_rounded,
-                  size: 18,
-                  color: Color(0xFFA3A6AB),
+                  size: 17,
+                  color: palette.textSecondary,
                 ),
             ],
           ),
@@ -559,23 +586,24 @@ class _BusinessInfoRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 15),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 76,
+            width: 78,
             child: Text(
               label,
-              style: TextStyle(color: context.appTextSecondary, fontSize: 13.5),
+              style: TextStyle(color: palette.textSecondary, fontSize: 13.5),
             ),
           ),
           Expanded(
             child: Text(
               value,
               style: TextStyle(
-                color: context.appTextPrimary,
+                color: palette.textPrimary,
                 fontSize: 14,
                 fontWeight: FontWeight.w500,
                 height: 1.35,

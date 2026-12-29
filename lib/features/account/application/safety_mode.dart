@@ -62,7 +62,7 @@ class SafetyMode {
     );
     try {
       final response = await dio.post(
-        '${AppConfig.apiBaseUrl}/api/safety/status',
+        AppConfig.requestUrl('${AppConfig.apiBaseUrl}/api/safety/status'),
       );
       return response.data as Map?;
     } catch (_) {

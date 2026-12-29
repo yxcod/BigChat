@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
-import 'addFriendRequestPage.dart';
+
 import '../../api/getInfoAPI.dart';
-import '../../utils/gloabl.dart';
-import '../../shared/widgets/user_avatar.dart';
-import '../../shared/widgets/app_back_button.dart';
 import '../../model/userInfoModel.dart';
+import '../../shared/widgets/jade_glass_scaffold.dart';
+import '../../shared/widgets/user_avatar.dart';
+import '../../utils/gloabl.dart';
+import 'addFriendRequestPage.dart';
 import 'friendDetailPage.dart';
-import '../../app/theme/app_theme_context.dart';
 
 class SearchFriendPage extends StatefulWidget {
   const SearchFriendPage({
@@ -27,6 +27,8 @@ class SearchFriendPage extends StatefulWidget {
 class _SearchFriendPageState extends State<SearchFriendPage> {
   final TextEditingController _phoneController = TextEditingController();
   final FocusNode _phoneFocusNode = FocusNode();
+  Animation<double>? _routeAnimation;
+  bool _initialFocusScheduled = false;
 
   Map<String, dynamic>? _searchResult;
   bool _isLoading = false;
@@ -35,7 +37,47 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
   int _searchId = 0;
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_initialFocusScheduled) return;
+    _initialFocusScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _scheduleFocusAfterTransition();
+    });
+  }
+
+  void _scheduleFocusAfterTransition() {
+    final route = ModalRoute.of(context);
+    if (route == null) {
+      _phoneFocusNode.requestFocus();
+      return;
+    }
+    if (route.offstage) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _scheduleFocusAfterTransition();
+      });
+      return;
+    }
+    final animation = route.animation;
+    if (animation == null || animation.status == AnimationStatus.completed) {
+      _phoneFocusNode.requestFocus();
+      return;
+    }
+    _routeAnimation = animation;
+    animation.addStatusListener(_handleRouteAnimationStatus);
+  }
+
+  void _handleRouteAnimationStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed) {
+      _routeAnimation?.removeStatusListener(_handleRouteAnimationStatus);
+      _routeAnimation = null;
+      if (mounted) _phoneFocusNode.requestFocus();
+    }
+  }
+
+  @override
   void dispose() {
+    _routeAnimation?.removeStatusListener(_handleRouteAnimationStatus);
     _phoneController.dispose();
     _phoneFocusNode.dispose();
     super.dispose();
@@ -43,24 +85,9 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.appSurface,
-      appBar: AppBar(
-        leading: AppBackButton(color: context.appTextPrimary),
-        centerTitle: true,
-        title: Text(
-          '添加好友',
-          style: TextStyle(
-            color: context.appTextPrimary,
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        backgroundColor: context.appSurface,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-      ),
+    final palette = JadeGlassPalette.of(context);
+    return JadeGlassPageScaffold(
+      title: '添加好友',
       body: SafeArea(
         top: false,
         child: CustomScrollView(
@@ -71,18 +98,18 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: () => _phoneFocusNode.requestFocus(),
-                  child: _buildSearchSection(),
+                  child: _buildSearchSection(palette),
                 ),
               ),
             ),
             if (_searchResult != null)
-              SliverToBoxAdapter(child: _buildSearchResultSection())
+              SliverToBoxAdapter(child: _buildSearchResultSection(palette))
             else if (!_isLoading)
               SliverFillRemaining(
                 hasScrollBody: false,
                 child: Align(
                   alignment: const Alignment(0, -.22),
-                  child: _buildHint(),
+                  child: _buildHint(palette),
                 ),
               ),
           ],
@@ -101,26 +128,28 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
     });
   }
 
-  Widget _buildSearchSection() {
+  Widget _buildSearchSection(JadeGlassPalette palette) {
     final canSearch = _phoneController.text.trim().isNotEmpty && !_isLoading;
-    final idleFill = context.isDarkMode
-        ? const Color(0xFF153F33)
-        : const Color(0xFFDDF4E9);
-    final idleText = context.isDarkMode
-        ? const Color(0xFF87DEB6)
-        : const Color(0xFF11764C);
+    final idleFill = palette.emeraldTileBg;
+    final idleText = palette.accentIcon;
     final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
     final height = 52.0 + (scale - 1).clamp(0, 2) * 20;
-    final muted = context.isDarkMode
-        ? const Color(0xFFA6ACB4)
-        : const Color(0xFF747B85);
+    final muted = palette.textSecondary;
     return Container(
-      margin: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+      margin: const EdgeInsets.fromLTRB(12, 8, 12, 12),
       padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
       height: height,
       decoration: BoxDecoration(
-        color: context.appSearchBackground,
-        borderRadius: BorderRadius.circular(16),
+        color: palette.glassCardBg,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: palette.glassCardBorder, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: palette.glassShadow,
+            blurRadius: 16,
+            offset: const Offset(0, 5),
+          ),
+        ],
       ),
       child: Row(
         key: const Key('friend_search_bar'),
@@ -131,7 +160,6 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
             child: TextField(
               controller: _phoneController,
               focusNode: _phoneFocusNode,
-              autofocus: true,
               onTapOutside: (_) => _phoneFocusNode.unfocus(),
               textInputAction: TextInputAction.search,
               autocorrect: false,
@@ -139,7 +167,7 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
               textAlignVertical: TextAlignVertical.center,
               onChanged: _queryChanged,
               onSubmitted: (_) => _performSearch(),
-              style: TextStyle(color: context.appTextPrimary, fontSize: 16),
+              style: TextStyle(color: palette.textPrimary, fontSize: 16),
               decoration: InputDecoration(
                 hint: Padding(
                   padding: const EdgeInsets.only(left: 3),
@@ -176,20 +204,22 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
               key: const Key('friend_search_submit'),
               onPressed: _isLoading ? null : _performSearch,
               style: FilledButton.styleFrom(
-                backgroundColor: canSearch ? const Color(0xFF008C51) : idleFill,
+                backgroundColor: canSearch
+                    ? const Color(0xFF10B981)
+                    : idleFill,
                 foregroundColor: canSearch ? Colors.white : idleText,
                 disabledBackgroundColor: idleFill,
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(14),
                 ),
               ),
               child: _isLoading
-                  ? const SizedBox.square(
+                  ? SizedBox.square(
                       dimension: 18,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: Color(0xFF008C51),
+                        color: palette.accentIcon,
                         semanticsLabel: '搜索中',
                       ),
                     )
@@ -198,7 +228,7 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
                       child: Text(
                         '搜索',
                         style: TextStyle(
-                          fontSize: 16,
+                          fontSize: 15.5,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -210,28 +240,41 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
     );
   }
 
-  Widget _buildHint() {
-    final dark = context.isDarkMode;
-    final accent = dark ? const Color(0xFF69DAA5) : const Color(0xFF26AE77);
-    return Padding(
-      padding: const EdgeInsets.all(20),
+  Widget _buildHint(JadeGlassPalette palette) {
+    return RepaintBoundary(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           ExcludeSemantics(
             child: Stack(
               children: [
-                CircleAvatar(
-                  radius: 36,
-                  backgroundColor: dark
-                      ? const Color(0xFF18382F)
-                      : const Color(0xFFE4F7EF),
+                Container(
+                  width: 76,
+                  height: 76,
+                  decoration: BoxDecoration(
+                    color: palette.emeraldTileBg,
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: palette.glassCardBorder,
+                      width: 1.5,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: palette.glassShadow,
+                        blurRadius: 16,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
+                  ),
+                  alignment: Alignment.center,
                   child: Icon(
                     _error == null
                         ? Icons.person_rounded
                         : Icons.person_search_rounded,
-                    size: 46,
-                    color: accent,
+                    size: 42,
+                    color: palette.accentIcon,
                   ),
                 ),
                 if (_error == null)
@@ -240,15 +283,17 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
                     right: 0,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        color: const Color(0xFF008C51),
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF07C160), Color(0xFF10B981)],
+                        ),
                         shape: BoxShape.circle,
-                        border: Border.all(width: 3, color: context.appSurface),
+                        border: Border.all(width: 2.5, color: palette.pageBg),
                       ),
                       child: const Padding(
                         padding: EdgeInsets.all(5),
                         child: Icon(
                           Icons.add_rounded,
-                          size: 18,
+                          size: 16,
                           color: Colors.white,
                         ),
                       ),
@@ -265,81 +310,82 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 14,
-                color: _error == null && !dark
-                    ? const Color(0xFF747B85)
-                    : context.appTextSecondary,
+                color: _error != null
+                    ? palette.dangerFg
+                    : palette.textSecondary,
               ),
             ),
           ),
         ],
       ),
+    ),
     );
   }
 
-  Widget _buildSearchResultSection() {
+  Widget _buildSearchResultSection(JadeGlassPalette palette) {
     final result = _searchResult!;
-    final secondary = TextStyle(fontSize: 13, color: context.appTextSecondary);
+    final secondary = TextStyle(fontSize: 13, color: palette.textSecondary);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '搜索结果',
-            style: TextStyle(
-              color: context.appTextPrimary,
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 2, 8, 9),
+            child: Text(
+              '搜索结果',
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
-          const SizedBox(height: 12),
-          Material(
+          JadeGlassCard(
             key: const Key('search_friend_result_card'),
-            color: context.appSurface,
-            shape: RoundedRectangleBorder(
-              side: BorderSide(color: context.appDivider),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: _openUserProfile,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 16, 14, 0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _buildIdentity(result, secondary),
-                    const SizedBox(height: 14),
-                    Divider(height: 1, color: context.appDivider),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Row(
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    '查看公开资料',
-                                    style: secondary,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+            radius: 20,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: _openUserProfile,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 15, 14, 0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _buildIdentity(result, secondary, palette),
+                      const SizedBox(height: 12),
+                      Divider(height: 1, color: palette.divider),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      '查看公开资料',
+                                      style: secondary,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
-                                ),
-                                Icon(
-                                  Icons.chevron_right_rounded,
-                                  size: 18,
-                                  color: context.appTextSecondary,
-                                ),
-                              ],
+                                  Icon(
+                                    Icons.chevron_right_rounded,
+                                    size: 18,
+                                    color: palette.textSecondary,
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 10),
-                          _buildFriendAction(),
-                        ],
+                            const SizedBox(width: 10),
+                            _buildFriendAction(palette),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -351,7 +397,7 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
               Icon(
                 Icons.shield_outlined,
                 size: 16,
-                color: context.appTextSecondary,
+                color: palette.accentIcon,
               ),
               const SizedBox(width: 6),
               Flexible(child: Text('仅会展示对方公开的基本资料', style: secondary)),
@@ -362,13 +408,24 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
     );
   }
 
-  Widget _buildIdentity(Map<String, dynamic> result, TextStyle secondary) {
+  Widget _buildIdentity(
+    Map<String, dynamic> result,
+    TextStyle secondary,
+    JadeGlassPalette palette,
+  ) {
     final nickname = result['nickname'].toString().trim();
     final signature = result['signature'].toString().trim();
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        UserAvatar(imageUrl: result['avatar'], radius: 25),
+        Container(
+          padding: const EdgeInsets.all(1.5),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: palette.glassCardBorder, width: 1),
+          ),
+          child: UserAvatar(imageUrl: result['avatar'], radius: 25),
+        ),
         const SizedBox(width: 12),
         Expanded(
           child: Column(
@@ -379,7 +436,7 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  color: context.appTextPrimary,
+                  color: palette.textPrimary,
                   fontSize: 17,
                   fontWeight: FontWeight.w600,
                 ),
@@ -409,7 +466,7 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
     );
   }
 
-  Widget _buildFriendAction() {
+  Widget _buildFriendAction(JadeGlassPalette palette) {
     return SizedBox(
       width: 92,
       child: FilledButton(
@@ -420,13 +477,13 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
         ),
         onPressed: _isAddedFriend ? null : _navigateToAddFriend,
         style: FilledButton.styleFrom(
-          backgroundColor: const Color(0xFF008C51),
+          backgroundColor: const Color(0xFF10B981),
           foregroundColor: Colors.white,
-          disabledBackgroundColor: context.appSearchBackground,
-          disabledForegroundColor: context.appTextSecondary,
+          disabledBackgroundColor: palette.slateTileBg,
+          disabledForegroundColor: palette.textSecondary,
           padding: const EdgeInsets.symmetric(horizontal: 8),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(11),
+            borderRadius: BorderRadius.circular(14),
           ),
         ),
         child: FittedBox(
@@ -452,7 +509,6 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
     return values.isEmpty ? '地区未知' : values.join(' · ');
   }
 
-  // 执行搜索
   Future<void> _performSearch() async {
     final phone = _phoneController.text.trim();
     if (_isLoading) return;
@@ -466,7 +522,6 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
       return;
     }
 
-    // 检查输入的手机号是否是自身的userName
     final currentUserName = GlobalUtil().userName;
     if (currentUserName != null && phone == currentUserName) {
       setState(() => _error = '不能添加自己为好友');
@@ -545,7 +600,6 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
     return globalUtil.hasFriend(targetUserName);
   }
 
-  // 跳转到添加好友页面
   void _navigateToAddFriend() {
     Navigator.push(
       context,

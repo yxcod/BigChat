@@ -186,7 +186,7 @@ void main() {
         final row = find.byKey(const ValueKey('system_notice_conversation'));
         expect(
           t.widget<Material>(row).color,
-          Theme.of(t.element(row)).scaffoldBackgroundColor,
+          all ? const Color(0xC2182520) : const Color(0xE0FFFFFF),
         );
         expect(find.textContaining('周末小队'), findsOneWidget);
         expect(total, 2);

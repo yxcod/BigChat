@@ -2,7 +2,7 @@
       [ValidateRange(1,365)][int]$GraceDays=14)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
-$root='D:\BigChatRelease\android'
+$root='C:\BigChatServer\BigChatRelease\android'
 $patchRoot=Join-Path $root patches
 $index=Join-Path $root latest.json
 $stable=Join-Path $root BigChat.apk

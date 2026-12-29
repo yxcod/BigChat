@@ -1,3 +1,4 @@
+import 'package:flutter_base/features/star_shop/shop.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -45,6 +46,7 @@ class _BigchatMainPageState extends State<BigchatMainPage>
   @override
   void initState() {
     super.initState();
+    if (widget.autoRefresh) unawaited(Wardrobe.sync());
     WidgetsBinding.instance.addObserver(this);
     _momentNotificationCenter.addListener(_handleMomentNotificationChanged);
     _pages = [
@@ -94,6 +96,7 @@ class _BigchatMainPageState extends State<BigchatMainPage>
     if (state == AppLifecycleState.resumed && _wasBackgrounded) {
       _wasBackgrounded = false;
       if (widget.autoRefresh) {
+        unawaited(Wardrobe.sync());
         unawaited(_fetchUnreadMessages());
         unawaited(GameHistory.instance.syncAll(pendingOnly: true));
       }

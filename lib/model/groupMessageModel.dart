@@ -80,11 +80,14 @@ class MessageDetailModel {
 
     List<ReaderModel> unreadersList = [];
     if (json['unreaders'] != null && json['unreaders'] is List) {
-      unreadersList = JsonValueParser.listValue(json['unreaders'])
-          .map(JsonValueParser.mapValue)
-          .whereType<Map<String, dynamic>>()
-          .map(ReaderModel.fromJson)
-          .toList();
+      for (final raw in JsonValueParser.listValue(json['unreaders'])) {
+        final mapped = JsonValueParser.mapValue(raw);
+        if (mapped != null) {
+          unreadersList.add(ReaderModel.fromJson(mapped));
+        } else if (raw is String && raw.trim().isNotEmpty) {
+          unreadersList.add(ReaderModel(userId: raw.trim(), readTime: 0));
+        }
+      }
     }
 
     return MessageDetailModel(

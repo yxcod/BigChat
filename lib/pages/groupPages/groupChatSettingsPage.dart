@@ -1,3 +1,4 @@
+import 'package:flutter_base/core/network/media_capacity.dart';
 import '../../shared/widgets/app_modal.dart';
 import '../../shared/widgets/user_avatar.dart';
 import 'dart:io';
@@ -16,14 +17,13 @@ import '../../utils/http.dart';
 import '../../core/cache/app_image_cache.dart';
 import '../../core/config/refresh_intervals.dart';
 import '../../features/groups/domain/group_role_policy.dart';
-import '../../shared/widgets/app_back_button.dart';
+import '../../shared/widgets/jade_glass_scaffold.dart';
 import '../../features/groups/presentation/group_route_registry.dart';
 import '../../features/chat/domain/chat_realtime_event.dart';
 import '../../utils/WebSocketManager.dart';
 import '../../features/group_resources/presentation/group_resources_page.dart';
 import '../../features/group_resources/presentation/group_resource_list_page.dart';
 import '../../features/group_resources/domain/group_resource.dart';
-import '../../app/theme/app_theme_context.dart';
 import '../../shared/pages/app_text_editor_page.dart';
 import '../../features/groups/application/group_notification_settings_service.dart';
 import '../../features/groups/application/group_membership_verifier.dart';
@@ -229,7 +229,7 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
             builder: (context) {
               return AppDialog(
                 title: Text('提示'),
-                content: Text('上传失败: $e'),
+                content: Text(uploadFailure(e, '上传失败: $e')),
                 actions: [
                   AppModalAction(
                     onPressed: () => Navigator.pop(context),
@@ -780,37 +780,78 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
 
   Widget _buildResourceShortcut({
     required IconData icon,
-    required Color color,
+    required Color iconBg,
+    required Color iconColor,
     required String label,
+    required String subtitle,
     required GroupResourceType type,
+    required JadeGlassPalette palette,
   }) {
-    return InkWell(
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => GroupResourceListPage(
-            groupId: int.parse(widget.groupId),
-            groupName: _groupName,
-            type: type,
-          ),
-        ),
-      ),
-      borderRadius: BorderRadius.circular(10),
-      child: Padding(
-        padding: EdgeInsets.all(6),
-        child: Column(
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                color: color,
-                borderRadius: BorderRadius.circular(12),
+    return Expanded(
+      child: Material(
+        color: palette.isDark
+            ? const Color(0x4010B981)
+            : palette.softChipBg,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => GroupResourceListPage(
+                groupId: int.parse(widget.groupId),
+                groupName: _groupName,
+                type: type,
               ),
-              child: Icon(icon, color: Colors.white, size: 29),
             ),
-            SizedBox(height: 6),
-            Text(label, style: TextStyle(fontSize: 13)),
-          ],
+          ),
+          borderRadius: BorderRadius.circular(16),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: palette.softChipBorder, width: 1),
+            ),
+            child: Row(
+              children: [
+                JadeGlassIconBox(
+                  icon: icon,
+                  background: iconBg,
+                  color: iconColor,
+                  size: 40,
+                  iconSize: 21,
+                  radius: 12,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: palette.textPrimary,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: palette.textSecondary,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -878,56 +919,165 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
     }
   }
 
+  Widget _buildInfoRow({
+    required IconData icon,
+    required Color iconBg,
+    required Color iconColor,
+    required String label,
+    required JadeGlassPalette palette,
+    String? value,
+    Widget? trailing,
+    VoidCallback? onTap,
+  }) {
+    final rowContent = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+      child: Row(
+        children: [
+          JadeGlassIconBox(
+            icon: icon,
+            background: iconBg,
+            color: iconColor,
+            size: 38,
+            iconSize: 20,
+            radius: 12,
+          ),
+          const SizedBox(width: 12),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 15.5,
+              fontWeight: FontWeight.w600,
+              color: palette.textPrimary,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerRight,
+              child:
+                  trailing ??
+                  Text(
+                    value ?? '',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      color: palette.textSecondary,
+                    ),
+                  ),
+            ),
+          ),
+          if (onTap != null) ...[
+            const SizedBox(width: 4),
+            Icon(
+              Icons.chevron_right_rounded,
+              color: palette.textSecondary.withValues(alpha: 0.75),
+              size: 21,
+            ),
+          ],
+        ],
+      ),
+    );
+
+    if (onTap == null) return rowContent;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(onTap: onTap, child: rowContent),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.appPageBackground,
-      appBar: AppBar(
-        title: Text('群聊设置'),
-        backgroundColor: context.appSurface,
-        elevation: 1,
-        leading: const AppBackButton(),
-      ),
+    final palette = JadeGlassPalette.of(context);
+    return JadeGlassPageScaffold(
+      title: '群聊设置',
       body: ListView(
+        padding: EdgeInsets.fromLTRB(
+          12,
+          8,
+          12,
+          MediaQuery.paddingOf(context).bottom + 32,
+        ),
         children: [
-          // 群聊基本信息
-          Container(
-            padding: EdgeInsets.all(16.0),
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(color: Colors.grey[200]!, width: 1.0),
-              ),
-              color: context.appSurface,
-            ),
-            child: Row(
+          // 群聊基本信息头卡
+          JadeGlassCard(
+            radius: 22,
+            child: Stack(
               children: [
-                Container(
-                  margin: EdgeInsets.only(right: 12.0),
-                  child: UserAvatar(
-                    imageUrl: _groupAvatar,
-                    radius: 30,
-                    isGroup: true,
-                  ),
-                ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _groupName,
-                        style: TextStyle(
-                          fontSize: 18.0,
-                          fontWeight: FontWeight.bold,
+                Positioned(
+                  right: -28,
+                  top: -28,
+                  child: IgnorePointer(
+                    child: Container(
+                      width: 120,
+                      height: 120,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
+                          colors: [
+                            const Color(0xFF10B981).withValues(
+                              alpha: palette.isDark ? 0.22 : 0.14,
+                            ),
+                            const Color(0xFF10B981).withValues(alpha: 0),
+                          ],
                         ),
                       ),
-                      SizedBox(height: 4.0),
-                      Text(
-                        _groupDescription.isNotEmpty
-                            ? _groupDescription
-                            : '未设置群公告',
-                        style: TextStyle(
-                          fontSize: 14.0,
-                          color: Colors.grey[600],
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(2.5),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              const Color(0xFF10B981).withValues(alpha: 0.45),
+                              const Color(0xFF2DD4BF).withValues(alpha: 0.25),
+                            ],
+                          ),
+                        ),
+                        child: UserAvatar(
+                          imageUrl: _groupAvatar,
+                          radius: 30,
+                          isGroup: true,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _groupName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                                color: palette.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 5),
+                            Text(
+                              _groupDescription.isNotEmpty
+                                  ? _groupDescription
+                                  : '未设置群公告',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                color: palette.textSecondary,
+                                height: 1.35,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
@@ -937,35 +1087,12 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
             ),
           ),
 
-          Container(
-            key: const ValueKey('group_notification_settings_card'),
-            margin: const EdgeInsets.only(top: 12),
-            color: context.appSurface,
-            child: SwitchTheme(
-              data: SwitchThemeData(
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              child: SwitchListTile.adaptive(
-                key: const ValueKey('group_mute_switch'),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 2,
-                ),
-                title: const Text(
-                  '群消息免打扰',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
-                ),
-                value: _groupMuted,
-                onChanged: _setGroupMuted,
-              ),
-            ),
-          ),
+          const SizedBox(height: 14),
 
-          // 群聊成员
-          Container(
-            margin: EdgeInsets.only(top: 12.0),
-            padding: EdgeInsets.all(16.0),
-            decoration: BoxDecoration(color: context.appSurface),
+          // 群聊成员卡片
+          JadeGlassCard(
+            radius: 20,
+            padding: const EdgeInsets.fromLTRB(16, 15, 16, 14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -975,34 +1102,49 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
                     Text(
                       '群聊成员',
                       style: TextStyle(
-                        fontSize: 16.0,
-                        fontWeight: FontWeight.w500,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: palette.textPrimary,
                       ),
                     ),
-                    GestureDetector(
-                      onTap: _viewAllMembers,
-                      child: Row(
-                        children: [
-                          Text(
-                            '查看${_members.length}名成员',
-                            style: TextStyle(
-                              fontSize: 14.0,
-                              color: Colors.grey[600],
-                            ),
+                    Material(
+                      color: palette.emeraldTileBg,
+                      borderRadius: BorderRadius.circular(14),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: _viewAllMembers,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4.5,
                           ),
-                          Icon(
-                            Icons.chevron_right,
-                            color: Colors.grey[400],
-                            size: 16.0,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                '查看${_members.length}名成员',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: palette.accentIcon,
+                                ),
+                              ),
+                              const SizedBox(width: 2),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                color: palette.accentIcon,
+                                size: 16,
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
                     ),
                   ],
                 ),
-                SizedBox(height: 12.0),
-                Container(
-                  height: 70.0,
+                const SizedBox(height: 14),
+                SizedBox(
+                  height: 76,
                   child: ListView.builder(
                     scrollDirection: Axis.horizontal,
                     itemCount: _members.length + (_canManageMembers ? 2 : 1),
@@ -1010,20 +1152,34 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
                       if (index < _members.length) {
                         final member = _members[index];
                         return Container(
-                          margin: EdgeInsets.only(right: 16.0),
+                          width: 56,
+                          margin: const EdgeInsets.only(right: 10),
                           child: Column(
                             children: [
-                              UserAvatar(
-                                imageUrl:
-                                    _avatarCache[member['id']] ??
-                                    member['avatar'] ??
-                                    '',
-                                radius: 20,
+                              Container(
+                                padding: const EdgeInsets.all(1.5),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: palette.glassCardBorder,
+                                    width: 1,
+                                  ),
+                                ),
+                                child: UserAvatar(
+                                  imageUrl:
+                                      _avatarCache[member['id']] ??
+                                      member['avatar'] ??
+                                      '',
+                                  radius: 22,
+                                ),
                               ),
-                              SizedBox(height: 4.0),
+                              const SizedBox(height: 5),
                               Text(
                                 member['name'],
-                                style: TextStyle(fontSize: 12.0),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: palette.textPrimary,
+                                ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -1031,31 +1187,37 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
                           ),
                         );
                       } else if (index == _members.length) {
-                        // 邀请按钮
                         return Container(
-                          margin: EdgeInsets.only(right: 16.0),
+                          width: 56,
+                          margin: const EdgeInsets.only(right: 10),
                           child: GestureDetector(
                             onTap: _inviteMembers,
                             child: Column(
                               children: [
                                 Container(
-                                  width: 40.0,
-                                  height: 40.0,
+                                  width: 47,
+                                  height: 47,
                                   decoration: BoxDecoration(
                                     shape: BoxShape.circle,
-                                    color: Colors.grey[200],
+                                    color: palette.emeraldTileBg,
+                                    border: Border.all(
+                                      color: palette.softChipBorder,
+                                      width: 1,
+                                    ),
                                   ),
                                   child: Icon(
-                                    Icons.add,
-                                    color: Colors.grey[500],
+                                    Icons.add_rounded,
+                                    color: palette.accentIcon,
+                                    size: 24,
                                   ),
                                 ),
-                                SizedBox(height: 4.0),
+                                const SizedBox(height: 5),
                                 Text(
                                   '邀请',
                                   style: TextStyle(
-                                    fontSize: 12.0,
-                                    color: Colors.grey[600],
+                                    fontSize: 12,
+                                    color: palette.accentIcon,
+                                    fontWeight: FontWeight.w500,
                                   ),
                                 ),
                               ],
@@ -1064,19 +1226,17 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
                         );
                       } else if (_canManageMembers &&
                           index == _members.length + 1) {
-                        // 群主和管理员均可进入移除成员页面，后端会按目标角色再次校验。
                         return Container(
-                          margin: EdgeInsets.only(right: 16.0),
+                          width: 56,
+                          margin: const EdgeInsets.only(right: 10),
                           child: GestureDetector(
                             onTap: () {
-                              // 导航到选择要移除的成员页面
                               Navigator.pushNamed(
                                 context,
                                 '/selectGroupMembersToRemovePage',
                                 arguments: {'groupId': widget.groupId},
                               ).then((result) {
                                 if (result != null) {
-                                  // 重新获取群成员列表，确保更新
                                   _fetchGroupMembers();
                                 }
                               });
@@ -1084,23 +1244,31 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
                             child: Column(
                               children: [
                                 Container(
-                                  width: 40.0,
-                                  height: 40.0,
+                                  width: 47,
+                                  height: 47,
                                   decoration: BoxDecoration(
                                     shape: BoxShape.circle,
-                                    color: Colors.grey[200],
+                                    color: palette.dangerTileBg,
+                                    border: Border.all(
+                                      color: palette.dangerFg.withValues(
+                                        alpha: 0.2,
+                                      ),
+                                      width: 1,
+                                    ),
                                   ),
                                   child: Icon(
-                                    Icons.remove,
-                                    color: Colors.grey[500],
+                                    Icons.remove_rounded,
+                                    color: palette.dangerFg,
+                                    size: 24,
                                   ),
                                 ),
-                                SizedBox(height: 4.0),
+                                const SizedBox(height: 5),
                                 Text(
                                   '移除',
                                   style: TextStyle(
-                                    fontSize: 12.0,
-                                    color: Colors.grey[600],
+                                    fontSize: 12,
+                                    color: palette.dangerFg,
+                                    fontWeight: FontWeight.w500,
                                   ),
                                 ),
                               ],
@@ -1108,8 +1276,7 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
                           ),
                         );
                       } else {
-                        // 其他情况返回空容器
-                        return Container();
+                        return const SizedBox.shrink();
                       }
                     },
                   ),
@@ -1118,15 +1285,72 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
             ),
           ),
 
-          // 群聊信息
-          Container(
-            margin: EdgeInsets.only(top: 12.0),
-            padding: EdgeInsets.all(16.0),
-            decoration: BoxDecoration(color: context.appSurface),
+          const SizedBox(height: 14),
+
+          // 群消息免打扰开关
+          JadeGlassCard(
+            key: const ValueKey('group_notification_settings_card'),
+            radius: 20,
+            child: Material(
+              color: Colors.transparent,
+              child: SwitchListTile(
+                key: const ValueKey('group_mute_switch'),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 7,
+                ),
+                secondary: JadeGlassIconBox(
+                  icon: Icons.notifications_off_outlined,
+                  background: palette.emeraldTileBg,
+                  color: palette.accentIcon,
+                  size: 40,
+                  iconSize: 21,
+                  radius: 12,
+                ),
+                title: Text(
+                  '群消息免打扰',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: palette.textPrimary,
+                  ),
+                ),
+                subtitle: Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    '开启后不再响铃或弹窗提醒',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                ),
+                value: _groupMuted,
+                activeThumbColor: Colors.white,
+                activeTrackColor: const Color(0xFF10B981),
+                inactiveThumbColor: Colors.white,
+                inactiveTrackColor: palette.isDark
+                    ? const Color(0xFF283C34)
+                    : const Color(0xFFD6E3DD),
+                trackOutlineColor: const WidgetStatePropertyAll(
+                  Colors.transparent,
+                ),
+                onChanged: _setGroupMuted,
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 14),
+
+          // 群资源卡片
+          JadeGlassCard(
+            radius: 20,
+            padding: const EdgeInsets.fromLTRB(16, 15, 16, 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 InkWell(
+                  borderRadius: BorderRadius.circular(10),
                   onTap: _openGroupResources,
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1134,29 +1358,56 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
                       Text(
                         '群资源',
                         style: TextStyle(
-                          fontSize: 16.0,
-                          fontWeight: FontWeight.w500,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: palette.textPrimary,
                         ),
                       ),
-                      Icon(Icons.chevron_right, color: Colors.grey[400]),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '全部',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            color: palette.textSecondary,
+                            size: 19,
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
-                SizedBox(height: 18),
+                const SizedBox(height: 14),
                 Row(
                   children: [
                     _buildResourceShortcut(
                       icon: Icons.folder_rounded,
-                      color: Color(0xFFFFB41F),
+                      iconBg: palette.isDark
+                          ? const Color(0x33F59E0B)
+                          : const Color(0xFFFFF4DE),
+                      iconColor: palette.isDark
+                          ? const Color(0xFFFBBF24)
+                          : const Color(0xFFD97706),
                       label: '群文件',
+                      subtitle: '共享文档与资料',
                       type: GroupResourceType.file,
+                      palette: palette,
                     ),
-                    SizedBox(width: 42),
+                    const SizedBox(width: 10),
                     _buildResourceShortcut(
                       icon: Icons.photo_library_rounded,
-                      color: Color(0xFF2B9DF4),
+                      iconBg: palette.tealTileBg,
+                      iconColor: palette.tealIcon,
                       label: '群相册',
+                      subtitle: '照片与精彩视频',
                       type: GroupResourceType.album,
+                      palette: palette,
                     ),
                   ],
                 ),
@@ -1164,306 +1415,219 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
             ),
           ),
 
-          // 群聊信息
-          Container(
-            margin: EdgeInsets.only(top: 12.0),
-            padding: EdgeInsets.all(16.0),
-            decoration: BoxDecoration(color: context.appSurface),
+          const SizedBox(height: 16),
+
+          Padding(
+            padding: const EdgeInsets.fromLTRB(8, 2, 8, 9),
+            child: Text(
+              '群聊信息',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: palette.textSecondary,
+              ),
+            ),
+          ),
+
+          // 群聊信息分组卡
+          JadeGlassCard(
+            radius: 20,
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '群聊信息',
-                  style: TextStyle(fontSize: 16.0, fontWeight: FontWeight.w500),
-                ),
-                SizedBox(height: 12.0),
-
-                // 群聊名称
-                GestureDetector(
+                _buildInfoRow(
+                  icon: Icons.badge_outlined,
+                  iconBg: palette.emeraldTileBg,
+                  iconColor: palette.accentIcon,
+                  label: '群聊名称',
+                  value: _groupName,
+                  palette: palette,
                   onTap: _editGroupName,
-                  child: Container(
-                    padding: EdgeInsets.symmetric(vertical: 12.0),
-                    decoration: BoxDecoration(
-                      border: Border(
-                        bottom: BorderSide(
-                          color: Colors.grey[100]!,
-                          width: 1.0,
-                        ),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          '群聊名称',
-                          style: TextStyle(
-                            fontSize: 14.0,
-                            color: Colors.grey[800],
+                ),
+                Divider(
+                  height: 1,
+                  indent: 66,
+                  endIndent: 16,
+                  color: palette.divider,
+                ),
+                _buildInfoRow(
+                  icon: Icons.photo_camera_outlined,
+                  iconBg: palette.tealTileBg,
+                  iconColor: palette.tealIcon,
+                  label: '群头像',
+                  palette: palette,
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 34,
+                        height: 34,
+                        margin: const EdgeInsets.only(right: 8),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: palette.glassCardBorder,
+                            width: 1,
+                          ),
+                          image: DecorationImage(
+                            image: _groupAvatar.startsWith('http')
+                                ? AppImageCache.provider(_groupAvatar)
+                                : FileImage(File(_groupAvatar))
+                                      as ImageProvider,
+                            fit: BoxFit.cover,
                           ),
                         ),
-                        Row(
-                          children: [
-                            Text(
-                              _groupName,
-                              style: TextStyle(
-                                fontSize: 14.0,
-                                color: Colors.grey[600],
-                              ),
-                            ),
-                            Icon(
-                              Icons.chevron_right,
-                              color: Colors.grey[400],
-                              size: 16.0,
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-
-                // 创建时间
-                Container(
-                  padding: EdgeInsets.symmetric(vertical: 12.0),
-                  decoration: BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(color: Colors.grey[100]!, width: 1.0),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        '创建时间',
-                        style: TextStyle(
-                          fontSize: 14.0,
-                          color: Colors.grey[800],
-                        ),
                       ),
                       Text(
-                        _groupCreatedAt.isNotEmpty ? _groupCreatedAt : '加载中...',
+                        '修改',
                         style: TextStyle(
-                          fontSize: 14.0,
-                          color: Colors.grey[600],
+                          fontSize: 14,
+                          color: palette.textSecondary,
                         ),
                       ),
                     ],
                   ),
-                ),
-
-                // 群头像设置
-                GestureDetector(
                   onTap: _pickGroupAvatar,
-                  child: Container(
-                    padding: EdgeInsets.symmetric(vertical: 12.0),
-                    decoration: BoxDecoration(
-                      border: Border(
-                        bottom: BorderSide(
-                          color: Colors.grey[100]!,
-                          width: 1.0,
-                        ),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          '群头像',
-                          style: TextStyle(
-                            fontSize: 14.0,
-                            color: Colors.grey[800],
-                          ),
-                        ),
-                        Row(
-                          children: [
-                            Container(
-                              width: 40.0,
-                              height: 40.0,
-                              margin: EdgeInsets.only(right: 8.0),
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                image: DecorationImage(
-                                  image: _groupAvatar.startsWith('http')
-                                      ? AppImageCache.provider(_groupAvatar)
-                                      : FileImage(File(_groupAvatar))
-                                            as ImageProvider,
-                                  fit: BoxFit.cover,
-                                ),
-                              ),
-                            ),
-                            Text(
-                              '修改',
-                              style: TextStyle(
-                                fontSize: 14.0,
-                                color: Colors.grey[600],
-                              ),
-                            ),
-                            Icon(
-                              Icons.chevron_right,
-                              color: Colors.grey[400],
-                              size: 16.0,
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
                 ),
-
-                // 群号
-                Container(
-                  padding: EdgeInsets.symmetric(vertical: 12.0),
-                  decoration: BoxDecoration(
-                    border: Border(
-                      bottom: BorderSide(color: Colors.grey[100]!, width: 1.0),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        '群号',
-                        style: TextStyle(
-                          fontSize: 14.0,
-                          color: Colors.grey[800],
-                        ),
-                      ),
-                      Text(
-                        widget.groupId,
-                        style: TextStyle(
-                          fontSize: 14.0,
-                          color: Colors.grey[600],
-                        ),
-                      ),
-                    ],
-                  ),
+                Divider(
+                  height: 1,
+                  indent: 66,
+                  endIndent: 16,
+                  color: palette.divider,
                 ),
-
-                // 群公告
-                GestureDetector(
+                _buildInfoRow(
+                  icon: Icons.description_outlined,
+                  iconBg: palette.jadeTileBg,
+                  iconColor: palette.jadeIcon,
+                  label: '群介绍',
+                  value: _groupAnnouncement,
+                  palette: palette,
                   onTap: _editGroupAnnouncement,
-                  child: Container(
-                    padding: EdgeInsets.symmetric(vertical: 12.0),
-                    decoration: BoxDecoration(
-                      border: Border(
-                        bottom: BorderSide(
-                          color: Colors.grey[100]!,
-                          width: 1.0,
-                        ),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          '群介绍',
-                          style: TextStyle(
-                            fontSize: 14.0,
-                            color: Colors.grey[800],
-                          ),
-                        ),
-                        Row(
-                          children: [
-                            Text(
-                              _groupAnnouncement,
-                              style: TextStyle(
-                                fontSize: 14.0,
-                                color: Colors.grey[600],
-                              ),
-                            ),
-                            Icon(
-                              Icons.chevron_right,
-                              color: Colors.grey[400],
-                              size: 16.0,
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
                 ),
-
-                // 我的本群昵称
-                GestureDetector(
+                Divider(
+                  height: 1,
+                  indent: 66,
+                  endIndent: 16,
+                  color: palette.divider,
+                ),
+                _buildInfoRow(
+                  icon: Icons.person_outline_rounded,
+                  iconBg: palette.slateTileBg,
+                  iconColor: palette.slateIcon,
+                  label: '我在本群的昵称',
+                  value: _myNickname.isEmpty ? '未设置' : _myNickname,
+                  palette: palette,
                   onTap: _editMyNickname,
-                  child: Container(
-                    padding: EdgeInsets.symmetric(vertical: 12.0),
-                    decoration: BoxDecoration(
-                      border: Border(
-                        bottom: BorderSide(
-                          color: Colors.grey[100]!,
-                          width: 1.0,
-                        ),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          '我在本群的昵称',
-                          style: TextStyle(
-                            fontSize: 14.0,
-                            color: Colors.grey[800],
-                          ),
-                        ),
-                        Row(
-                          children: [
-                            Text(
-                              _myNickname.isEmpty ? '未设置' : _myNickname,
-                              style: TextStyle(
-                                fontSize: 14.0,
-                                color: Colors.grey[600],
-                              ),
-                            ),
-                            Icon(
-                              Icons.chevron_right,
-                              color: Colors.grey[400],
-                              size: 16.0,
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
+                ),
+                Divider(
+                  height: 1,
+                  indent: 66,
+                  endIndent: 16,
+                  color: palette.divider,
+                ),
+                _buildInfoRow(
+                  icon: Icons.tag_rounded,
+                  iconBg: palette.emeraldTileBg,
+                  iconColor: palette.accentIcon,
+                  label: '群号',
+                  value: widget.groupId,
+                  palette: palette,
+                ),
+                Divider(
+                  height: 1,
+                  indent: 66,
+                  endIndent: 16,
+                  color: palette.divider,
+                ),
+                _buildInfoRow(
+                  icon: Icons.calendar_today_outlined,
+                  iconBg: palette.tealTileBg,
+                  iconColor: palette.tealIcon,
+                  label: '创建时间',
+                  value: _groupCreatedAt.isNotEmpty ? _groupCreatedAt : '加载中...',
+                  palette: palette,
                 ),
               ],
             ),
           ),
 
-          if (_canManageMembers)
-            Container(
-              margin: EdgeInsets.only(top: 24.0),
-              padding: EdgeInsets.symmetric(horizontal: 16.0),
-              child: OutlinedButton(
-                onPressed: _showDeleteChatHistoryDialog,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.red,
-                  side: BorderSide(color: Colors.red),
-                  minimumSize: Size(double.infinity, 48.0),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8.0),
+          if (_canManageMembers) ...[
+            const SizedBox(height: 18),
+            JadeGlassCard(
+              radius: 18,
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: _showDeleteChatHistoryDialog,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.delete_sweep_outlined,
+                          color: palette.dangerFg,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '删除群聊记录',
+                          style: TextStyle(
+                            color: palette.dangerFg,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                child: Text('删除群聊记录', style: TextStyle(fontSize: 16.0)),
               ),
             ),
+          ],
+
+          const SizedBox(height: 12),
 
           // 退出群聊按钮
-          Container(
-            margin: EdgeInsets.only(top: 12.0, bottom: 32.0),
-            padding: EdgeInsets.symmetric(horizontal: 16.0),
-            child: ElevatedButton(
-              onPressed: _exitGroup,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.red,
-                minimumSize: Size(double.infinity, 48.0),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8.0),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: palette.dangerFg,
+              borderRadius: BorderRadius.circular(18),
+              boxShadow: [
+                BoxShadow(
+                  color: palette.dangerFg.withValues(alpha: 0.25),
+                  blurRadius: 14,
+                  offset: const Offset(0, 5),
                 ),
-              ),
-              child: Text(
-                '退出群聊',
-                style: TextStyle(fontSize: 16.0, color: Colors.white),
+              ],
+            ),
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(18),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(18),
+                onTap: _exitGroup,
+                child: const SizedBox(
+                  height: 52,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.logout_rounded,
+                        color: Colors.white,
+                        size: 20,
+                      ),
+                      SizedBox(width: 8),
+                      Text(
+                        '退出群聊',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),

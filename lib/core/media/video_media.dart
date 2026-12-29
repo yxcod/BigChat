@@ -1,8 +1,9 @@
 import 'dart:io';
+import '../network/large_transfer.dart';
 
 import 'package:path_provider/path_provider.dart';
 
-const int maxVideoBytes = 300 * 1024 * 1024;
+const int maxVideoBytes = transferLimit;
 
 bool isVideoPath(String path) {
   final uri = Uri.tryParse(path);
@@ -33,12 +34,15 @@ String videoSuggestedName(String source, {String fallback = 'video.mp4'}) {
 String videoCoverName(String source) =>
     '${videoSuggestedName(source, fallback: 'video.mp4')}.cover.jpg';
 
-Future<void> validateVideoFile(String path) async {
+Future<void> validateVideoFile(String path, {bool privacy = false}) async {
   final file = File(path);
   if (!await file.exists()) throw Exception('视频文件不存在');
   final length = await file.length();
   if (length <= 0) throw Exception('视频文件为空');
-  if (length > maxVideoBytes) throw Exception('单个视频不能超过300MB');
+  if (privacy && length > legacyTransferLimit) {
+    throw const TransferFailure('隐私消息不能超过300MB');
+  }
+  if (length > maxVideoBytes) throw Exception('单个视频不能超过4GB');
   if (!isVideoPath(path)) throw Exception('仅支持 MP4、MOV、M4V 视频');
 }
 
@@ -134,6 +138,9 @@ Future<String?> cacheUploadedVideo(
   try {
     final source = File(localPath);
     if (!await source.exists() || await source.length() <= 0) return null;
+    // Avoid duplicating multi-GB picker files. Remote playback remains
+    // available if the OS later discards the original local file.
+    if (await source.length() > legacyTransferLimit) return source.path;
     final destinationPath = await videoCachePath(
       remoteUrl,
       rootDirectory: rootDirectory,
@@ -151,5 +158,38 @@ Future<String?> cacheUploadedVideo(
     return destinationPath;
   } catch (_) {
     return null;
+  }
+}
+
+/// Publish only completed downloads. A player closing during the transfer
+/// must not leave a partial file that the next player treats as playable.
+Future<String> cacheReceivedVideo(
+  String url, {
+  required Future<int?> Function(String temporaryPath) download,
+  Directory? rootDirectory,
+  String? suggestedFileName,
+}) async {
+  final path = await videoCachePath(
+    url,
+    rootDirectory: rootDirectory,
+    suggestedFileName: suggestedFileName,
+  );
+  final destination = File(path);
+  if (await destination.exists() && await destination.length() > 0) {
+    return path;
+  }
+  // A closing player can still be cleaning up while a new one opens.
+  final temporary = File('$path.${DateTime.now().microsecondsSinceEpoch}.part');
+  try {
+    final expected = await download(temporary.path);
+    final actual = await temporary.length();
+    if (actual <= 0 ||
+        (expected != null && expected >= 0 && expected != actual)) {
+      throw StateError('视频下载不完整');
+    }
+    await temporary.rename(path);
+    return path;
+  } finally {
+    if (await temporary.exists()) await temporary.delete();
   }
 }

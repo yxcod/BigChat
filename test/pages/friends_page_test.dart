@@ -33,16 +33,28 @@ void main() {
     ),
   ];
 
-  Future<void> pumpFriendsPage(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(390, 844);
+  Future<void> pumpFriendsPage(
+    WidgetTester tester, {
+    ThemeData? theme,
+    Size size = const Size(390, 844),
+    double textScale = 1.0,
+    List<Friend>? list,
+  }) async {
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
     await tester.pumpWidget(
       MaterialApp(
-        theme: AppTheme.light,
-        home: Friendspage(friendListDate: friends, autoRefresh: false),
+        theme: theme ?? AppTheme.light,
+        home: MediaQuery(
+          data: MediaQueryData(
+            size: size,
+            textScaler: TextScaler.linear(textScale),
+          ),
+          child: Friendspage(friendListDate: list ?? friends, autoRefresh: false),
+        ),
         routes: {
           '/groupChatListPage': (_) =>
               const GroupChatListPage(autoRefresh: false),
@@ -52,17 +64,15 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('好友页使用快捷入口、在线优先列表和字母索引', (tester) async {
+  testWidgets('好友页采用方案C玉璃极简布局：2+1 Bento、轻浮好友行与字母索引', (tester) async {
     await pumpFriendsPage(tester);
 
-    expect(find.text('好友'), findsNWidgets(2));
+    expect(find.text('好友'), findsOneWidget);
     expect(find.text('新的朋友'), findsOneWidget);
-    expect(find.text('我的群聊'), findsOneWidget);
+    expect(find.text('全部已读'), findsNothing);
     expect(find.text('添加好友'), findsOneWidget);
-    expect(
-      tester.getCenter(find.text('添加好友')).dx,
-      lessThan(tester.getCenter(find.text('我的群聊')).dx),
-    );
+    expect(find.text('我的群聊'), findsOneWidget);
+    expect(find.text('通讯录'), findsOneWidget);
     expect(find.text('在线优先'), findsOneWidget);
     expect(find.byKey(const ValueKey('friends_shortcut_card')), findsOneWidget);
     expect(find.byKey(const ValueKey('friends_list_surface')), findsOneWidget);
@@ -72,6 +82,7 @@ void main() {
     );
     expect(find.text('林夏'), findsOneWidget);
     expect(find.text('叶翔'), findsOneWidget);
+    expect(find.byTooltip('发消息'), findsNWidgets(2));
     expect(find.text('动态'), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -105,7 +116,7 @@ void main() {
     expect(find.text('缓存好友'), findsOneWidget);
   });
 
-  testWidgets('好友页移除加号，创建群聊保留在我的群聊', (tester) async {
+  testWidgets('好友页保留我的群聊入口，创建群聊仍在我的群聊页面', (tester) async {
     await pumpFriendsPage(tester);
     expect(find.byTooltip('更多操作'), findsNothing);
     expect(find.byIcon(Icons.add_rounded), findsNothing);
@@ -116,7 +127,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('搜索时隐藏快捷入口并只显示匹配好友', (tester) async {
+  testWidgets('搜索时隐藏Bento快捷入口并只显示匹配好友', (tester) async {
     await pumpFriendsPage(tester);
 
     await tester.enterText(find.byType(TextField), '叶');
@@ -124,8 +135,23 @@ void main() {
 
     expect(find.byKey(const ValueKey('friends_shortcut_card')), findsNothing);
     expect(find.byKey(const ValueKey('friends_alphabet_index')), findsNothing);
+    expect(find.text('搜索结果'), findsOneWidget);
     expect(find.text('林夏'), findsNothing);
     expect(find.text('叶翔'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('窄屏深色大字模式下无布局溢出', (tester) async {
+    await pumpFriendsPage(
+      tester,
+      theme: AppTheme.dark,
+      size: const Size(320, 640),
+      textScale: 1.6,
+    );
+
+    expect(find.text('好友'), findsOneWidget);
+    expect(find.text('新的朋友'), findsOneWidget);
+    expect(find.byKey(const ValueKey('friends_list_surface')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

@@ -46,6 +46,7 @@ class AppSettingsRepository {
       messageSoundId:
           _getString('message_sound_id') ?? NotificationSound.systemDefaultId,
       chatBackgroundPath: _getString('chat_background_path') ?? '',
+      dynamicEffectsEnabled: _getBool('dynamic_effects_enabled') ?? true,
     );
   }
 
@@ -60,6 +61,11 @@ class AppSettingsRepository {
       _setBool('message_sound_enabled', value);
   Future<void> setMessageSoundId(String value) =>
       _setString('message_sound_id', NotificationSound.byId(value).id);
+  Future<void> setDynamicEffectsEnabled(bool value) =>
+      _setBool('dynamic_effects_enabled', value);
+
+  /// 清除当前账号的自定义聊天背景，恢复系统内置默认壁纸。
+  Future<void> clearChatBackground() => _setString('chat_background_path', '');
 
   /// 将相册图片复制到应用持久目录，再保存当前账号对应的路径。
   Future<String> importChatBackground(String sourcePath) async {

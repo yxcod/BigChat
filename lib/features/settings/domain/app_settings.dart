@@ -7,6 +7,7 @@ class AppSettings {
     this.messageSoundEnabled = true,
     this.messageSoundId = NotificationSound.systemDefaultId,
     this.chatBackgroundPath = '',
+    this.dynamicEffectsEnabled = true,
   });
 
   final bool privacyMode;
@@ -16,6 +17,7 @@ class AppSettings {
   final bool messageSoundEnabled;
   final String messageSoundId;
   final String chatBackgroundPath;
+  final bool dynamicEffectsEnabled;
 
   AppSettings copyWith({
     bool? privacyMode,
@@ -25,6 +27,7 @@ class AppSettings {
     bool? messageSoundEnabled,
     String? messageSoundId,
     String? chatBackgroundPath,
+    bool? dynamicEffectsEnabled,
   }) {
     return AppSettings(
       privacyMode: privacyMode ?? this.privacyMode,
@@ -34,6 +37,8 @@ class AppSettings {
       messageSoundEnabled: messageSoundEnabled ?? this.messageSoundEnabled,
       messageSoundId: messageSoundId ?? this.messageSoundId,
       chatBackgroundPath: chatBackgroundPath ?? this.chatBackgroundPath,
+      dynamicEffectsEnabled:
+          dynamicEffectsEnabled ?? this.dynamicEffectsEnabled,
     );
   }
 }

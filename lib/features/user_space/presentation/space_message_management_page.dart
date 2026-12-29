@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../../shared/widgets/jade_glass_scaffold.dart';
 import '../../../shared/widgets/user_avatar.dart';
-import '../../../app/theme/app_theme_context.dart';
 import '../data/user_space_repository.dart';
 import '../domain/user_space.dart';
 import 'space_content_actions.dart';
@@ -114,38 +114,76 @@ class _SpaceMessageManagementPageState
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: context.appPageBackground,
-      appBar: AppBar(
-        centerTitle: true,
-        title: Text(viewer == widget.ownerUserName ? '留言管理' : '留言板'),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(0.5),
-          child: Divider(height: 0.5, color: context.appDivider),
-        ),
-      ),
+    final palette = JadeGlassPalette.of(context);
+    return JadeGlassPageScaffold(
+      title: viewer == widget.ownerUserName ? '留言管理' : '留言板',
       body: _messages.isEmpty && _cursor == null
           ? Center(
-              child: Text(
-                '暂时还没有留言',
-                style: TextStyle(color: context.appTextSecondary),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 28),
+                child: JadeGlassCard(
+                  radius: 24,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 28,
+                    vertical: 30,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 64,
+                        height: 64,
+                        decoration: BoxDecoration(
+                          color: palette.emeraldTileBg,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.forum_outlined,
+                          size: 30,
+                          color: palette.accentIcon,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        '暂时还没有留言',
+                        style: TextStyle(
+                          color: palette.textSecondary,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             )
           : ListView.separated(
-              padding: const EdgeInsets.fromLTRB(14, 14, 14, 28),
+              padding: EdgeInsets.fromLTRB(
+                12,
+                8,
+                12,
+                MediaQuery.paddingOf(context).bottom + 28,
+              ),
               itemCount: _messages.length + (_cursor == null ? 0 : 1),
               separatorBuilder: (_, _) => const SizedBox(height: 10),
               itemBuilder: (context, index) {
                 if (index == _messages.length) {
                   return TextButton(
                     onPressed: _loading ? null : _older,
+                    style: TextButton.styleFrom(
+                      foregroundColor: palette.accentIcon,
+                    ),
                     child: Text(_loading ? '加载中…' : '查看更早留言'),
                   );
                 }
                 final message = _messages[index];
                 final key = ValueKey('space-message-${message.id}');
                 if (!message.canDelete(viewer)) {
-                  return _MessageCard(key: key, message: message);
+                  return _MessageCard(
+                    key: key,
+                    message: message,
+                    palette: palette,
+                  );
                 }
                 return Dismissible(
                   key: key,
@@ -156,16 +194,17 @@ class _SpaceMessageManagementPageState
                     alignment: Alignment.centerRight,
                     padding: const EdgeInsets.only(right: 24),
                     decoration: BoxDecoration(
-                      color: Colors.redAccent,
-                      borderRadius: BorderRadius.circular(16),
+                      color: palette.dangerFg,
+                      borderRadius: BorderRadius.circular(18),
                     ),
                     child: const Icon(
-                      Icons.delete_outline,
+                      Icons.delete_outline_rounded,
                       color: Colors.white,
                     ),
                   ),
                   child: _MessageCard(
                     message: message,
+                    palette: palette,
                     onActions: () => _delete(message),
                   ),
                 );
@@ -176,25 +215,35 @@ class _SpaceMessageManagementPageState
 }
 
 class _MessageCard extends StatelessWidget {
-  const _MessageCard({super.key, required this.message, this.onActions});
-  final VoidCallback? onActions;
+  const _MessageCard({
+    super.key,
+    required this.message,
+    required this.palette,
+    this.onActions,
+  });
 
+  final VoidCallback? onActions;
   final SpaceGuestbookMessage message;
+  final JadeGlassPalette palette;
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
       onLongPress: onActions,
-      child: Container(
+      child: JadeGlassCard(
+        radius: 18,
         padding: const EdgeInsets.all(15),
-        decoration: BoxDecoration(
-          color: context.appSurface,
-          borderRadius: BorderRadius.circular(16),
-        ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            UserAvatar(imageUrl: message.authorAvatarUrl, radius: 22),
+            Container(
+              padding: const EdgeInsets.all(1.5),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: palette.glassCardBorder, width: 1),
+              ),
+              child: UserAvatar(imageUrl: message.authorAvatarUrl, radius: 22),
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -207,7 +256,11 @@ class _MessageCard extends StatelessWidget {
                           message.authorNickName,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                       if (onActions != null)
@@ -217,7 +270,7 @@ class _MessageCard extends StatelessWidget {
                           tooltip: '留言操作',
                           icon: Icon(
                             Icons.more_horiz_rounded,
-                            color: context.appTextSecondary,
+                            color: palette.textSecondary,
                           ),
                           constraints: const BoxConstraints(
                             minHeight: 36,
@@ -227,20 +280,20 @@ class _MessageCard extends StatelessWidget {
                         ),
                     ],
                   ),
-                  const SizedBox(height: 9),
+                  const SizedBox(height: 8),
                   Text(
                     message.content,
                     style: TextStyle(
-                      color: context.appTextPrimary,
+                      color: palette.textPrimary,
                       fontSize: 15,
-                      height: 1.45,
+                      height: 1.48,
                     ),
                   ),
-                  const SizedBox(height: 9),
+                  const SizedBox(height: 8),
                   Text(
                     DateFormat('MM-dd HH:mm').format(message.createdAt),
                     style: TextStyle(
-                      color: context.appTextSecondary,
+                      color: palette.textSecondary,
                       fontSize: 12,
                     ),
                   ),

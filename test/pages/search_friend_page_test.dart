@@ -235,4 +235,40 @@ void main() {
 
     expect(find.text('陌生人资料页'), findsOneWidget);
   });
+
+  testWidgets('defers keyboard focus until route transition completes', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) =>
+                      SearchFriendPage(userLoader: (query) async => _user(query)),
+                ),
+              ),
+              child: const Text('打开添加好友'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('打开添加好友'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final fieldMidTransition = tester.widget<TextField>(find.byType(TextField));
+    expect(fieldMidTransition.focusNode!.hasFocus, isFalse);
+
+    await tester.pumpAndSettle();
+    final fieldAfterTransition = tester.widget<TextField>(
+      find.byType(TextField),
+    );
+    expect(fieldAfterTransition.focusNode!.hasFocus, isTrue);
+  });
 }

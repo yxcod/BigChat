@@ -3,7 +3,8 @@ import json, subprocess, sys
 
 
 def history(root):
-    online = json.loads(subprocess.check_output(['curl','--retry','3','--retry-all-errors','--connect-timeout','8','-fsS','--max-time','20','https://quanxinapp.com/version']))
+    origin = 'https://www.quanxinapp.com'
+    online = json.loads(subprocess.check_output(['curl','--retry','3','--retry-all-errors','--connect-timeout','8','-fsS','--max-time','20',origin + '/version']))
     records = []
     for f in root.glob('*-*/release.json'):
         m = json.loads(f.read_text(encoding='utf-8-sig'))
