@@ -1,0 +1,67 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_base/features/games/game_icon.dart';
+import 'package:flutter_base/features/games/game_room.dart';
+import 'package:flutter_base/features/games/game_runtime.dart';
+import 'package:flutter_base/features/games/game_title_page.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test('bug_hunter is registered in BuiltInGame catalog with expected metadata', () {
+    final game = BuiltInGame.catalog['bug_hunter'];
+    expect(game, isNotNull);
+    expect(game!.name, '消灭 BUG');
+    expect(game.venue, '战场');
+    expect(game.landscape, isTrue);
+    expect(game.standalone, isTrue);
+    expect(game.supportsHistory, isFalse);
+  });
+
+  test('GameRuntime bug_hunter API proxy allowlist enforces exact endpoints', () {
+    expect(GameRuntime.isBugHunterApiProxyPath('/api/games/content'), isTrue);
+    expect(GameRuntime.isBugHunterApiProxyPath('/api/user/login'), isTrue);
+    expect(GameRuntime.isBugHunterApiProxyPath('/api/points'), isTrue);
+    expect(GameRuntime.isBugHunterApiProxyPath('/api/admin/v1'), isFalse);
+    expect(GameRuntime.isBugHunterApiProxyPath('/api/chat'), isFalse);
+    expect(GameRuntime.isBugHunterApiProxyPath('/api/points/../admin'), isFalse);
+    expect(GameRuntime.isBugHunterApiProxyPath(''), isFalse);
+  });
+
+  test('bundled BugHunter web assets exist and pubspec declares directory', () {
+    final html = File('assets/games/bug_hunter/game.html');
+    final pck = File('assets/games/bug_hunter/game.pck');
+    expect(html.existsSync(), isTrue);
+    expect(pck.existsSync(), isTrue);
+    expect(html.lengthSync(), greaterThan(500));
+    expect(pck.lengthSync(), greaterThan(100000));
+    final pubspec = File('pubspec.yaml').readAsStringSync();
+    expect(pubspec.contains('assets/games/bug_hunter/'), isTrue);
+  });
+
+  testWidgets('BugHunter title page renders cleanly and launches solo mode', (
+    tester,
+  ) async {
+    String? launchedMode;
+    final game = BuiltInGame.catalog['bug_hunter']!;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GameTitlePage(
+          game: game,
+          onPlay: (_, mode) async {
+            launchedMode = mode;
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(GameIcon), findsOneWidget);
+    expect(find.text('消灭 BUG · 星伴远征'), findsOneWidget);
+    expect(find.text('进入星际远征'), findsOneWidget);
+    expect(find.text('联网对战'), findsNothing);
+    await tester.tap(find.text('进入星际远征'));
+    await tester.pumpAndSettle();
+    expect(launchedMode, 'solo');
+    expect(tester.takeException(), isNull);
+  });
+}

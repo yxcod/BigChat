@@ -35,6 +35,9 @@ class _GameTitlePageState extends State<GameTitlePage> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.game.id == 'bug_hunter') {
+      return GameLandscape(child: _bugHunterTitle());
+    }
     if (widget.game.id == 'arena') {
       return GameLandscape(child: _arenaTitle());
     }
@@ -217,6 +220,128 @@ class _GameTitlePageState extends State<GameTitlePage> {
       ),
     ],
   );
+
+  Widget _bugHunterTitle() {
+    const tags = ['十章三难度', '终极超武编译', '硬件套装羁绊', '深网裂隙爬塔'];
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: const Color(0xff070b1e),
+        body: DecoratedBox(
+          decoration: const BoxDecoration(
+            gradient: RadialGradient(
+              center: Alignment(0, -0.3),
+              radius: 1.15,
+              colors: [Color(0xff1c2559), Color(0xff0b112c), Color(0xff050816)],
+            ),
+          ),
+          child: SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 24,
+                  vertical: 14,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    GameIcon(widget.game, size: 68),
+                    const SizedBox(height: 12),
+                    const Text(
+                      '消灭 BUG · 星伴远征',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Color(0xfff6faff),
+                        fontSize: 32,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 2,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      '横屏指挥大厅 · 竖屏 3D 代码弹幕射击 · 支持云端同步与 F8 免费试练',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Color(0xff9eb6e0),
+                        fontSize: 13.5,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final tag in tags)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 11,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: const Color(0x331b2c5e),
+                              borderRadius: BorderRadius.circular(99),
+                              border: Border.all(
+                                color: const Color(0x885fefff),
+                              ),
+                            ),
+                            child: Text(
+                              tag,
+                              style: const TextStyle(
+                                color: Color(0xff7ef4ff),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 20),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(240, 50),
+                        backgroundColor: const Color(0xffcbff44),
+                        foregroundColor: const Color(0xff0a1025),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      onPressed: _opening == null ? () => _play('solo') : null,
+                      icon: _opening == 'solo'
+                          ? const SizedBox.square(
+                              dimension: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Color(0xff0a1025),
+                              ),
+                            )
+                          : const Icon(Icons.play_arrow_rounded, size: 24),
+                      label: const Text(
+                        '进入星际远征',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextButton.icon(
+                      onPressed: () => Navigator.maybePop(context),
+                      icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                      label: const Text('返回游戏列表'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: const Color(0xffb4c8ea),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _arenaTitle() {
     Widget mode(String key, String title, Color color) => FilledButton(

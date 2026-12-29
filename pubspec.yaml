@@ -97,6 +97,7 @@ flutter:
   uses-material-design: true
 
   assets:
+    - assets/games/bug_hunter/
     - assets/games/gomoku/
     - assets/games/xiangqi/
     - assets/games/arena/
