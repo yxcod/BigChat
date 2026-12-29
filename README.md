@@ -1,6 +1,6 @@
 # flutter_base
 
-A new Flutter project.
+[全信 AI 接手、维护与发布手册](docs/AI_HANDOFF.md) · 包含客户端、官网、管理中心、服务端、测试和回滚步骤。
 
 ## 全信多人合作游戏
 
