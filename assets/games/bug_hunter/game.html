@@ -35,24 +35,32 @@ const splash = document.getElementById('splash');
 const statusEl = document.getElementById('status');
 const fillEl = document.getElementById('fill');
 const errEl = document.getElementById('err');
-const engine = new Engine({"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"game","experimentalVK":false,"fileSizes":{"game.pck":1787408,"game.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4});
+function failed(message) {
+  if (!splash.isConnected) return;
+  errEl.style.display = 'block';
+  errEl.textContent = message;
+  statusEl.textContent = '启动未完成，请退出游戏后重试';
+}
+const timer = setTimeout(() => failed('大厅加载超时'), 45000);
+window.bugHunterReady = () => {
+  clearTimeout(timer);
+  fillEl.style.width = '100%';
+  splash.classList.add('hide');
+  setTimeout(() => splash.remove(), 400);
+  host('ready');
+};
+const engine = new Engine({"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"game","experimentalVK":false,"fileSizes":{"game.pck":5273412,"game.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4});
 engine.startGame({
   onProgress: (current, total) => {
-    if (total > 0) {
+    if (total > 0 && !errEl.textContent) {
       const pct = Math.min(100, Math.max(10, Math.round((current / total) * 100)));
       fillEl.style.width = pct + '%';
       statusEl.textContent = '正在加载星际模块 ' + pct + '%';
     }
   }
-}).then(() => {
-  fillEl.style.width = '100%';
-  splash.classList.add('hide');
-  setTimeout(() => splash.remove(), 400);
-  host('ready');
-}).catch((err) => {
-  errEl.style.display = 'block';
-  errEl.textContent = '启动失败：' + (err?.message || String(err));
-  statusEl.textContent = 'WebGL 引擎初始化异常';
+}).catch(() => {
+  clearTimeout(timer);
+  failed('游戏引擎初始化失败');
 });
 window.gameVisible = (visible) => {
   // Audio context suspend/resume on minimize

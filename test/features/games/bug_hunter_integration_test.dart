@@ -33,6 +33,10 @@ void main() {
     final pck = File('assets/games/bug_hunter/game.pck');
     expect(html.existsSync(), isTrue);
     expect(pck.existsSync(), isTrue);
+    final shell = html.readAsStringSync();
+    expect(shell, contains('window.bugHunterReady'));
+    expect(shell, contains('"game.pck":${pck.lengthSync()}'));
+    expect(shell, isNot(contains('}).then(() =>')));
     expect(html.lengthSync(), greaterThan(500));
     expect(pck.lengthSync(), greaterThan(100000));
     final pubspec = File('pubspec.yaml').readAsStringSync();
