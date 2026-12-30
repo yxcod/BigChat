@@ -303,7 +303,9 @@ class GameSession extends ChangeNotifier {
       },
     );
     runtime = engine;
-    if (game?.id == 'arena') engine.setVisible(visible);
+    if (game?.id == 'arena' || game?.id == 'bug_hunter') {
+      engine.setVisible(visible);
+    }
     _updatePlayers();
     loading = true;
     engine.update(_boardState);

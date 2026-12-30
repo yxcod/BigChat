@@ -8,6 +8,36 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test(
+    'native hunter session is scoped to one owner, origin and game operation',
+    () {
+      bool accept({
+        String path = '/api/points',
+        String? origin = 'http://127.0.0.1:9955',
+        String active = 'alice',
+        String auth = 'Bearer qx.test',
+        String op = 'hunter',
+        String account = 'alice',
+      }) => GameRuntime.acceptsHunterSession(
+        path: path,
+        origin: origin,
+        port: 9955,
+        owner: 'alice',
+        active: active,
+        key: 'test',
+        authorization: auth,
+        body: {'account': account, 'op': op},
+      );
+      expect(accept(), isTrue);
+      expect(accept(origin: null), isFalse);
+      expect(accept(origin: 'http://127.0.0.1:9999'), isFalse);
+      expect(accept(path: '/api/user/login'), isFalse);
+      expect(accept(active: 'bob'), isFalse);
+      expect(accept(account: 'bob'), isFalse);
+      expect(accept(op: 'send'), isFalse);
+      expect(accept(auth: 'Bearer qx.wrong'), isFalse);
+    },
+  );
+  test(
     'bug_hunter is registered in BuiltInGame catalog with expected metadata',
     () {
       final game = BuiltInGame.catalog['bug_hunter'];

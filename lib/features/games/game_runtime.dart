@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show Random;
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -77,6 +78,48 @@ class GameRuntime {
   final void Function(GameData) onAction;
   final orientation = ValueNotifier<bool?>(null);
   HttpServer? _server;
+
+  // Per-WebView capability. Only the native loopback handler can substitute
+  // the app session, and only for this game's authenticated API.
+  String? _hunterAccount;
+  String? _hunterKey;
+  String get _introKey => 'bug_hunter_intro_v1_${_hunterAccount ?? "guest"}';
+
+  static bool acceptsHunterSession({
+    required String path,
+    required String? origin,
+    required int port,
+    required String? owner,
+    required String? active,
+    required String? key,
+    required String authorization,
+    required Object? body,
+  }) =>
+      path == '/api/points' &&
+      origin == 'http://127.0.0.1:$port' &&
+      owner != null &&
+      owner.isNotEmpty &&
+      active == owner &&
+      key != null &&
+      key.isNotEmpty &&
+      authorization == 'Bearer qx.$key' &&
+      body is Map<String, dynamic> &&
+      body['op'] == 'hunter' &&
+      body['account'] == owner;
+
+  static Future<ByteData>? _wasm;
+  static Timer? _expiry;
+  static Future<ByteData> _packedEngine(String path) async {
+    _expiry?.cancel();
+    _expiry = Timer(const Duration(seconds: 40), () => _wasm = null);
+    try {
+      return await (_wasm ??= rootBundle.load(path));
+    } catch (_) {
+      _wasm = null;
+      rethrow;
+    }
+  }
+
   HttpClient? _proxyClient;
   WebViewController? controller;
   bool _closed = false, _ready = false;
@@ -236,13 +279,37 @@ class GameRuntime {
   Future<void> _proxyBugHunterApi(HttpRequest req) async {
     final res = req.response;
     try {
-      final body = await req.fold<List<int>>(<int>[], (acc, chunk) {
+      var body = await req.fold<List<int>>(<int>[], (acc, chunk) {
         if (acc.length + chunk.length > 1048576) {
           throw const HttpException('payload_too_large');
         }
         acc.addAll(chunk);
         return acc;
       });
+      var auth = req.headers.value(HttpHeaders.authorizationHeader);
+      if (auth != null && auth.startsWith('Bearer qx.')) {
+        final Object? parsed = jsonDecode(utf8.decode(body));
+        final session = GlobalUtil().token;
+        if (_closed ||
+            session == null ||
+            session.isEmpty ||
+            !acceptsHunterSession(
+              path: req.uri.path,
+              origin: req.headers.value('origin'),
+              port: _server!.port,
+              owner: _hunterAccount,
+              active: GlobalUtil().userName,
+              key: _hunterKey,
+              authorization: auth,
+              body: parsed,
+            )) {
+          res.statusCode = HttpStatus.unauthorized;
+          await res.close();
+          return;
+        }
+        auth = 'Bearer $session';
+        body = utf8.encode(jsonEncode(parsed));
+      }
       final target = Uri.parse(
         AppConfig.requestUrl('${AppConfig.apiBaseUrl}${req.uri.path}'),
       );
@@ -254,7 +321,7 @@ class GameRuntime {
         HttpHeaders.contentTypeHeader,
         'application/json; charset=utf-8',
       );
-      final auth = req.headers.value(HttpHeaders.authorizationHeader);
+
       if (auth != null && auth.isNotEmpty) {
         upstream.headers.set(HttpHeaders.authorizationHeader, auth);
       }
@@ -312,9 +379,10 @@ class GameRuntime {
           : _engineFiles.contains(name)
           ? 'gomoku'
           : game.id;
-      final data = await rootBundle.load(
-        'assets/games/$directory/$name${packed ? '.gz' : ''}',
-      );
+      final asset = 'assets/games/$directory/$name${packed ? '.gz' : ''}';
+      final data = await (packed && game.id == 'bug_hunter'
+          ? _packedEngine(asset)
+          : rootBundle.load(asset));
       // A later session can reuse this port for a different game or app version.
       res.headers.set(HttpHeaders.cacheControlHeader, 'no-store');
       res.headers.set('Content-Type', type);
@@ -339,9 +407,25 @@ class GameRuntime {
     }
     _server = server;
     server.listen(_serve);
+    if (game.id == 'bug_hunter') {
+      _hunterAccount = GlobalUtil().userName;
+      if (_hunterAccount?.isNotEmpty == true &&
+          GlobalUtil().token?.isNotEmpty == true) {
+        final rng = Random.secure();
+        _hunterKey = base64UrlEncode(
+          List.generate(32, (_) => rng.nextInt(256)),
+        );
+      }
+    }
     final url = Uri.http('127.0.0.1:${server.port}', '/game.html', {
       'game': game.id,
       'mode': mode,
+      if (game.id == 'bug_hunter' && StorageUtil.getString(_introKey) == '1')
+        'introDone': '1',
+      if (game.id == 'bug_hunter')
+        if (StorageUtil.getString('bug_hunter_display')
+            case final String display)
+          'hunterDisplay': display,
       if (game.id == 'bug_hunter')
         if (GlobalUtil().userName case final String acct when acct.isNotEmpty)
           'account': acct,
@@ -373,12 +457,35 @@ class GameRuntime {
       onMessageReceived: (msg) {
         if (_closed) return;
         final event = jsonDecode(msg.message);
-        if (event['type'] == 'orientation' &&
+        if (event['type'] == 'introDone' && game.id == 'bug_hunter') {
+          StorageUtil.setString(_introKey, '1');
+        } else if (event['type'] == 'hunterDisplay' &&
+            game.id == 'bug_hunter') {
+          final fps = event['fps'];
+          final fx = event['fx'];
+          if (fps is int &&
+              fps >= 0 &&
+              fps <= 2 &&
+              fx is int &&
+              fx >= 0 &&
+              fx <= 2) {
+            StorageUtil.setString('bug_hunter_display', '$fps$fx');
+          }
+        } else if (event['type'] == 'orientation' &&
             game.id == 'bug_hunter' &&
             event['portrait'] is bool) {
           orientation.value = event['portrait'] as bool;
         } else if (event['type'] == 'ready') {
           _ready = true;
+          if (_hunterKey != null) {
+            unawaited(
+              web
+                  .runJavaScript(
+                    'if(location.origin===${jsonEncode(url.origin)}) window.hunterSession=${jsonEncode(_hunterKey)}',
+                  )
+                  .catchError((Object _) {}),
+            );
+          }
           onReady?.call();
           players?.replay();
           _sendProfiles();

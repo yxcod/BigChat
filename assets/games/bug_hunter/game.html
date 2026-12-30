@@ -24,6 +24,7 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
   <div class="sub" id="status">正在编译星伴远征引擎…</div>
   <div class="bar"><div class="fill" id="fill"></div></div>
   <div id="err"></div>
+  <button hidden id="retry" style="padding:12px 32px;border-radius:24px;background:#68eaff;color:#061a28;border:none" onclick="location.reload()">重新加载</button>
 </div>
 <canvas id="canvas" tabindex="0"></canvas>
 <script src="game.js"></script>
@@ -39,7 +40,8 @@ function failed(message) {
   if (!splash.isConnected) return;
   errEl.style.display = 'block';
   errEl.textContent = message;
-  statusEl.textContent = '启动未完成，请退出游戏后重试';
+  statusEl.textContent = '启动未完成';
+  document.getElementById('retry').hidden=false;
 }
 const timer = setTimeout(() => failed('大厅加载超时'), 45000);
 window.bugHunterReady = () => {
@@ -49,7 +51,7 @@ window.bugHunterReady = () => {
   setTimeout(() => splash.remove(), 400);
   host('ready');
 };
-const engine = new Engine({"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"game","experimentalVK":false,"fileSizes":{"game.pck":5274692,"game.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4});
+const engine = new Engine({"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"game","experimentalVK":false,"fileSizes":{"game.pck":5719160,"game.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4});
 engine.startGame({
   onProgress: (current, total) => {
     if (total > 0 && !errEl.textContent) {
@@ -62,7 +64,16 @@ engine.startGame({
   clearTimeout(timer);
   failed('游戏引擎初始化失败');
 });
+let pausePending=false;
+window.takePause=()=>{const p=pausePending;pausePending=false;return p};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pausePending=true});
+document.getElementById('canvas').addEventListener('webglcontextlost',()=>{
+  if(!splash.isConnected) document.body.append(splash);
+  splash.classList.remove('hide');
+  failed('图形环境已中断，请重新加载');
+});
 window.gameVisible = (visible) => {
+  if(!visible)pausePending=true;
   // Audio context suspend/resume on minimize
   try {
     if (window.GodotAudio?.ctx) {
