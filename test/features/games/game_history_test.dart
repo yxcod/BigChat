@@ -375,7 +375,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       final open = find.text('对战记录');
-      if (game.id == 'mahjong') {
+      if (!game.supportsHistory) {
         expect(open, findsNothing);
         expect(find.text('战绩'), findsNothing);
         return;

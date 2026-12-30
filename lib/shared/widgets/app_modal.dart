@@ -186,10 +186,11 @@ Future<T?> showAppDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   bool barrierDismissible = true,
+  Color? barrierColor,
 }) => showDialog<T>(
   context: context,
   barrierDismissible: barrierDismissible,
-  barrierColor: _modalBarrierFor(context),
+  barrierColor: barrierColor ?? _modalBarrierFor(context),
   builder: builder,
 );
 
@@ -337,17 +338,28 @@ class AppDialog extends StatelessWidget {
   final Widget? content;
   final List<AppModalAction> actions;
 
+  /// Shared surface for dialogs with their own artwork, such as the game HUD.
+  static Widget frame({
+    required Widget child,
+    EdgeInsets insetPadding = const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+    double maxWidth = 356,
+    ShapeBorder? shape,
+  }) => Dialog(
+    insetPadding: insetPadding,
+    shape: shape,
+    backgroundColor: Colors.transparent,
+    surfaceTintColor: Colors.transparent,
+    elevation: 0,
+    constraints: BoxConstraints(maxWidth: maxWidth),
+    child: child,
+  );
+
   @override
   Widget build(BuildContext context) {
     final palette = _ModalSuitePalette.of(context);
     final radius = BorderRadius.circular(palette.dialogRadius);
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+    return frame(
       shape: RoundedRectangleBorder(borderRadius: radius),
-      backgroundColor: Colors.transparent,
-      surfaceTintColor: Colors.transparent,
-      elevation: 0,
-      constraints: const BoxConstraints(maxWidth: 356),
       child: Container(
         decoration: BoxDecoration(
           borderRadius: radius,

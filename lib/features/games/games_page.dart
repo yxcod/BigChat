@@ -269,7 +269,7 @@ class _SessionPageState extends State<_SessionPage>
         isBugHunter ||
         MediaQuery.orientationOf(context) == Orientation.landscape;
     final Future<String?> prompt = useCompactDarkDialog
-        ? showDialog<String>(
+        ? showAppDialog<String>(
             context: context,
             barrierColor: const Color(0xb8050816),
             builder: (ctx) => _GameLeaveDialog(
@@ -955,9 +955,8 @@ class _GameLeaveDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final screenH = MediaQuery.sizeOf(context).height;
     final compact = screenH < 460;
-    return Dialog(
-      backgroundColor: Colors.transparent,
-      elevation: 0,
+    return AppDialog.frame(
+      maxWidth: 420,
       insetPadding: EdgeInsets.symmetric(
         horizontal: 24,
         vertical: compact ? 14 : 24,
