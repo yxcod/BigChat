@@ -19,7 +19,7 @@ void main() {
     Wardrobe.clear();
   });
 
-  testWidgets('全部 8 套主题启动动画（方案A · 粒子汇聚 + 专属图标外形 + 超清壁纸）渲染流畅无异常', (
+  testWidgets('全部 8 套主题启动动画渲染流畅、标语统一且默认主题使用方案A青瓷极简页', (
     tester,
   ) async {
     for (final suite in [0, 1, 2, 3, 4, 5, 6, 7]) {
@@ -31,6 +31,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 350));
       await tester.pump(const Duration(milliseconds: 700));
       expect(find.text('全 信'), findsOneWidget);
+      expect(find.text(launchSplashSlogan), findsOneWidget);
+      expect(find.text('全信，让你的信息更安全'), findsOneWidget);
       expect(
         find.image(const AssetImage('assets/images/app_icon.png')),
         findsOneWidget,
@@ -38,7 +40,7 @@ void main() {
       if (suite == 0) {
         expect(
           find.image(const AssetImage(defaultSplashWallpaperAsset)),
-          findsOneWidget,
+          findsNothing,
         );
       }
       expect(tester.takeException(), isNull);

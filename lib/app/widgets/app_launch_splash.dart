@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../features/star_shop/skin.dart';
 import '../theme/app_effects_controller.dart';
@@ -17,10 +18,14 @@ bool get _isSplashTestEnv {
   }
 }
 
-/// Full-resolution UHD (1512×2688) portrait wallpaper bundled for the default
-/// Jade Mist splash screen so suite 0 matches the exact UHD clarity of suites 1..7.
+/// Legacy constant retained for asset reference compatibility; suite 0 now
+/// uses the pure-vector Scheme-A Porcelain Jade Minimal splash instead of a
+/// raster landscape wallpaper.
 const String defaultSplashWallpaperAsset =
     'assets/images/star_shop/splash_default_uhd.webp';
+
+/// Unified brand slogan displayed on all theme launch splash screens.
+const String launchSplashSlogan = '全信，让你的信息更安全';
 
 /// Hosts the animated Scheme-A launch splash screen on Frame 1 while running
 /// asynchronous startup initialization in the background, eliminating any blank
@@ -204,16 +209,181 @@ class _AppLaunchSplashScreenState extends State<AppLaunchSplashScreen>
 
   static ({String subtitle, String loadingText}) _copyFor(int suite) {
     final pack = suite <= 0 ? 0 : ShopSkin.suiteSpec(suite).iconPack;
-    return switch (pack) {
-      1 => (subtitle: '潮汐声纳 · 正在靠岸', loadingText: '正在聆听深海回声…'),
-      2 => (subtitle: '星轨坐标 · 正在校准', loadingText: '正在连接星河频段…'),
-      3 => (subtitle: '樱风轻语 · 花开即至', loadingText: '正在开启云梦樱庭…'),
-      4 => (subtitle: '轨道信号 · 跃迁建立中', loadingText: '正在建立轨道同步连接…'),
-      5 => (subtitle: '星舰航标 · 晨曦起航', loadingText: '正在展开太阳帆航线…'),
-      6 => (subtitle: '林间萤息 · 静候花开', loadingText: '正在步入盛夏林涧…'),
-      7 => (subtitle: '绮梦蝶讯 · 少女星梦', loadingText: '正在唤醒晴空蝶梦…'),
-      _ => (subtitle: '温润极简 · 连接每一刻', loadingText: '正在连接…'),
+    final loadingText = switch (pack) {
+      1 => '正在聆听深海回声…',
+      2 => '正在连接星河频段…',
+      3 => '正在开启云梦樱庭…',
+      4 => '正在建立轨道同步连接…',
+      5 => '正在展开太阳帆航线…',
+      6 => '正在步入盛夏林涧…',
+      7 => '正在唤醒晴空蝶梦…',
+      _ => 'QUANXIN',
     };
+    return (subtitle: launchSplashSlogan, loadingText: loadingText);
+  }
+
+  Widget _buildDefaultPorcelainSplash(
+    BuildContext context,
+    double t,
+    ({String subtitle, String loadingText}) copy,
+  ) {
+    final logoAppear = ((t - 0.14) / 0.44).clamp(0.0, 1.0);
+    final logoScale =
+        0.86 +
+        0.14 * Curves.easeOutCubic.transform(logoAppear) +
+        (logoAppear >= 1.0 ? math.sin(t * 1.8) * 0.008 : 0.0);
+    final textAlpha = ((t - 0.24) / 0.42).clamp(0.0, 1.0);
+    final sweep = ((t * 0.48) % 2.2) - 0.5;
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.dark,
+      child: ColoredBox(
+        color: const Color(0xFFF7FBFA),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Layer 0: Scheme A Porcelain Jade Minimal vector optical backdrop
+            RepaintBoundary(
+              child: CustomPaint(
+                painter: _PorcelainJadeBackdropPainter(t: t),
+              ),
+            ),
+
+            // Layer 1: Centered sculpted 3D QuanXin app icon + brand typography
+            Align(
+              alignment: const Alignment(0, -0.14),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Opacity(
+                    opacity: logoAppear,
+                    child: Transform.scale(
+                      scale: logoScale,
+                      child: Container(
+                        width: 118,
+                        height: 118,
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(30),
+                          gradient: const LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              Color(0xF5FFFFFF),
+                              Color(0x3810B981),
+                            ],
+                          ),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x3D0C4234),
+                              blurRadius: 42,
+                              spreadRadius: -10,
+                              offset: Offset(0, 22),
+                            ),
+                            BoxShadow(
+                              color: Color(0x1F10B981),
+                              blurRadius: 16,
+                              offset: Offset(0, 6),
+                            ),
+                          ],
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(27),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              const ColoredBox(color: Color(0xFF03083A)),
+                              Image.asset(
+                                'assets/images/app_icon.png',
+                                fit: BoxFit.cover,
+                                filterQuality: FilterQuality.high,
+                              ),
+                              if (sweep > 0 && sweep < 1)
+                                CustomPaint(
+                                  painter: _GlossSweepPainter(progress: sweep),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 30),
+                  Opacity(
+                    opacity: textAlpha,
+                    child: Transform.translate(
+                      offset: Offset(0, (1.0 - textAlpha) * 10),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Padding(
+                            padding: EdgeInsets.only(left: 8),
+                            child: Text(
+                              '全 信',
+                              style: TextStyle(
+                                color: Color(0xFF0D2620),
+                                fontSize: 30,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 8,
+                                decoration: TextDecoration.none,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            copy.subtitle,
+                            style: const TextStyle(
+                              color: Color(0x9C0F3A30),
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                              letterSpacing: 2.0,
+                              decoration: TextDecoration.none,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            // Layer 2: Minimalist jade pill progress bar + quiet QUANXIN mark
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: MediaQuery.paddingOf(context).bottom + 42,
+              child: Opacity(
+                opacity: textAlpha,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 116,
+                      height: 6,
+                      child: CustomPaint(
+                        painter: _PorcelainLoaderPainter(t: t),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      copy.loadingText,
+                      style: const TextStyle(
+                        color: Color(0x700F3A30),
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: 2.0,
+                        decoration: TextDecoration.none,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -222,6 +392,13 @@ class _AppLaunchSplashScreenState extends State<AppLaunchSplashScreen>
     final spec = ShopSkin.suiteSpec(suite);
     final pack = suite <= 0 ? 0 : spec.iconPack;
     final copy = _copyFor(suite);
+    if (suite == 0) {
+      return AnimatedBuilder(
+        animation: _clock,
+        builder: (context, _) =>
+            _buildDefaultPorcelainSplash(context, _elapsedSeconds, copy),
+      );
+    }
     final wallProvider = _resolveWallpaper();
     final isDarkSuite = suite > 0 && spec.darkLocked;
 
@@ -1123,6 +1300,123 @@ class _SplashLoaderPainter extends CustomPainter {
   @override
   bool shouldRepaint(_SplashLoaderPainter old) =>
       old.t != t || old.pack != pack;
+}
+
+class _PorcelainJadeBackdropPainter extends CustomPainter {
+  const _PorcelainJadeBackdropPainter({required this.t});
+  final double t;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    // Porcelain jade base gradient (#F7FBFA -> #EEF6F3 -> #E8F2EE)
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          stops: [0.0, 0.56, 1.0],
+          colors: [
+            Color(0xFFF7FBFA),
+            Color(0xFFEEF6F3),
+            Color(0xFFE8F2EE),
+          ],
+        ).createShader(rect),
+    );
+
+    final breathe = 1.0 + math.sin(t * 0.9) * 0.035;
+    // Soft top-center jade ambient glow
+    final topCenter = Offset(size.width * 0.5, size.height * 0.18);
+    final topRadius = size.shortestSide * 0.86 * breathe;
+    canvas.drawCircle(
+      topCenter,
+      topRadius,
+      Paint()
+        ..shader = RadialGradient(
+          colors: const [
+            Color(0x2110B981),
+            Color(0x0A10B981),
+            Color(0x0010B981),
+          ],
+          stops: const [0.0, 0.48, 1.0],
+        ).createShader(Rect.fromCircle(center: topCenter, radius: topRadius)),
+    );
+
+    // Subtle bottom-right teal mist glow
+    final botCenter = Offset(size.width * 0.86, size.height * 0.88);
+    final botRadius = size.shortestSide * 0.68;
+    canvas.drawCircle(
+      botCenter,
+      botRadius,
+      Paint()
+        ..shader = RadialGradient(
+          colors: const [
+            Color(0x1714B8A6),
+            Color(0x0014B8A6),
+          ],
+        ).createShader(Rect.fromCircle(center: botCenter, radius: botRadius)),
+    );
+
+    // Precision twin concentric hairline jade rings behind the centered icon
+    final iconCenter = Offset(size.width * 0.5, size.height * 0.43 - 30);
+    final innerR = 118.0 * (1.0 + math.sin(t * 1.1) * 0.014);
+    final outerR = 168.0 * (1.0 + math.cos(t * 0.85) * 0.014);
+    canvas.drawCircle(
+      iconCenter,
+      innerR,
+      Paint()
+        ..color = const Color(0x2410B981)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0,
+    );
+    canvas.drawCircle(
+      iconCenter,
+      outerR,
+      Paint()
+        ..color = const Color(0x1210B981)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_PorcelainJadeBackdropPainter old) => old.t != t;
+}
+
+class _PorcelainLoaderPainter extends CustomPainter {
+  const _PorcelainLoaderPainter({required this.t});
+  final double t;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final trackRect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(0, (size.height - 3.5) * 0.5, size.width, 3.5),
+      const Radius.circular(99),
+    );
+    canvas.drawRRect(
+      trackRect,
+      Paint()..color = const Color(0x1A0F3C30),
+    );
+
+    final phase = (t * 0.62) % 1.0;
+    final segW = size.width * 0.44;
+    final segX = (size.width + segW) * Curves.easeInOutSine.transform(phase) - segW;
+    canvas.save();
+    canvas.clipRRect(trackRect);
+    final segRect = Rect.fromLTWH(segX, 0, segW, size.height);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(segRect, const Radius.circular(99)),
+      Paint()
+        ..shader = const LinearGradient(
+          colors: [Color(0xFF10B981), Color(0xFF2DD4BF)],
+        ).createShader(segRect),
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_PorcelainLoaderPainter old) => old.t != t;
 }
 
 void _drawSplashStar4(Canvas canvas, Offset c, double r, Color col) {
