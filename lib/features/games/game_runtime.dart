@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' show Random;
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -86,6 +87,37 @@ class GameRuntime {
   String? _hunterAccount;
   String? _hunterKey;
   String get _introKey => 'bug_hunter_intro_v1_${_hunterAccount ?? "guest"}';
+
+  // A fresh loopback port has a separate IndexedDB. Keep two alternating,
+  // account-scoped snapshots outside the WebView. Never send these to the API.
+  static String guestSlot(String? owner, int slot) =>
+      'hunter_guest_v1_${sha256.convert(utf8.encode(owner ?? ""))}_$slot';
+
+  static int guestRevision(Object? text) {
+    if (text is! String || text.length > 65536) return -1;
+    final parts = text.split('\n');
+    if (parts.length != 2 ||
+        sha256.convert(utf8.encode(parts.first)).toString() != parts.last) {
+      return -1;
+    }
+    try {
+      final data = jsonDecode(parts.first);
+      if (data is Map &&
+          data['version'] == 2 &&
+          data['rev'] is int &&
+          data['rev'] >= 0 &&
+          data['rev'] <= 1000000000000) {
+        return data['rev'] as int;
+      }
+    } on FormatException {
+      return -1;
+    }
+    return -1;
+  }
+
+  static Future<void> _guestWrites = Future.value();
+  // Once a revision loses a race, all later writes from that view are stale.
+  bool _guestWriteFailed = false;
 
   static bool acceptsHunterSession({
     required String path,
@@ -422,6 +454,7 @@ class GameRuntime {
     final url = Uri.http('127.0.0.1:${server.port}', '/game.html', {
       'game': game.id,
       'mode': mode,
+      if (game.id == 'bug_hunter') 'guestSlots': '1',
       if (game.id == 'bug_hunter' && StorageUtil.getString(_introKey) == '1')
         'introDone': '1',
       if (game.id == 'bug_hunter')
@@ -456,10 +489,66 @@ class GameRuntime {
     );
     await web.addJavaScriptChannel(
       'GameHost',
-      onMessageReceived: (msg) {
+      onMessageReceived: (msg) async {
         if (_closed) return;
         final event = jsonDecode(msg.message);
-        if (event['type'] == 'introDone' && game.id == 'bug_hunter') {
+        if (game.id == 'bug_hunter' && event['type'] == 'hunterGuestLoad') {
+          await _guestWrites;
+          if (_closed || _hunterAccount != GlobalUtil().userName) return;
+          final slots = [
+            for (var i = 0; i < 2; i++)
+              StorageUtil.getString(guestSlot(_hunterAccount, i)) ?? '',
+          ];
+          unawaited(
+            web
+                .runJavaScript(
+                  'if(location.origin===${jsonEncode(url.origin)}) window.receiveGuest?.(${jsonEncode(slots)})',
+                )
+                .catchError((Object _) {}),
+          );
+        } else if (game.id == 'bug_hunter' &&
+            event['type'] == 'hunterGuestSave') {
+          final owner = _hunterAccount;
+          final text = event['text'];
+          _guestWrites = _guestWrites
+              .then((_) async {
+                if (_guestWriteFailed ||
+                    owner != GlobalUtil().userName ||
+                    text is! String) {
+                  throw StateError('account');
+                }
+                final revision = guestRevision(text);
+                final key = guestSlot(owner, revision % 2);
+                if (revision < 1 ||
+                    guestRevision(StorageUtil.getString(key)) >= revision ||
+                    guestRevision(
+                          StorageUtil.getString(
+                            guestSlot(owner, 1 - revision % 2),
+                          ),
+                        ) >=
+                        revision ||
+                    !await StorageUtil.setString(key, text)) {
+                  throw StateError('guest');
+                }
+                if (!_closed) {
+                  unawaited(
+                    web
+                        .runJavaScript('window.guestSaved=$revision')
+                        .catchError((Object _) {}),
+                  );
+                }
+              })
+              .catchError((Object _) {
+                _guestWriteFailed = true;
+                if (!_closed) {
+                  unawaited(
+                    web
+                        .runJavaScript('window.guestWriteFailed=true')
+                        .catchError((Object _) {}),
+                  );
+                }
+              });
+        } else if (event['type'] == 'introDone' && game.id == 'bug_hunter') {
           StorageUtil.setString(_introKey, '1');
         } else if (event['type'] == 'hunterDisplay' &&
             game.id == 'bug_hunter') {

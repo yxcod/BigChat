@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:io';
+import 'package:crypto/crypto.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_base/features/games/game_room.dart';
@@ -7,6 +9,29 @@ import 'package:flutter_base/features/games/game_title_page.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test(
+    'local snapshots are scoped to one owner, independent of ports and cloud state',
+    () {
+      expect(
+        GameRuntime.guestSlot('alice', 0),
+        isNot(GameRuntime.guestSlot('bob', 0)),
+      );
+      expect(
+        GameRuntime.guestSlot('alice', 0),
+        isNot(GameRuntime.guestSlot('alice', 1)),
+      );
+      expect(
+        GameRuntime.guestSlot(null, 0),
+        isNot(GameRuntime.guestSlot('guest', 0)),
+      );
+      const body = '{"version":2,"rev":17}';
+      final text = '$body\n${sha256.convert(utf8.encode(body))}';
+      expect(GameRuntime.guestRevision(text), 17);
+      expect(GameRuntime.guestRevision(text.replaceFirst('17', '18')), -1);
+      expect(GameRuntime.guestRevision('truncated'), -1);
+      expect(GameRuntime.guestRevision(null), -1);
+    },
+  );
   test(
     'native hunter session is scoped to one owner, origin and game operation',
     () {
