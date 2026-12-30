@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' show Random;
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -89,37 +88,6 @@ class GameRuntime {
   String? _hunterKey;
   String get _introKey => 'bug_hunter_intro_v1_${_hunterAccount ?? "guest"}';
 
-  // A fresh loopback port has a separate IndexedDB. Keep two alternating,
-  // account-scoped snapshots outside the WebView. Never send these to the API.
-  static String guestSlot(String? owner, int slot) =>
-      'hunter_guest_v1_${sha256.convert(utf8.encode(owner ?? ""))}_$slot';
-
-  static int guestRevision(Object? text) {
-    if (text is! String || text.length > 65536) return -1;
-    final parts = text.split('\n');
-    if (parts.length != 2 ||
-        sha256.convert(utf8.encode(parts.first)).toString() != parts.last) {
-      return -1;
-    }
-    try {
-      final data = jsonDecode(parts.first);
-      if (data is Map &&
-          data['version'] == 2 &&
-          data['rev'] is int &&
-          data['rev'] >= 0 &&
-          data['rev'] <= 1000000000000) {
-        return data['rev'] as int;
-      }
-    } on FormatException {
-      return -1;
-    }
-    return -1;
-  }
-
-  static Future<void> _guestWrites = Future.value();
-  // Once a revision loses a race, all later writes from that view are stale.
-  bool _guestWriteFailed = false;
-
   static bool acceptsHunterSession({
     required String path,
     required String? origin,
@@ -160,11 +128,7 @@ class GameRuntime {
   bool _closed = false, _ready = false;
   GameData? _state;
 
-  static const _bugHunterApiPaths = {
-    '/api/games/content',
-    '/api/user/login',
-    '/api/points',
-  };
+  static const _bugHunterApiPaths = {'/api/games/content', '/api/points'};
 
   static bool isBugHunterApiProxyPath(String path) =>
       _bugHunterApiPaths.contains(path);
@@ -312,6 +276,8 @@ class GameRuntime {
   };
 
   Future<void> _proxyBugHunterApi(HttpRequest req) async {
+    final elapsed = Stopwatch()..start();
+    int? settlementBudget;
     final res = req.response;
     try {
       var body = await req.fold<List<int>>(<int>[], (acc, chunk) {
@@ -322,7 +288,7 @@ class GameRuntime {
         return acc;
       });
       var auth = req.headers.value(HttpHeaders.authorizationHeader);
-      if (auth != null && auth.startsWith('Bearer qx.')) {
+      if (req.uri.path == '/api/points') {
         final Object? parsed = jsonDecode(utf8.decode(body));
         final session = GlobalUtil().token;
         if (_closed ||
@@ -335,12 +301,23 @@ class GameRuntime {
               owner: _hunterAccount,
               active: GlobalUtil().userName,
               key: _hunterKey,
-              authorization: auth,
+              authorization: auth ?? '',
               body: parsed,
             )) {
           res.statusCode = HttpStatus.unauthorized;
           await res.close();
           return;
+        }
+        if (parsed is Map && parsed['action'] == 'finish') {
+          settlementBudget =
+              int.tryParse(req.headers.value('X-Hunter-Remaining-Ms') ?? '') ??
+              0;
+          if (settlementBudget <= elapsed.elapsedMilliseconds ||
+              settlementBudget > 120000) {
+            res.statusCode = HttpStatus.requestTimeout;
+            await res.close();
+            return;
+          }
         }
         auth = 'Bearer $session';
         body = utf8.encode(jsonEncode(parsed));
@@ -351,13 +328,29 @@ class GameRuntime {
       final client = _proxyClient ??= (HttpClient()
         ..connectionTimeout = const Duration(seconds: 12));
       final upstream = await client.postUrl(target);
+      // A pending connection can outlive the session or the settlement window.
+      if (_closed ||
+          _hunterAccount != GlobalUtil().userName ||
+          (auth != null && auth != 'Bearer ${GlobalUtil().token}')) {
+        upstream.abort();
+        res.statusCode = HttpStatus.unauthorized;
+        await res.close();
+        return;
+      }
+      if (settlementBudget != null &&
+          elapsed.elapsedMilliseconds >= settlementBudget) {
+        upstream.abort();
+        res.statusCode = HttpStatus.requestTimeout;
+        await res.close();
+        return;
+      }
       upstream.followRedirects = false;
       upstream.headers.set(
         HttpHeaders.contentTypeHeader,
         'application/json; charset=utf-8',
       );
 
-      if (auth != null && auth.isNotEmpty) {
+      if (req.uri.path == '/api/points' && auth != null && auth.isNotEmpty) {
         upstream.headers.set(HttpHeaders.authorizationHeader, auth);
       }
       upstream.add(body);
@@ -455,7 +448,6 @@ class GameRuntime {
     final url = Uri.http('127.0.0.1:${server.port}', '/game.html', {
       'game': game.id,
       'mode': mode,
-      if (game.id == 'bug_hunter') 'guestSlots': '1',
       if (game.id == 'bug_hunter' && StorageUtil.getString(_introKey) == '1')
         'introDone': '1',
       if (game.id == 'bug_hunter')
@@ -493,63 +485,7 @@ class GameRuntime {
       onMessageReceived: (msg) async {
         if (_closed) return;
         final event = jsonDecode(msg.message);
-        if (game.id == 'bug_hunter' && event['type'] == 'hunterGuestLoad') {
-          await _guestWrites;
-          if (_closed || _hunterAccount != GlobalUtil().userName) return;
-          final slots = [
-            for (var i = 0; i < 2; i++)
-              StorageUtil.getString(guestSlot(_hunterAccount, i)) ?? '',
-          ];
-          unawaited(
-            web
-                .runJavaScript(
-                  'if(location.origin===${jsonEncode(url.origin)}) window.receiveGuest?.(${jsonEncode(slots)})',
-                )
-                .catchError((Object _) {}),
-          );
-        } else if (game.id == 'bug_hunter' &&
-            event['type'] == 'hunterGuestSave') {
-          final owner = _hunterAccount;
-          final text = event['text'];
-          _guestWrites = _guestWrites
-              .then((_) async {
-                if (_guestWriteFailed ||
-                    owner != GlobalUtil().userName ||
-                    text is! String) {
-                  throw StateError('account');
-                }
-                final revision = guestRevision(text);
-                final key = guestSlot(owner, revision % 2);
-                if (revision < 1 ||
-                    guestRevision(StorageUtil.getString(key)) >= revision ||
-                    guestRevision(
-                          StorageUtil.getString(
-                            guestSlot(owner, 1 - revision % 2),
-                          ),
-                        ) >=
-                        revision ||
-                    !await StorageUtil.setString(key, text)) {
-                  throw StateError('guest');
-                }
-                if (!_closed) {
-                  unawaited(
-                    web
-                        .runJavaScript('window.guestSaved=$revision')
-                        .catchError((Object _) {}),
-                  );
-                }
-              })
-              .catchError((Object _) {
-                _guestWriteFailed = true;
-                if (!_closed) {
-                  unawaited(
-                    web
-                        .runJavaScript('window.guestWriteFailed=true')
-                        .catchError((Object _) {}),
-                  );
-                }
-              });
-        } else if (event['type'] == 'introDone' && game.id == 'bug_hunter') {
+        if (event['type'] == 'introDone' && game.id == 'bug_hunter') {
           StorageUtil.setString(_introKey, '1');
         } else if (event['type'] == 'hunterDisplay' &&
             game.id == 'bug_hunter') {

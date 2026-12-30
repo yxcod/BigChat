@@ -258,7 +258,7 @@ class _SessionPageState extends State<_SessionPage>
       _ => '离开棋桌？',
     };
     final bodyText = switch (game.id) {
-      'bug_hunter' => '收起后可通过悬浮窗返回当前进度，退出将关闭游戏并返回游戏列表。',
+      'bug_hunter' => '收起后可从悬浮窗继续。退出会结束游戏，未提交的战斗收益将作废。',
       'arena' when s.room?.phase == 'playing' => '收起后对战继续计时，退出本局将判负。',
       'mahjong' when s.online => '收起后牌桌继续计时，超时会自动出牌或过牌。退出将结束本局。',
       _ => '收起后可通过悬浮窗回到本局。退出将结束当前游戏。',
