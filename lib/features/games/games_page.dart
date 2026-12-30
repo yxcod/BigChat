@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import '../../shared/widgets/app_modal.dart';
 import '../../shared/widgets/jade_glass_scaffold.dart';
+import '../star_shop/skin.dart';
 import '../../utils/GlobalNavigatorKey.dart';
 import '../../utils/gloabl.dart';
 import 'arena_menu.dart';
@@ -190,6 +191,7 @@ class _SessionPageState extends State<_SessionPage>
   @override
   void initState() {
     super.initState();
+    TapSparkles.pushSuppress();
     WidgetsBinding.instance.addObserver(this);
     s.addListener(_syncOrientationBridge);
     _syncOrientationBridge();
@@ -205,6 +207,7 @@ class _SessionPageState extends State<_SessionPage>
 
   @override
   void dispose() {
+    TapSparkles.popSuppress();
     s.removeListener(_syncOrientationBridge);
     _boundRuntime?.orientation.removeListener(_applyBugHunterOrientation);
     _boundRuntime = null;
@@ -247,40 +250,61 @@ class _SessionPageState extends State<_SessionPage>
     if (choosingExit || game == null) return;
     choosingExit = true;
     s.runtime?.setVisible(false);
-    final choice = await showAppSheet<String>(
-      context: context,
-      builder: (ctx) => AppSheet(
-        title: Text(
-          game.id == 'arena'
-              ? '离开擂台？'
-              : game.id == 'mahjong'
-              ? '离开牌桌？'
-              : '离开棋桌？',
-        ),
-        content: Text(
-          game.id == 'arena' && s.room?.phase == 'playing'
-              ? '收起后对战继续计时，退出本局将判负。'
-              : game.id == 'mahjong' && s.online
-              ? '收起后牌桌继续计时，超时会自动出牌或过牌。退出将结束本局。'
-              : '收起后可通过悬浮窗回到本局。退出将结束当前游戏。',
-        ),
-        actions: [
-          AppModalAction(
-            destructive: true,
-            onPressed: () => Navigator.pop(ctx, 'exit'),
-            child: const Text('退出本局'),
-          ),
-          AppModalAction(
-            onPressed: () => Navigator.pop(ctx, 'minimize'),
-            child: const Text('收起到悬浮窗'),
-          ),
-          AppModalAction(
-            onPressed: () => Navigator.pop(ctx, 'stay'),
-            child: const Text('继续对局'),
-          ),
-        ],
-      ),
-    );
+    final isBugHunter = game.id == 'bug_hunter';
+    final titleText = switch (game.id) {
+      'bug_hunter' => '退出消灭 BUG？',
+      'arena' => '离开擂台？',
+      'mahjong' => '离开牌桌？',
+      _ => '离开棋桌？',
+    };
+    final bodyText = switch (game.id) {
+      'bug_hunter' => '收起后可通过悬浮窗返回当前进度，退出将关闭游戏并返回游戏列表。',
+      'arena' when s.room?.phase == 'playing' => '收起后对战继续计时，退出本局将判负。',
+      'mahjong' when s.online => '收起后牌桌继续计时，超时会自动出牌或过牌。退出将结束本局。',
+      _ => '收起后可通过悬浮窗回到本局。退出将结束当前游戏。',
+    };
+    final stayLabel = isBugHunter ? '继续游戏' : '继续对局';
+    final exitLabel = isBugHunter ? '退出游戏' : '退出本局';
+    final useCompactDarkDialog =
+        isBugHunter ||
+        MediaQuery.orientationOf(context) == Orientation.landscape;
+    final Future<String?> prompt = useCompactDarkDialog
+        ? showDialog<String>(
+            context: context,
+            barrierColor: const Color(0xb8050816),
+            builder: (ctx) => _GameLeaveDialog(
+              title: titleText,
+              body: bodyText,
+              stayLabel: stayLabel,
+              exitLabel: exitLabel,
+              accent: isBugHunter
+                  ? const Color(0xff5fefff)
+                  : const Color(0xffd5b882),
+            ),
+          )
+        : showAppSheet<String>(
+            context: context,
+            builder: (ctx) => AppSheet(
+              title: Text(titleText),
+              content: Text(bodyText),
+              actions: [
+                AppModalAction(
+                  destructive: true,
+                  onPressed: () => Navigator.pop(ctx, 'exit'),
+                  child: Text(exitLabel),
+                ),
+                AppModalAction(
+                  onPressed: () => Navigator.pop(ctx, 'minimize'),
+                  child: const Text('收起到悬浮窗'),
+                ),
+                AppModalAction(
+                  onPressed: () => Navigator.pop(ctx, 'stay'),
+                  child: Text(stayLabel),
+                ),
+              ],
+            ),
+          );
+    final choice = await prompt;
     choosingExit = false;
     if (!mounted || !s.active) return;
     if (choice == 'minimize') {
@@ -296,8 +320,11 @@ class _SessionPageState extends State<_SessionPage>
       return;
     }
     if (!mounted) return;
+    final nav = Navigator.of(context);
+    final titleRoute = '/games/${game.id}';
     s.clear();
-    Navigator.pop(context);
+    nav.pop();
+    nav.popUntil((r) => r.settings.name != titleRoute);
   }
 
   Future<void> history() async {
@@ -364,97 +391,108 @@ class _SessionPageState extends State<_SessionPage>
           // The expanded Godot sky can sit under the dock. Narrow displays
           // need a dedicated strip so the dock never masks the start button.
           final margin = (bounds.maxWidth - bounds.maxHeight * 16 / 9) / 2;
-          final reserve = landscape && margin < 48;
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              Padding(
-                padding: EdgeInsets.only(left: reserve ? 48 : 0),
-                child: web,
-              ),
-              ValueListenableBuilder<bool>(
-                valueListenable: runtime.hunterTurning,
-                builder: (context, turning, _) {
-                  if (!turning) return const SizedBox.shrink();
-                  return ColoredBox(
-                    color: const Color(0xff090a26),
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Image.asset(
-                          'assets/games/bug_hunter/cover.webp',
-                          fit: BoxFit.cover,
-                          alignment: const Alignment(.5, -.25),
-                          excludeFromSemantics: true,
-                        ),
-                        const DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                Color(0x33090820),
-                                Color(0x00090820),
-                                Color(0xff090a26),
-                              ],
-                            ),
-                          ),
-                        ),
-                        Align(
-                          alignment: const Alignment(0, .78),
-                          child: Text(
-                            runtime.orientation.value == true
-                                ? '正在接入战区'
-                                : '正在返回指挥大厅',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xffa4faff),
-                              letterSpacing: 3,
-                            ),
-                          ),
-                        ),
-                      ],
+          final needLeftStrip = landscape && margin < 48;
+          return ValueListenableBuilder<bool>(
+            valueListenable: runtime.hunterInBattle,
+            child: web,
+            builder: (context, inBattle, webChild) {
+              // Never show the top-left host floating pill during gameplay.
+              final showPill = landscape && !inBattle;
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  Padding(
+                    padding: EdgeInsets.only(
+                      left: showPill && needLeftStrip ? 48 : 0,
                     ),
-                  );
-                },
-              ),
-              Positioned(
-                top: landscape ? 24 : 8,
-                left: landscape ? 6 : 8,
-                child: Material(
-                  color: const Color(0x880a1025),
-                  shape: const StadiumBorder(
-                    side: BorderSide(color: Color(0x665fefff)),
+                    child: webChild,
                   ),
-                  child: Flex(
-                    direction: landscape ? Axis.vertical : Axis.horizontal,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        tooltip: '收起到聊天',
-                        visualDensity: VisualDensity.compact,
-                        icon: const Icon(
-                          Icons.keyboard_arrow_down_rounded,
-                          color: Color(0xff7ef4ff),
-                          size: 20,
+                  ValueListenableBuilder<bool>(
+                    valueListenable: runtime.hunterTurning,
+                    builder: (context, turning, _) {
+                      if (!turning) return const SizedBox.shrink();
+                      return ColoredBox(
+                        color: const Color(0xff090a26),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Image.asset(
+                              'assets/games/bug_hunter/cover.webp',
+                              fit: BoxFit.cover,
+                              alignment: const Alignment(.5, -.25),
+                              excludeFromSemantics: true,
+                            ),
+                            const DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Color(0x33090820),
+                                    Color(0x00090820),
+                                    Color(0xff090a26),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            Align(
+                              alignment: const Alignment(0, .78),
+                              child: Text(
+                                runtime.orientation.value == true
+                                    ? '正在接入战区'
+                                    : '正在返回指挥大厅',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xffa4faff),
+                                  letterSpacing: 3,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                        onPressed: () => Navigator.maybePop(context),
-                      ),
-                      IconButton(
-                        tooltip: '退出消灭 BUG',
-                        visualDensity: VisualDensity.compact,
-                        icon: const Icon(
-                          Icons.close_rounded,
-                          color: Color(0xffff8aa8),
-                          size: 18,
-                        ),
-                        onPressed: leave,
-                      ),
-                    ],
+                      );
+                    },
                   ),
-                ),
-              ),
-            ],
+                  if (showPill)
+                    Positioned(
+                      top: 24,
+                      left: 6,
+                      child: Material(
+                        color: const Color(0x880a1025),
+                        shape: const StadiumBorder(
+                          side: BorderSide(color: Color(0x665fefff)),
+                        ),
+                        child: Flex(
+                          direction: Axis.vertical,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              tooltip: '收起到聊天',
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                color: Color(0xff7ef4ff),
+                                size: 20,
+                              ),
+                              onPressed: () => Navigator.maybePop(context),
+                            ),
+                            IconButton(
+                              tooltip: '退出消灭 BUG',
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(
+                                Icons.close_rounded,
+                                color: Color(0xffff8aa8),
+                                size: 18,
+                              ),
+                              onPressed: leave,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
           );
         },
       );
@@ -896,4 +934,157 @@ class _GameFloatState extends State<GameFloat> {
       );
     },
   );
+}
+
+class _GameLeaveDialog extends StatelessWidget {
+  const _GameLeaveDialog({
+    required this.title,
+    required this.body,
+    required this.stayLabel,
+    required this.exitLabel,
+    required this.accent,
+  });
+
+  final String title;
+  final String body;
+  final String stayLabel;
+  final String exitLabel;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final screenH = MediaQuery.sizeOf(context).height;
+    final compact = screenH < 460;
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: 24,
+        vertical: compact ? 14 : 24,
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xff141c3c), Color(0xff0c1026)],
+            ),
+            border: Border.all(
+              color: accent.withValues(alpha: 0.48),
+              width: 1.3,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.58),
+                blurRadius: 28,
+                offset: const Offset(0, 12),
+              ),
+              BoxShadow(
+                color: accent.withValues(alpha: 0.16),
+                blurRadius: 20,
+                spreadRadius: -2,
+              ),
+            ],
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+              22,
+              compact ? 18 : 22,
+              22,
+              compact ? 16 : 20,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    color: Color(0xfff4f8ff),
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.4,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  body,
+                  style: const TextStyle(
+                    color: Color(0xffa9bce0),
+                    fontSize: 14,
+                    height: 1.45,
+                  ),
+                ),
+                SizedBox(height: compact ? 14 : 18),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: accent,
+                    foregroundColor: const Color(0xff091326),
+                    minimumSize: Size.fromHeight(compact ? 42 : 46),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    textStyle: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  onPressed: () => Navigator.pop(context, 'stay'),
+                  child: Text(stayLabel),
+                ),
+                SizedBox(height: compact ? 8 : 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xffd7e5ff),
+                          side: const BorderSide(color: Color(0x4d7fa4df)),
+                          backgroundColor: const Color(0x1f7fa4df),
+                          minimumSize: Size.fromHeight(compact ? 40 : 44),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          textStyle: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        onPressed: () => Navigator.pop(context, 'minimize'),
+                        child: const Text('收起到悬浮窗'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xffff8ca6),
+                          side: const BorderSide(color: Color(0x66ff537c)),
+                          backgroundColor: const Color(0x1fff537c),
+                          minimumSize: Size.fromHeight(compact ? 40 : 44),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          textStyle: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        onPressed: () => Navigator.pop(context, 'exit'),
+                        child: Text(exitLabel),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

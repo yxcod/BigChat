@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_base/features/games/game_room.dart';
 import 'package:flutter_base/features/games/game_runtime.dart';
 import 'package:flutter_base/features/games/game_title_page.dart';
+import 'package:flutter_base/features/star_shop/skin.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -146,4 +147,32 @@ void main() {
     expect(launchedMode, 'solo');
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'TapSparkles is suppressed across all built-in game title screens and restored on exit',
+    (tester) async {
+      expect(TapSparkles.isSuppressed, isFalse);
+      for (final id in ['bug_hunter', 'xiangqi', 'gomoku', 'mahjong', 'arena']) {
+        final game = BuiltInGame.catalog[id]!;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: GameTitlePage(game: game, onPlay: (_, _) async {}),
+          ),
+        );
+        await tester.pump();
+        expect(
+          TapSparkles.isSuppressed,
+          isTrue,
+          reason: '$id title page should suppress suite tap sparkles',
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        expect(
+          TapSparkles.isSuppressed,
+          isFalse,
+          reason: 'disposing $id title page should restore tap sparkles',
+        );
+      }
+    },
+  );
 }

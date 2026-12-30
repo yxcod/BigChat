@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../../app/theme/app_effects_controller.dart';
 import '../../core/cache/app_image_cache.dart';
 import '../../utils/gloabl.dart';
+import '../games/game_session.dart';
 import '../points/points_api.dart';
 import 'shop.dart';
 import 'space_theme_fx.dart';
@@ -2730,6 +2731,21 @@ class TapSparkles extends StatefulWidget {
   const TapSparkles({super.key, required this.child, this.preview});
   final Widget child;
   final int? preview;
+
+  static int _suppressDepth = 0;
+
+  /// Suppresses global suite tap sparkles while any built-in game screen is active.
+  static bool get isSuppressed =>
+      _suppressDepth > 0 || GameSession.current.visible;
+
+  static void pushSuppress() {
+    _suppressDepth++;
+  }
+
+  static void popSuppress() {
+    if (_suppressDepth > 0) _suppressDepth--;
+  }
+
   @override
   State<TapSparkles> createState() => _TapSparklesState();
 }
@@ -2751,8 +2767,15 @@ class _TapSparklesState extends State<TapSparkles>
   @override
   Widget build(BuildContext c) {
     final effect = widget.preview ?? ShopSkin.of(c).look[4];
+    final suppressed = widget.preview == null && TapSparkles.isSuppressed;
     return Listener(
-      onPointerDown: (e) => start = e.localPosition,
+      onPointerDown: (e) {
+        if (widget.preview == null && TapSparkles.isSuppressed) {
+          start = null;
+          return;
+        }
+        start = e.localPosition;
+      },
       onPointerCancel: (_) => start = null,
       onPointerMove: (e) {
         if (start != null && (e.localPosition - start!).distance > 10) {
@@ -2762,6 +2785,10 @@ class _TapSparklesState extends State<TapSparkles>
       onPointerUp: (e) {
         if (widget.preview != null) {
           c.findAncestorStateOfType<_TapSparklesState>()?.start = null;
+        }
+        if (widget.preview == null && TapSparkles.isSuppressed) {
+          start = null;
+          return;
         }
         if (effect == 0 ||
             start == null ||
@@ -2776,18 +2803,26 @@ class _TapSparklesState extends State<TapSparkles>
         fit: StackFit.passthrough,
         children: [
           widget.child,
-          Positioned.fill(
-            child: IgnorePointer(
-              child: RepaintBoundary(
-                child: AnimatedBuilder(
-                  animation: controller,
-                  builder: (_, _) => CustomPaint(
-                    painter: _Particles(effect, origin, controller.value),
+          if (!suppressed)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: RepaintBoundary(
+                  child: AnimatedBuilder(
+                    animation: controller,
+                    builder: (_, _) =>
+                        (widget.preview == null && TapSparkles.isSuppressed)
+                        ? const SizedBox.shrink()
+                        : CustomPaint(
+                            painter: _Particles(
+                              effect,
+                              origin,
+                              controller.value,
+                            ),
+                          ),
                   ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );

@@ -79,6 +79,7 @@ class GameRuntime {
   final void Function(GameData) onAction;
   final orientation = ValueNotifier<bool?>(null);
   final hunterTurning = ValueNotifier<bool>(false);
+  final hunterInBattle = ValueNotifier<bool>(false);
   Timer? _rotationTimeout;
   HttpServer? _server;
 
@@ -571,6 +572,10 @@ class GameRuntime {
             hunterTurning.value = false;
           });
           orientation.value = event['portrait'] as bool;
+        } else if (event['type'] == 'hunterState' &&
+            game.id == 'bug_hunter' &&
+            event['inBattle'] is bool) {
+          hunterInBattle.value = event['inBattle'] as bool;
         } else if (event['type'] == 'hunterViewportReady' &&
             game.id == 'bug_hunter' &&
             event['portrait'] == orientation.value) {
@@ -734,6 +739,7 @@ class GameRuntime {
     _proxyClient = null;
     _server?.close(force: true);
     _rotationTimeout?.cancel();
+    hunterInBattle.dispose();
     hunterTurning.dispose();
     orientation.dispose();
     controller = null;

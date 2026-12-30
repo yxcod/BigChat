@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../star_shop/skin.dart';
 import 'game_room.dart';
 import 'bug_hunter_cover.dart';
 import 'game_icon.dart';
@@ -23,6 +24,18 @@ class GameTitlePage extends StatefulWidget {
 
 class _GameTitlePageState extends State<GameTitlePage> {
   String? _opening;
+
+  @override
+  void initState() {
+    super.initState();
+    TapSparkles.pushSuppress();
+  }
+
+  @override
+  void dispose() {
+    TapSparkles.popSuppress();
+    super.dispose();
+  }
 
   Future<void> _play(String mode) async {
     if (_opening != null) return;
