@@ -158,6 +158,23 @@ class _SessionPageState extends State<_SessionPage>
   void _applyBugHunterOrientation() {
     final portrait = _boundRuntime?.orientation.value;
     if (portrait == null || s.game?.id != 'bug_hunter') return;
+    // Paint the cover before iOS takes its snapshot for the rotation.
+    if (_boundRuntime!.hunterTurning.value) {
+      final runtime = _boundRuntime;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted &&
+            runtime == _boundRuntime &&
+            runtime?.orientation.value == portrait) {
+          _rotateGame(portrait);
+        }
+      });
+      WidgetsBinding.instance.scheduleFrame();
+    } else {
+      _rotateGame(portrait);
+    }
+  }
+
+  void _rotateGame(bool portrait) {
     unawaited(
       SystemChrome.setPreferredOrientations(
         portrait
@@ -354,6 +371,52 @@ class _SessionPageState extends State<_SessionPage>
               Padding(
                 padding: EdgeInsets.only(left: reserve ? 48 : 0),
                 child: web,
+              ),
+              ValueListenableBuilder<bool>(
+                valueListenable: runtime.hunterTurning,
+                builder: (context, turning, _) {
+                  if (!turning) return const SizedBox.shrink();
+                  return ColoredBox(
+                    color: const Color(0xff090a26),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Image.asset(
+                          'assets/games/bug_hunter/cover.webp',
+                          fit: BoxFit.cover,
+                          alignment: const Alignment(.5, -.25),
+                          excludeFromSemantics: true,
+                        ),
+                        const DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Color(0x33090820),
+                                Color(0x00090820),
+                                Color(0xff090a26),
+                              ],
+                            ),
+                          ),
+                        ),
+                        Align(
+                          alignment: const Alignment(0, .78),
+                          child: Text(
+                            runtime.orientation.value == true
+                                ? '正在接入战区'
+                                : '正在返回指挥大厅',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xffa4faff),
+                              letterSpacing: 3,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
               ),
               Positioned(
                 top: landscape ? 24 : 8,

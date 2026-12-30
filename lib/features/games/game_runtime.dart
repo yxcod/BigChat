@@ -77,6 +77,8 @@ class GameRuntime {
       5;
   final void Function(GameData) onAction;
   final orientation = ValueNotifier<bool?>(null);
+  final hunterTurning = ValueNotifier<bool>(false);
+  Timer? _rotationTimeout;
   HttpServer? _server;
 
   // Per-WebView capability. Only the native loopback handler can substitute
@@ -474,7 +476,17 @@ class GameRuntime {
         } else if (event['type'] == 'orientation' &&
             game.id == 'bug_hunter' &&
             event['portrait'] is bool) {
+          hunterTurning.value = true;
+          _rotationTimeout?.cancel();
+          _rotationTimeout = Timer(const Duration(seconds: 5), () {
+            hunterTurning.value = false;
+          });
           orientation.value = event['portrait'] as bool;
+        } else if (event['type'] == 'hunterViewportReady' &&
+            game.id == 'bug_hunter' &&
+            event['portrait'] == orientation.value) {
+          _rotationTimeout?.cancel();
+          hunterTurning.value = false;
         } else if (event['type'] == 'ready') {
           _ready = true;
           if (_hunterKey != null) {
@@ -632,6 +644,8 @@ class GameRuntime {
     _proxyClient?.close(force: true);
     _proxyClient = null;
     _server?.close(force: true);
+    _rotationTimeout?.cancel();
+    hunterTurning.dispose();
     orientation.dispose();
     controller = null;
   }

@@ -9,6 +9,9 @@
 html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#040916;color:#f4f8ff;font-family:"PingFang SC",system-ui,sans-serif}
 #canvas{display:block;width:100vw;height:100vh;height:100dvh;touch-action:none;outline:none}
 #splash{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:radial-gradient(ellipse at 50% 35%,#1a2556,#080d22 72%,#040814);z-index:20;transition:opacity .35s ease}
+#turn{position:fixed;inset:0;z-index:12;display:grid;place-content:center;text-align:center;gap:12px;background:radial-gradient(ellipse at 45% 40%,#2a2059,transparent 61%),repeating-linear-gradient(115deg,#20265240 0 1px,transparent 1px 9px),#06091d}
+#turn[hidden]{display:none}
+#turn .logo{filter:drop-shadow(0 3px 0 #181549) drop-shadow(0 0 15px #47becb50)}
 #splash.hide{opacity:0;pointer-events:none}
 .logo{font-size:32px;font-weight:900;letter-spacing:2px;background:linear-gradient(90deg,#fff,#5fefff,#cbff44);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
 .sub{font-size:13px;color:#9cb4db;letter-spacing:1.4px}
@@ -26,11 +29,36 @@ html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#
   <div id="err"></div>
   <button hidden id="retry" style="padding:12px 32px;border-radius:24px;background:#68eaff;color:#061a28;border:none" onclick="location.reload()">重新加载</button>
 </div>
+<div id="turn" hidden><div class="logo">&lt;/&gt; 消灭 BUG</div><div class="sub" id="sector"></div></div>
 <canvas id="canvas" tabindex="0"></canvas>
 <script src="game.js"></script>
 <script>
 const host = (type, data = {}) => {
   try { window.GameHost?.postMessage(JSON.stringify({ type, ...data })); } catch (_) {}
+};
+// Wait for both the native viewport and Godot canvas. A bound also covers
+// multitasking windows or devices that refuse the requested orientation.
+window.hunterRotate = portrait => {
+  if (!window.GameHost) return false;
+  const panel = document.getElementById('turn');
+  const view = document.getElementById('canvas');
+  document.getElementById('sector').textContent = portrait ? '正在接入战区' : '正在返回指挥大厅';
+  panel.hidden = false;
+  window.hunterTurning = true;
+  host('orientation', {portrait});
+  const start = performance.now();
+  let stable = 0;
+  function sync() {
+    const aligned = (innerHeight > innerWidth) === portrait &&
+      Math.abs(view.width / view.height - innerWidth / innerHeight) < 0.02;
+    stable = aligned ? stable + 1 : 0;
+    if (stable < 3 && performance.now() - start < 3200) return requestAnimationFrame(sync);
+    window.hunterTurning = false;
+    panel.hidden = true;
+    host('hunterViewportReady', {portrait});
+  }
+  requestAnimationFrame(sync);
+  return true;
 };
 const splash = document.getElementById('splash');
 const statusEl = document.getElementById('status');
@@ -51,7 +79,25 @@ window.bugHunterReady = () => {
   setTimeout(() => splash.remove(), 400);
   host('ready');
 };
-const engine = new Engine({"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"game","experimentalVK":false,"fileSizes":{"game.pck":5721640,"game.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4});
+const settings = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"game","experimentalVK":false,"fileSizes":{"game.pck":6302356,"game.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+if (window.GameHost) {
+  // Keep the CSS touch surface full-size. Godot maps input to the backing
+  // buffer via getBoundingClientRect, including non-integer device scales.
+  settings.canvasResizePolicy = 0;
+  const canvas = document.getElementById('canvas');
+  function resizeGame() {
+    const w = innerWidth, h = innerHeight;
+    if (!w || !h) return;
+    const limit = h > w ? 1500000 : 2800000;
+    const scale = Math.min(devicePixelRatio || 1, Math.sqrt(limit / (w*h)));
+    const width = Math.round(w * scale), height = Math.round(h * scale);
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+  }
+  window.addEventListener('resize', resizeGame);
+  resizeGame();
+}
+const engine = new Engine(settings);
 engine.startGame({
   onProgress: (current, total) => {
     if (total > 0 && !errEl.textContent) {

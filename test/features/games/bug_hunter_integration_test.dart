@@ -77,6 +77,8 @@ void main() {
     expect(pck.existsSync(), isTrue);
     final shell = html.readAsStringSync();
     expect(shell, contains('window.bugHunterReady'));
+    expect(shell, contains('window.hunterRotate'));
+    expect(shell, contains("window.addEventListener('resize', resizeGame)"));
     expect(shell, contains('"game.pck":${pck.lengthSync()}'));
     expect(shell, isNot(contains('}).then(() =>')));
     expect(html.lengthSync(), greaterThan(500));
