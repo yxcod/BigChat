@@ -55,6 +55,7 @@ class FriendDetailPage extends StatefulWidget {
 class _FriendDetailPageState extends State<FriendDetailPage>
     with WidgetsBindingObserver {
   StreamSubscription<String>? _gameWatch;
+  Timer? _recentGamesRefresh;
   final ScrollController _scrollController = ScrollController();
   String _playing = '';
   bool _foreground = true, _currentRoute = false;
@@ -121,6 +122,7 @@ class _FriendDetailPageState extends State<FriendDetailPage>
         !_currentRoute ||
         _targetUserName.isEmpty ||
         !(_isFriend || _space?.isOwner == true)) {
+      _recentGamesRefresh?.cancel();
       _gameWatch?.cancel();
       _gameWatch = null;
       _playing = '';
@@ -128,6 +130,12 @@ class _FriendDetailPageState extends State<FriendDetailPage>
     }
     _gameWatch ??= widget.gameWatch(_targetUserName).listen((id) {
       if (!mounted || _playing == id) return;
+      _recentGamesRefresh?.cancel();
+      if (id.isEmpty) {
+        // The exit heartbeat can arrive before the separate history write.
+        // Read authorized history again instead of inferring it from presence.
+        _recentGamesRefresh = Timer(const Duration(seconds: 2), _loadSpaceProfile);
+      }
       setState(() => _playing = id);
     });
   }
@@ -135,6 +143,7 @@ class _FriendDetailPageState extends State<FriendDetailPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _recentGamesRefresh?.cancel();
     _gameWatch?.cancel();
     _scrollController.dispose();
     super.dispose();
@@ -921,7 +930,9 @@ class _FriendDetailPageState extends State<FriendDetailPage>
           fit: StackFit.expand,
           children: [
             Image.asset(
-              'assets/images/profile/${game.id}.webp',
+              game.id == 'bug_hunter'
+                  ? 'assets/games/bug_hunter/cover.webp'
+                  : 'assets/images/profile/${game.id}.webp',
               fit: BoxFit.cover,
               excludeFromSemantics: true,
             ),
