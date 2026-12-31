@@ -1,3 +1,4 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -30,6 +31,7 @@ void main() {
     cache.deleteSync(recursive: true);
   });
   setUp(() {
+    FlutterSecureStorage.setMockInitialValues({driveNoticeKey('alice'): 'ack'});
     driveOverride = (req) async => {
       'code': 100,
       if (req['op'] == 'lockStatus') 'enabled': false,
@@ -147,6 +149,23 @@ void main() {
   }
 
   for (int suite = 0; suite <= 7; suite++) {
+    testWidgets('套装$suite 保险箱独立入口与创建引导', (t) async {
+      driveOverride = (r) async => {
+        'code': 100,
+        'enabled': false,
+        'items': [],
+        'used': 0,
+        'recovery': '',
+      };
+      await host(t, suite, scale: suite == 0 ? 1.5 : 1);
+      await t.pumpAndSettle();
+      await tap(t, '隐私保险箱');
+      expect(find.text('立即创建'), findsOneWidget);
+      expect(find.text('分享给好友或群聊'), findsNothing);
+      await tap(t, '立即创建');
+      expect(find.text('验证全信登录密码'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
     testWidgets('套装$suite 扩容确认与容量回显', (t) async {
       int purchases = 0;
       driveOverride = (q) async {

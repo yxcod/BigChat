@@ -188,6 +188,7 @@ class LargeTransfer {
     required String kind,
     int? groupId,
     String? driveRequest,
+    String? vaultProof,
     String parent = '',
     bool preserveOnCancel = false,
     void Function(String id)? reserved,
@@ -199,7 +200,7 @@ class LargeTransfer {
     final size = stat.size;
     if (stat.type != FileSystemEntityType.file ||
         size <= 0 ||
-        size > (kind == 'drive' ? driveQuota : transferLimit)) {
+        size > (kind == 'drive' ? driveQuota + (vaultProof==null?0:3*1024*1024) : transferLimit)) {
       throw TransferFailure(
         kind == 'drive' ? '文件无效或超过 5 GB 上限' : '文件无效或超过 4 GB 上限',
       );
@@ -253,7 +254,7 @@ class LargeTransfer {
           cancelToken: child,
           options: Options(
             contentType: 'application/octet-stream',
-            headers: {'X-File-SHA256': digest},
+            headers: {'X-File-SHA256': digest,if(vaultProof!=null)'X-Vault-Proof':vaultProof},
             extra: {transferAccountKey: owner},
             followRedirects: false,
             sendTimeout: const Duration(minutes: 2),

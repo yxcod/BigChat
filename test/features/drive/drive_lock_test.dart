@@ -1,3 +1,4 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -16,6 +17,7 @@ void main() {
     await StorageUtil.init();
   });
   setUp(() {
+    FlutterSecureStorage.setMockInitialValues({driveNoticeKey('lock-test'):'ack'});
     GlobalUtil().userName = 'lock-test';
     GlobalUtil().token = 'example-token';
   });

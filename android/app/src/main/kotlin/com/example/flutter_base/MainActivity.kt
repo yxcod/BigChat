@@ -11,7 +11,7 @@ import android.util.Log
 import com.baidu.mapapi.CoordType
 import com.baidu.mapapi.SDKInitializer
 import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileInputStream
@@ -19,7 +19,7 @@ import java.io.FileOutputStream
 import java.net.URLConnection
 import java.util.concurrent.Executors
 
-class MainActivity : FlutterActivity() {
+class MainActivity : FlutterFragmentActivity() {
     private var baiduSdkInitialized = false
     private var pendingFileExportResult: MethodChannel.Result? = null
     private var pendingFileExportSource: File? = null
@@ -70,6 +70,11 @@ class MainActivity : FlutterActivity() {
                 else result.notImplemented()
             }
         val messenger = flutterEngine.dartExecutor.binaryMessenger
+        MethodChannel(messenger, "drive/privacy").setMethodCallHandler { call, result ->
+            val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE
+            if(call.method == "protect") window.addFlags(flag) else window.clearFlags(flag)
+            result.success(null)
+        }
         MethodChannel(messenger, "com.yxcod.bigchat/network").setMethodCallHandler { call, result ->
             if (call.method == "wifi") {
                 val cm = getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager

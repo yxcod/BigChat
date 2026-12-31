@@ -206,6 +206,7 @@ class _DriveBrowserState extends State<_DriveBrowser> {
             ('download', Icons.download_rounded, '下载到设备'),
           ],
           if (single) ('rename', Icons.edit_outlined, '重命名'),
+          ('vault', Icons.lock_outline, '移入保险箱'),
           ('move', Icons.drive_file_move_outline, '移动到'),
           ('trash', Icons.delete_outline_rounded, '移到回收站'),
         ],
@@ -218,6 +219,8 @@ class _DriveBrowserState extends State<_DriveBrowser> {
     );
     if (!mounted || key == null) return;
     switch (key) {
+      case 'vault':
+        await vault(files);
       case 'restore':
         await batch(key, files);
       case 'trash':
@@ -551,6 +554,12 @@ class _DriveBrowserState extends State<_DriveBrowser> {
       ),
     ),
   );
+  Future<void> vault([List<DriveItem>? incoming]) async {
+    await push(context,_VaultPage(owner:owner,source:items, incoming:incoming));
+    if(!mounted)return;
+    selected.clear();
+    await refresh();
+  }
   List<Widget> home() {
     final media = recent
         .where((e) => ['照片', '视频'].contains(e.type))
@@ -558,6 +567,14 @@ class _DriveBrowserState extends State<_DriveBrowser> {
         .toList();
     return [
       DriveBanner(used: used, quota: quota, onTap: () => guard(manage)),
+      gap,
+      JadeGlassCard(child: ListTile(
+        leading: Icon(Icons.lock_person_rounded,color:ShopSkin.of(context).spec.accent(p.isDark)),
+        title: Text('隐私保险箱',style:TextStyle(color:p.textPrimary)),
+        subtitle:Text('直接上传 · 端到端加密',style:TextStyle(color:p.textSecondary)),
+        trailing:const Icon(Icons.chevron_right_rounded),
+        onTap:()=>guard(()=>vault()),
+      )),
       Align(
         alignment: Alignment.centerRight,
         child: TextButton.icon(

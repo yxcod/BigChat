@@ -17,6 +17,7 @@ class DriveLockSettingsPage extends StatelessWidget {
 }
 
 Future<bool> _authorizeSave(BuildContext context, String owner) async {
+  if (!await _readNotice(context,owner) || !context.mounted) return false;
   final status = await callDrive(owner, 'lockStatus');
   if (!context.mounted || owner != _me) return false;
   if (status['enabled'] == false) return true;
@@ -53,7 +54,7 @@ class _DriveGateState extends State<_DriveGate> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    load();
+    WidgetsBinding.instance.addPostFrameCallback((_) { if(mounted) load(); });
   }
 
   @override
@@ -90,6 +91,8 @@ class _DriveGateState extends State<_DriveGate> with WidgetsBindingObserver {
 
   Future<void> load() async {
     try {
+      if (!widget.settings && !widget.once && !await _readNotice(context,owner)) throw const _DriveLocked();
+      if(!mounted||!current)return;
       final result = await callDrive(owner, 'lockStatus');
       if (!mounted || !current) return;
       if (result['enabled'] is! bool) throw const _DriveLocked();

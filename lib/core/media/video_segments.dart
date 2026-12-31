@@ -128,8 +128,9 @@ class VideoSegments {
       final r = await q.close().timeout(const Duration(seconds: 20));
       if (r.statusCode != 206 || r.contentLength != end - start + 1) {
         await r.listen((_) {}, onError: (_) {}).cancel();
-        if (const {502, 503, 504}.contains(r.statusCode))
+        if (const {502, 503, 504}.contains(r.statusCode)) {
           AppConfig.routes.failed(target);
+        }
         throw HttpException('无法读取视频片段 ${r.statusCode}');
       }
       return r;
@@ -169,6 +170,10 @@ class VideoSegments {
         .toString();
     if (persistent) await directory.create(recursive: true);
     _guard();
+    await _listen();
+  }
+
+  Future<void> _listen() async {
     final server = _server = await HttpServer.bind(
       InternetAddress.loopbackIPv4,
       0,
@@ -179,6 +184,28 @@ class VideoSegments {
     );
     uri = Uri.parse('http://127.0.0.1:${server.port}/$nonce.mp4');
     server.listen(_serve, onError: (_) {});
+  }
+
+  Future<Uint8List> Function(int, int)? _secureRead;
+  static Future<VideoSegments> vault(
+    String owner,
+    int size,
+    Future<Uint8List> Function(int, int) read,
+  ) async {
+    final proxy = VideoSegments._(
+      Uri(),
+      owner,
+      () => AppConfig.sessionAccount?.call() ?? '',
+      const {},
+      Directory(''),
+      false,
+    );
+    proxy._secureRead = read;
+    proxy._key = 'memory';
+    proxy.length = size;
+    proxy._guard();
+    await proxy._listen();
+    return proxy;
   }
 
   Future<Uint8List> _block(int index) async {
@@ -202,6 +229,13 @@ class VideoSegments {
     } else if (_memory.containsKey(index)) {
       hits++;
       return _memory[index]!;
+    }
+    if (_secureRead != null) {
+      final data = await _secureRead!(start, end + 1);
+      _guard();
+      if (data.length != end - start + 1) throw const HttpException('视频片段不完整');
+      if (_memory.length >= 4) _memory.remove(_memory.keys.first);
+      return _memory[index] = data;
     }
     final r = await _request(start, end);
     requests++;

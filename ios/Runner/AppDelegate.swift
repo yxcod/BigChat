@@ -8,6 +8,29 @@ import UIKit
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate, UIDocumentPickerDelegate {
+  private var vaultChannel: FlutterMethodChannel?
+  private var privacyScreens = [UIView]()
+  private var vaultActive = false
+  @objc private func protectVaultPreview() {
+    guard vaultActive && privacyScreens.isEmpty else { return }
+    for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+      for window in scene.windows where window.isKeyWindow {
+        let shield = UIView(frame: window.bounds)
+        shield.backgroundColor = .systemBackground
+        shield.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        window.addSubview(shield)
+        privacyScreens.append(shield)
+      }
+    }
+  }
+  @objc private func updateVaultPreview() {
+    if vaultActive && (UIScreen.main.isCaptured || UIApplication.shared.applicationState != .active) {
+      protectVaultPreview()
+    } else {
+      privacyScreens.forEach { $0.removeFromSuperview() }
+      privacyScreens.removeAll()
+    }
+  }
   private var nearbyPlacesChannel: FlutterMethodChannel?
   private var baiduSetupChannel: FlutterMethodChannel?
   private var fileExportChannel: FlutterMethodChannel?
@@ -25,6 +48,16 @@ import UIKit
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     engineBridge.applicationRegistrar.register(DocumentFactory(), withId: "com.yxcod.bigchat/document")
+    vaultChannel = FlutterMethodChannel(name: "drive/privacy", binaryMessenger: engineBridge.applicationRegistrar.messenger())
+    vaultChannel?.setMethodCallHandler { [weak self] call, result in
+      self?.vaultActive = call.method == "protect"
+      self?.updateVaultPreview()
+      result(nil)
+    }
+    NotificationCenter.default.addObserver(self, selector: #selector(protectVaultPreview), name: UIApplication.willResignActiveNotification, object: nil)
+    for name in [UIApplication.didBecomeActiveNotification, UIScreen.capturedDidChangeNotification] {
+      NotificationCenter.default.addObserver(self, selector: #selector(updateVaultPreview), name: name, object: nil)
+    }
     let network = FlutterMethodChannel(name: "com.yxcod.bigchat/network",
       binaryMessenger: engineBridge.applicationRegistrar.messenger())
     network.setMethodCallHandler { call, result in
