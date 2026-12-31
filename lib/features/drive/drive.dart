@@ -34,6 +34,7 @@ import '../../utils/GlobalNavigatorKey.dart';
 import '../../utils/WebSocketManager.dart';
 import '../../core/notifications/push_notification_service.dart';
 part 'drive_lock.dart';
+part 'capacity_shop.dart';
 part 'tasks.dart';
 part 'browser.dart';
 part 'sharing.dart';
@@ -231,7 +232,7 @@ Future<List<Data>> pages(
   String owner,
   String op,
   Data params, {
-  void Function(int)? usage,
+  void Function(int, int)? usage,
 }) async {
   final result = <Data>[];
   String? after;
@@ -240,7 +241,7 @@ Future<List<Data>> pages(
       ...params,
       if (after != null) 'after': after,
     });
-    if (after == null) usage?.call(r['used']);
+    if (after == null) usage?.call(r['used'], r['quota'] as int? ?? driveQuota);
     result.addAll((r['items'] as List).cast<Data>());
     after = r['after'];
   } while (after != null);
@@ -831,9 +832,10 @@ Widget gem(String type) {
 }
 
 class DriveBanner extends StatelessWidget {
+  final int quota;
   final int? used;
   final VoidCallback onTap;
-  const DriveBanner({super.key, this.used, required this.onTap});
+  const DriveBanner({super.key, this.used, this.quota = driveQuota, required this.onTap});
   @override
   Widget build(BuildContext context) {
     final p = JadeGlassPalette.of(context);
@@ -929,7 +931,7 @@ class DriveBanner extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 10),
                         child: LinearProgressIndicator(
-                          value: (used! / driveQuota).clamp(0, 1),
+                          value: (used! / quota).clamp(0, 1),
                           color: accent,
                           backgroundColor: accent.withValues(alpha: .15),
                           borderRadius: BorderRadius.circular(6),
@@ -937,7 +939,7 @@ class DriveBanner extends StatelessWidget {
                         ),
                       ),
                     Text(
-                      used == null ? '5 GB · 照片、视频和文件  ›' : '共 5 GB · 管理空间  ›',
+                      used == null ? '照片、视频和文件  ›' : '共 ${sizeText(quota)} · 管理空间  ›',
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w600,

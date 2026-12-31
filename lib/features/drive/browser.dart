@@ -16,6 +16,7 @@ class _DriveBrowserState extends State<_DriveBrowser> {
   List<DriveItem> items = [];
   List<Data> shares = [];
   List<String> history = [];
+  int quota = driveQuota;
   int tab = 0, used = 0, seq = 0;
   String folder = '', filter = '全部', sort = '时间';
   bool loading = true, sent = false, searching = false, busy = false, working = false;
@@ -63,13 +64,17 @@ class _DriveBrowserState extends State<_DriveBrowser> {
         shares = rows
           ..sort((a, b) => (b['created'] as int).compareTo(a['created']));
       } else {
-        int current = 0;
-        final rows = await pages(owner, 'list', {}, usage: (x) => current = x);
+        int current = 0, total = driveQuota;
+        final rows = await pages(owner, 'list', {}, usage: (bytes, limit) {
+          current = bytes;
+          total = limit;
+        });
         if (n != seq || !mounted) return;
         final unique = {for (final row in rows) row['id']: DriveItem(row)};
         items = unique.values.toList()
           ..sort((a, b) => b.created.compareTo(a.created));
         used = current;
+        quota = total;
         if (!items.any((e) => e.id == folder && e.state == 'ready')) {
           folder = '';
         }
@@ -390,6 +395,13 @@ class _DriveBrowserState extends State<_DriveBrowser> {
     return list;
   }
 
+  Future<void> expandSpace() async {
+    await push<void>(context, _CapacityShop(owner: owner, onQuota: (total) {
+      if (mounted && owner == _me) setState(() => quota = total);
+    }));
+    if (mounted && owner == _me) await refresh();
+  }
+
   Future<void> manage() async {
     final trash = items
         .where((x) => x.state == 'trash')
@@ -397,7 +409,8 @@ class _DriveBrowserState extends State<_DriveBrowser> {
     final pending = items
         .where((x) => x.state == 'pending')
         .fold<int>(0, (n, f) => n + f.bytes);
-    final v = await choose(context, '空间管理 · ${sizeText(used)} / 5 GB', [
+    final v = await choose(context, '空间管理 · ${sizeText(used)} / ${sizeText(quota)}', [
+      ('expand', Icons.cloud_upload_outlined, '星贝扩容 · 永久增加空间'),
       ('trash', Icons.delete_outline, '回收站 · ${sizeText(trash)} · 保留 30 天'),
       ('pending', Icons.sync, '上传预留 · ${sizeText(pending)} · 24 小时有效'),
       ('offline', Icons.offline_pin_outlined, '离线可用 · ${q.offline.length} 项'),
@@ -406,6 +419,8 @@ class _DriveBrowserState extends State<_DriveBrowser> {
     ]);
     if (!mounted) return;
     switch (v) {
+      case 'expand':
+        await expandSpace();
       case 'trash':
         navigate(1, type: '回收站');
       case 'offline':
@@ -542,7 +557,15 @@ class _DriveBrowserState extends State<_DriveBrowser> {
         .take(2)
         .toList();
     return [
-      DriveBanner(used: used, onTap: () => guard(manage)),
+      DriveBanner(used: used, quota: quota, onTap: () => guard(manage)),
+      Align(
+        alignment: Alignment.centerRight,
+        child: TextButton.icon(
+          onPressed: () => guard(expandSpace),
+          icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
+          label: const Text('星贝扩容'),
+        ),
+      ),
       gap,
       Row(
         crossAxisAlignment: CrossAxisAlignment.start,

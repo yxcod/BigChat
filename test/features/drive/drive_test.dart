@@ -147,6 +147,51 @@ void main() {
   }
 
   for (int suite = 0; suite <= 7; suite++) {
+    testWidgets('套装$suite 扩容确认与容量回显', (t) async {
+      int purchases = 0;
+      driveOverride = (q) async {
+        if (q['op'] == 'capacityBuy') {
+          expect(q['sku'], 1);
+          expect(q['revision'], 3);
+          expect(q['beforeGB'], 0);
+          expect(q.containsKey('price'), isFalse);
+          expect(q['request'], hasLength(64));
+          purchases++;
+        }
+        return {
+          'code': 100,
+          'enabled': false,
+          'items': [],
+          'used': 0,
+          'quota': (5 + purchases * 10) * 1073741824,
+          'balance': 200 - purchases * 150,
+          'extraGB': purchases * 10,
+          'maxExtraGB': 10240,
+          'products': [
+            {'sku': 1, 'revision': 3, 'name': '相册扩容包', 'price': 150, 'gb': 10},
+          ],
+        };
+      };
+      await host(t, suite, scale: suite == 0 ? 1.5 : 1);
+      await t.pump();
+      await tap(t, '星贝扩容');
+      await t.pumpAndSettle();
+      await tap(t, '立即扩容');
+      expect(purchases, 0);
+      await tap(t, '取消');
+      expect(purchases, 0);
+      await tap(t, '立即扩容');
+      await tap(t, '确认购买');
+      expect(purchases, 1);
+      expect(find.text('15 GB'), findsOneWidget);
+      expect(find.text('星贝不足'), findsOneWidget);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      expect(find.textContaining('共 15 GB'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+  }
+  for (int suite = 0; suite <= 7; suite++) {
     testWidgets('云盘套装 $suite 窄屏、搜索、分享、上传、空间管理', (t) async {
       await host(t, suite, scale: suite == 0 ? 1.5 : 1);
       await tap(t, '文档');
