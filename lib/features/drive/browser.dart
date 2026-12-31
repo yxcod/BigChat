@@ -575,13 +575,20 @@ class _DriveBrowserState extends State<_DriveBrowser> {
         trailing:const Icon(Icons.chevron_right_rounded),
         onTap:()=>guard(()=>vault()),
       )),
-      Align(
-        alignment: Alignment.centerRight,
-        child: TextButton.icon(
-          onPressed: () => guard(expandSpace),
-          icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
-          label: const Text('星贝扩容'),
-        ),
+      Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        children: [
+          TextButton.icon(
+            onPressed: () => _showDriveGuide(context),
+            icon: const Icon(Icons.menu_book_rounded, size: 18),
+            label: const Text('安全手册'),
+          ),
+          TextButton.icon(
+            onPressed: () => guard(expandSpace),
+            icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
+            label: const Text('星贝扩容'),
+          ),
+        ],
       ),
       gap,
       Row(

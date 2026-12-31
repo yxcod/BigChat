@@ -44,6 +44,7 @@ import '../../utils/WebSocketManager.dart';
 import '../../core/notifications/push_notification_service.dart';
 part 'drive_lock.dart';
 part 'notice.dart';
+part 'guide_art.dart';
 part 'vault.dart';
 part 'vault_pair.dart';
 part 'capacity_shop.dart';

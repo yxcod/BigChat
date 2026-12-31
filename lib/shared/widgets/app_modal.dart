@@ -198,6 +198,7 @@ Future<T?> showAppSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   bool useRootNavigator = false,
+  bool dismissible = true,
   Color? surface,
 }) {
   final customSurface = surface != null;
@@ -209,6 +210,8 @@ Future<T?> showAppSheet<T>({
     context: context,
     useRootNavigator: useRootNavigator,
     isScrollControlled: true,
+    isDismissible: dismissible,
+    enableDrag: dismissible,
     useSafeArea: true,
     showDragHandle: false,
     backgroundColor: customSurface ? surface : Colors.transparent,
@@ -233,7 +236,9 @@ Future<T?> showAppSheet<T>({
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (bounds.maxHeight >= 140)
+                    if (!dismissible)
+                      SizedBox(height: compact ? 8 : 16)
+                    else if (bounds.maxHeight >= 140)
                       Container(
                         width: customSurface ? 36 : 42,
                         height: 4,

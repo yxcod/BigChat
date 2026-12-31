@@ -159,6 +159,9 @@ void main() {
       };
       await host(t, suite, scale: suite == 0 ? 1.5 : 1);
       await t.pumpAndSettle();
+      await tap(t, '安全手册');
+      expect(find.text('云盘安全手册'), findsOneWidget);
+      await tap(t, '知道了');
       await tap(t, '隐私保险箱');
       expect(find.text('立即创建'), findsOneWidget);
       expect(find.text('分享给好友或群聊'), findsNothing);
