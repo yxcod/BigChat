@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show EagerGestureRecognizer;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -29,6 +30,10 @@ import '../plans/plans.dart' show pickDriveAudience;
 import '../privacy/application/privacy_settings_service.dart';
 import '../star_shop/skin.dart';
 import '../star_shop/themed_icons.dart';
+import '../../utils/GlobalNavigatorKey.dart';
+import '../../utils/WebSocketManager.dart';
+import '../../core/notifications/push_notification_service.dart';
+part 'drive_lock.dart';
 part 'tasks.dart';
 part 'browser.dart';
 part 'sharing.dart';
@@ -181,7 +186,9 @@ class DriveItem {
           .toString();
 }
 
-String errorText(Object e) => e is TransferFailure
+String errorText(Object e) => e is _DriveLocked
+    ? '请重新进入私人云盘解锁'
+    : e is TransferFailure
     ? e.message
     : e is FileSystemException
     ? '无法访问本机文件，请检查空间或重新选择文件'
@@ -190,7 +197,7 @@ String errorText(Object e) => e is TransferFailure
     : '操作未完成，请检查网络或稍后重试';
 @visibleForTesting
 Future<Data> Function(Data)? driveOverride;
-Future<Data> callDrive(String owner, String op, [Data data = const {}]) async {
+Future<Data> _requestDrive(String owner, String op, [Data data = const {}]) async {
   if (owner.isEmpty || owner != _me) throw const TransferFailure('请重新登录');
   final hook = driveOverride;
   if (hook != null) return hook({'op': op, ...data});
@@ -201,6 +208,12 @@ Future<Data> callDrive(String owner, String op, [Data data = const {}]) async {
   );
   if (owner != _me) throw const TransferFailure('账号已切换');
   final r = Data.from(response.data);
+  return r;
+}
+
+Future<Data> callDrive(String owner, String op, [Data data = const {}]) async {
+  final r = await _requestDrive(owner, op, data);
+  if (r['code'] == 423) throw const _DriveLocked();
   if (r['code'] != 100) {
     throw TransferFailure(switch (r['code']) {
       403 || 404 || 410 => '文件或分享已失效，或无访问权限',

@@ -1,3 +1,4 @@
+import '../../drive/drive.dart' show DriveLockSettingsPage;
 import 'package:flutter_base/features/star_shop/shop.dart';
 import 'package:flutter_base/features/star_shop/shop_page.dart';
 import 'package:flutter_base/features/star_shop/themed_icons.dart';
@@ -408,6 +409,56 @@ class _SettingsPageState extends State<SettingsPage> {
                               context,
                               MaterialPageRoute(
                                 builder: (_) => const PrivacySettingsPage(),
+                              ),
+                            ),
+                          ),
+                          Divider(
+                            height: 1,
+                            indent: dividerIndent,
+                            endIndent: 16,
+                            color: palette.divider,
+                          ),
+                          ListTile(
+                            key: const Key('drive_lock_settings'),
+                            dense: compact,
+                            visualDensity: density,
+                            horizontalTitleGap: compact ? 12 : 14,
+                            contentPadding: rowPadding,
+                            leading: JadeGlassIconBox(
+                              icon: Icons.pattern_rounded,
+                              background: palette.tealTileBg,
+                              color: palette.tealIcon,
+                              size: iconBoxSize,
+                              iconSize: iconSize,
+                              radius: iconRadius,
+                            ),
+                            title: Text(
+                              '私人云盘手势密码',
+                              style: TextStyle(
+                                color: palette.textPrimary,
+                                fontSize: titleSize,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            subtitle: Padding(
+                              padding: EdgeInsets.only(top: compact ? 0 : 2),
+                              child: Text(
+                                '开启、重置或关闭手势密码',
+                                style: TextStyle(
+                                  color: palette.textSecondary,
+                                  fontSize: subtitleSize,
+                                ),
+                              ),
+                            ),
+                            trailing: Icon(
+                              Icons.chevron_right_rounded,
+                              color: palette.textSecondary,
+                              size: compact ? 20 : 22,
+                            ),
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const DriveLockSettingsPage(),
                               ),
                             ),
                           ),

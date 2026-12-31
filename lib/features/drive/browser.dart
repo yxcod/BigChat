@@ -1,12 +1,12 @@
 part of 'drive.dart';
 
-class DrivePage extends StatefulWidget {
-  const DrivePage({super.key});
+class _DriveBrowser extends StatefulWidget {
+  const _DriveBrowser();
   @override
-  State<DrivePage> createState() => _DrivePageState();
+  State<_DriveBrowser> createState() => _DriveBrowserState();
 }
 
-class _DrivePageState extends State<DrivePage> {
+class _DriveBrowserState extends State<_DriveBrowser> {
   final owner = _me;
   late final q = DriveQueue.forOwner(owner);
   late int revision = q.revision;

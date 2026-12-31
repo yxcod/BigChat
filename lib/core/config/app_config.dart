@@ -90,13 +90,34 @@ class AppConfig {
   static String? Function()? sessionToken;
   static String? Function()? sessionAccount;
 
+  // Memory only. Do not put credentials in media URLs, queue data or cache keys.
+  static String? _driveToken, _driveTicket;
+  static DateTime? _driveExpiry;
+  static void setDriveTicket(String? token, String? ticket) {
+    _driveToken = ticket == null ? null : token;
+    _driveTicket = ticket;
+    _driveExpiry = DateTime.now().add(const Duration(minutes: 30));
+  }
+
+  static Map<String, String> driveHeaders(Uri uri, String token) {
+    if (!isServer(uri) || _driveTicket == null || _driveToken != token ||
+        !DateTime.now().isBefore(_driveExpiry!)) {
+      return const {};
+    }
+    if (uri.path == '/api/drive' || uri.path == '/api/drive/download' ||
+        (uri.path == '/api/transfer' && uri.queryParameters['kind'] == 'drive')) {
+      return {'X-Drive-Grant': _driveTicket!};
+    }
+    return const {};
+  }
+
   static Map<String, String> mediaHeaders(String url) {
     final uri = Uri.tryParse(resourceUrl(url));
     if (uri == null || !isServer(uri)) return const {};
     final token = sessionToken?.call();
     return token == null || token.isEmpty
         ? const {}
-        : {'Authorization': 'Bearer $token'};
+        : {'Authorization': 'Bearer $token', ...driveHeaders(uri, token)};
   }
 
   static String downloadBase(String path) => switch (path) {

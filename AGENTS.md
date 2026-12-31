@@ -12,3 +12,7 @@ Flutter 应用内的弹窗统一使用 `lib/shared/widgets/app_modal.dart`，沿
 - `AppModalAction` 的主操作放在列表末尾，危险操作指定 `destructive: true`。保留原有的关闭限制、操作回调和返回值。
 - WebView 游戏弹窗复用 `assets/games/shared/app-modal.css`。有导出模板时同步修改模板，避免下次导出丢失样式。
 - 修改后运行 `flutter test --no-pub test/shared/widgets/app_modal_test.dart` 和相关业务测试，检查窄屏、大字号、深色和键盘弹出时的布局。
+
+## 全信主题套装约定
+
+今后新增、改造的所有功能模块，包含设置入口、子菜单、子页面、弹窗、操作面板、空状态和错误状态，都须跟随用户当前主题套装及明暗模式。复用 ShopSkin、JadeGlassPalette、JadeGlassPageScaffold、主题图标与统一 AppModal 组件，避免写死默认套装颜色。交付前覆盖各套装、窄屏、大字号及键盘场景。

@@ -184,7 +184,16 @@ class _SharedState extends State<_Shared> {
 
   Future<void> load() async {
     try {
-      final data = await callDrive(owner, 'view', {'token': widget.token});
+      Data data;
+      try {
+        data = await callDrive(owner, 'view', {'token': widget.token});
+      } on _DriveLocked {
+        if (!mounted || !await _authorizeSave(context, owner)) {
+          if (mounted) Navigator.maybePop(context);
+          return;
+        }
+        data = await callDrive(owner, 'view', {'token': widget.token});
+      }
       if (mounted) setState(() => result = data);
     } catch (e) {
       if (mounted) setState(() => error = errorText(e));
@@ -195,6 +204,7 @@ class _SharedState extends State<_Shared> {
     if (busy) return;
     setState(() => busy = true);
     try {
+      if (save && !await _authorizeSave(context, owner)) return;
       final data = await callDrive(owner, save ? 'save' : 'view', {
         'token': widget.token,
       });

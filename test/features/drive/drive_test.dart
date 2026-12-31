@@ -32,6 +32,7 @@ void main() {
   setUp(() {
     driveOverride = (req) async => {
       'code': 100,
+      if (req['op'] == 'lockStatus') 'enabled': false,
       'used': 42,
       'items': [
         if (req['op'] == 'list')

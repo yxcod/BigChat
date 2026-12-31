@@ -58,6 +58,7 @@ class HttpUtil {
               _globalUtil.token?.isNotEmpty == true) {
             options.followRedirects = false;
             options.headers['Authorization'] = 'Bearer ${_globalUtil.token}';
+            options.headers.addAll(AppConfig.driveHeaders(options.uri, _globalUtil.token!));
             if (options.data is FormData) {
               try {
                 await checkMediaCapacity(_dio, options);

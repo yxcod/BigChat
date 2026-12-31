@@ -309,6 +309,7 @@ Future<void> saveChatToDrive(
   }
   File? scratch;
   try {
+    if (!await _authorizeSave(context, owner)) return;
     if (!await DriveQueue.forOwner(owner)._allowed()) {
       if (context.mounted) tip(context, '请连接 Wi-Fi 后转存');
       return;
