@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_base/app/theme/app_theme.dart';
-import 'package:flutter_base/core/cache/app_image_cache.dart';
 import 'package:flutter_base/features/moments/data/moments_repository.dart';
 import 'package:flutter_base/features/moments/domain/moment.dart';
 import 'package:flutter_base/features/star_shop/shop.dart';
@@ -24,6 +23,7 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final changes = StreamController<String>.broadcast();
       addTearDown(changes.close);
+      var saved = false;
       await tester.pumpWidget(
         MaterialApp(
           home: FriendDetailPage(
@@ -32,7 +32,7 @@ void main() {
             spaceLoader: (name) async => UserSpaceData(
               ownerUserName: name,
               isOwner: false,
-              recentGames: const ['mahjong', 'arena', 'gomoku'],
+              recentGames: [if (saved) 'bug_hunter', 'mahjong', 'arena', 'gomoku'],
             ),
             gameWatch: (target) {
               expect(target, 'friend');
@@ -57,6 +57,16 @@ void main() {
         tester.getCenter(find.byKey(const Key('profile_playing_badge'))).dx,
         closeTo(x('全信对决'), 1),
       );
+      await play('bug_hunter');
+      expect(find.text('正在游玩'), findsOneWidget);
+      expect(x('消灭 BUG'), lessThan(x('全信麻将')));
+      await play('');
+      expect(find.text('消灭 BUG'), findsNothing);
+      saved = true;
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
+      expect(find.text('正在游玩'), findsNothing);
+      expect(x('消灭 BUG'), lessThan(x('全信麻将')));
       await play('xiangqi');
       expect(find.text('正在游玩'), findsOneWidget);
       expect(x('中国象棋'), lessThan(x('全信麻将')));
@@ -96,7 +106,7 @@ void main() {
   });
 
   testWidgets(
-    'profile resolves a custom space thumbnail and falls back on failure',
+    'profile limits custom cover decode size and falls back on failure',
     (tester) async {
       const cover =
           'https://example.com/api/image/download?userName=friend&imageName=sea.jpg&privacy=1';
@@ -119,8 +129,8 @@ void main() {
         cover,
       );
       expect(
-        find.image(AppImageCache.thumbnailProvider(cover, side: 960)),
-        findsOneWidget,
+        tester.widget<SpaceCover>(find.byType(SpaceCover)).cacheWidth,
+        960,
       );
       expect(
         find.image(const AssetImage(SpaceCover.defaultAsset)),

@@ -110,7 +110,20 @@ void main() {
     tester,
   ) async {
     final repository = LocalMomentsRepository();
-    await repository.publish(_draft('friend', '朋友的公开记录'));
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    const location = '福建省厦门市思明区环岛南路黄厝海滨浴场东侧观景平台';
+    await repository.publish(const MomentDraft(
+      authorId: 'friend',
+      authorName: '小李',
+      authorAvatarUrl: '',
+      content: '朋友的公开记录',
+      mediaPaths: [],
+      location: location,
+      visibility: MomentVisibility.public,
+    ));
 
     await tester.pumpWidget(
       MaterialApp(
@@ -127,6 +140,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('小李的空间'), findsOneWidget);
+    final place = tester.widget<Text>(find.text(location));
+    expect(place.maxLines, isNull);
+    final date = find.textContaining(RegExp(r'\d{4}年\d{2}月\d{2}日 \d{2}:\d{2}'));
+    expect(date, findsOneWidget);
+    expect(tester.getBottomLeft(date).dy, lessThan(tester.getTopLeft(find.text(location)).dy));
+    expect(tester.takeException(), isNull);
     expect(find.text('朋友的公开记录'), findsOneWidget);
     expect(find.widgetWithText(SelectableText, '朋友的公开记录'), findsOneWidget);
     expect(find.byKey(const Key('moment_publish_fab')), findsNothing);

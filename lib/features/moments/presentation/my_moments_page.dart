@@ -2436,208 +2436,229 @@ class _MomentCard extends StatelessWidget {
               ),
             ],
           ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _MomentAvatar(
-                avatarUrl: moment.authorAvatarUrl,
-                displayName: moment.authorName,
-                radius: 21,
-                borderWidth: 1.5,
+              Row(
+                children: [
+                  _MomentAvatar(
+                    avatarUrl: moment.authorAvatarUrl,
+                    displayName: moment.authorName,
+                    radius: 21,
+                    borderWidth: 1.5,
+                  ),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          moment.authorName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          DateFormat(
+                            'yyyy年MM月dd日 HH:mm',
+                          ).format(moment.createdAt.toLocal()),
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  _VisibilityBadge(visibility: moment.visibility),
+                  if (onDelete != null)
+                    AppMenuButton<String>(
+                      key: ValueKey('moment-menu-${moment.id}'),
+                      enabled: !isDeleting,
+                      tooltip: '动态操作',
+                      child: SizedBox(
+                        width: 32,
+                        height: 28,
+                        child: Center(
+                          child: isDeleting
+                              ? SizedBox.square(
+                                  dimension: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: palette.accentIcon,
+                                  ),
+                                )
+                              : Icon(
+                                  Icons.more_horiz_rounded,
+                                  size: 20,
+                                  color: palette.textSecondary,
+                                ),
+                        ),
+                      ),
+                      onSelected: (value) {
+                        if (value == 'delete') onDelete?.call();
+                      },
+                      items: (sheet) => [
+                        ListTile(
+                          leading: Icon(
+                            Icons.delete_outline,
+                            color: Theme.of(sheet).colorScheme.error,
+                          ),
+                          title: Text(
+                            '删除动态',
+                            style: TextStyle(
+                              color: Theme.of(sheet).colorScheme.error,
+                            ),
+                          ),
+                          onTap: () => Navigator.pop(sheet, 'delete'),
+                        ),
+                      ],
+                    ),
+                ],
               ),
-              const SizedBox(width: 11),
-              Expanded(
+              const SizedBox(
+                height: 10,
+              ), // Double-tap-to-like wraps body text + media tightly
+              JadeDoubleTapHeartOverlay(
+                onDoubleTapLike: () {
+                  if (!moment.isLiked) onLike();
+                },
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Author header row aligned with indented content column
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            moment.authorName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: palette.textPrimary,
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w700,
-                            ),
+                    if (moment.content.isNotEmpty) ...[
+                      const SizedBox(height: 5),
+                      if (isPlanCard(moment.content))
+                        PlanCard(moment.content)
+                      else
+                        AppSelectableText(
+                          moment.content,
+                          style: TextStyle(
+                            color: palette.textPrimary,
+                            fontSize: 17,
+                            height: 1.52,
                           ),
                         ),
-                        _VisibilityBadge(visibility: moment.visibility),
-                        if (onDelete != null)
-                          AppMenuButton<String>(
-                            key: ValueKey('moment-menu-${moment.id}'),
-                            enabled: !isDeleting,
-                            tooltip: '动态操作',
-                            child: SizedBox(
-                              width: 32,
-                              height: 28,
-                              child: Center(
-                                child: isDeleting
-                                    ? SizedBox.square(
-                                        dimension: 16,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          color: palette.accentIcon,
-                                        ),
-                                      )
-                                    : Icon(
-                                        Icons.more_horiz_rounded,
-                                        size: 20,
-                                        color: palette.textSecondary,
-                                      ),
-                              ),
-                            ),
-                            onSelected: (value) {
-                              if (value == 'delete') onDelete?.call();
-                            },
-                            items: (sheet) => [
-                              ListTile(
-                                leading: Icon(
-                                  Icons.delete_outline,
-                                  color: Theme.of(sheet).colorScheme.error,
-                                ),
-                                title: Text(
-                                  '删除动态',
-                                  style: TextStyle(
-                                    color: Theme.of(sheet).colorScheme.error,
-                                  ),
-                                ),
-                                onTap: () => Navigator.pop(sheet, 'delete'),
-                              ),
-                            ],
-                          ),
-                      ],
-                    ),
-                    // Double-tap-to-like wraps body text + media tightly
-                    JadeDoubleTapHeartOverlay(
-                      onDoubleTapLike: () {
-                        if (!moment.isLiked) onLike();
-                      },
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (moment.content.isNotEmpty) ...[
-                            const SizedBox(height: 5),
-                            if (isPlanCard(moment.content))
-                              PlanCard(moment.content)
-                            else
-                              AppSelectableText(
-                                moment.content,
-                                style: TextStyle(
-                                  color: palette.textPrimary,
-                                  fontSize: 15.5,
-                                  height: 1.52,
-                                ),
-                              ),
-                          ],
-                          if (moment.mediaPaths.isNotEmpty) ...[
-                            SizedBox(height: moment.content.isNotEmpty ? 9 : 7),
-                            _MomentMediaGrid(
-                              paths: moment.mediaPaths,
-                              thumbnails: moment.mediaThumbnails,
-                              localPaths: moment.localMediaPaths,
-                              localThumbnailPaths: moment.localThumbnailPaths,
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    // Footer meta (time + optional location) & compact pill actions
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            (moment.location?.isNotEmpty ?? false)
-                                ? '${_formatMomentTime(moment.createdAt)} · ${moment.location!}'
-                                : _formatMomentTime(moment.createdAt),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: palette.textSecondary,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: moment.isLiked
-                                ? const Color(0xFFFF4D6D).withValues(
-                                    alpha: isDark ? 0.20 : 0.11,
-                                  )
-                                : palette.softChipBg,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: JadeLikeBurstButton(
-                            key: ValueKey('like-${moment.id}'),
-                            liked: moment.isLiked,
-                            count: moment.likeCount,
-                            zeroText: '点赞',
-                            icon: Icons.favorite_rounded,
-                            outlineIcon: Icons.favorite_border_rounded,
-                            activeColor: const Color(0xFFFF4D6D),
-                            iconSize: 16,
-                            onTap: onLike,
-                          ),
-                        ),
-                        const SizedBox(width: 7),
-                        InkWell(
-                          key: ValueKey('comment-${moment.id}'),
-                          onTap: onComment,
-                          borderRadius: BorderRadius.circular(999),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: palette.softChipBg,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.chat_bubble_outline_rounded,
-                                  size: 15,
-                                  color: palette.textSecondary,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  moment.comments.isEmpty
-                                      ? '评论'
-                                      : '${moment.comments.length}',
-                                  style: TextStyle(
-                                    color: palette.textSecondary,
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (moment.comments.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      _CommentsPreview(
-                        moment: moment,
-                        viewer: viewer,
-                        onDelete: onDeleteComment,
+                    ],
+                    if (moment.mediaPaths.isNotEmpty) ...[
+                      SizedBox(height: moment.content.isNotEmpty ? 9 : 7),
+                      _MomentMediaGrid(
+                        paths: moment.mediaPaths,
+                        thumbnails: moment.mediaThumbnails,
+                        localPaths: moment.localMediaPaths,
+                        localThumbnailPaths: moment.localThumbnailPaths,
                       ),
                     ],
                   ],
                 ),
               ),
+              const SizedBox(height: 10),
+              if (moment.location?.trim().isNotEmpty ?? false) ...[
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.place_outlined,
+                      size: 18,
+                      color: palette.textSecondary,
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        moment.location!.trim(),
+                        style: TextStyle(
+                          color: palette.textSecondary,
+                          fontSize: 14,
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+              ],
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 10,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: moment.isLiked
+                          ? const Color(
+                              0xFFFF4D6D,
+                            ).withValues(alpha: isDark ? 0.20 : 0.11)
+                          : palette.softChipBg,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: JadeLikeBurstButton(
+                      key: ValueKey('like-${moment.id}'),
+                      liked: moment.isLiked,
+                      count: moment.likeCount,
+                      zeroText: '点赞',
+                      icon: Icons.favorite_rounded,
+                      outlineIcon: Icons.favorite_border_rounded,
+                      activeColor: const Color(0xFFFF4D6D),
+                      iconSize: 16,
+                      onTap: onLike,
+                    ),
+                  ),
+                  InkWell(
+                    key: ValueKey('comment-${moment.id}'),
+                    onTap: onComment,
+                    borderRadius: BorderRadius.circular(999),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: palette.softChipBg,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.chat_bubble_outline_rounded,
+                            size: 15,
+                            color: palette.textSecondary,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            moment.comments.isEmpty
+                                ? '评论'
+                                : '${moment.comments.length}',
+                            style: TextStyle(
+                              color: palette.textSecondary,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (moment.comments.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                _CommentsPreview(
+                  moment: moment,
+                  viewer: viewer,
+                  onDelete: onDeleteComment,
+                ),
+              ],
             ],
           ),
         ),
@@ -2770,9 +2791,7 @@ class _MomentMediaGrid extends StatelessWidget {
     final columns = count == 1 ? 1 : (count == 2 || count == 4 ? 2 : 3);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final maxWidth = count == 1
-            ? (constraints.maxWidth * 0.80).clamp(0.0, 236.0)
-            : constraints.maxWidth;
+        final maxWidth = constraints.maxWidth;
         final radius = count == 1 ? 13.0 : 10.0;
         return Align(
           alignment: Alignment.centerLeft,
@@ -2784,6 +2803,7 @@ class _MomentMediaGrid extends StatelessWidget {
               physics: const NeverScrollableScrollPhysics(),
               gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: columns,
+                childAspectRatio: count == 1 ? 1.15 : 1,
                 crossAxisSpacing: 5,
                 mainAxisSpacing: 5,
               ),
@@ -3005,14 +3025,4 @@ class _CommentsPreviewState extends State<_CommentsPreview> {
       ),
     );
   }
-}
-
-String _formatMomentTime(DateTime time) {
-  final now = DateTime.now();
-  final difference = now.difference(time);
-  if (difference.inMinutes < 1) return '刚刚';
-  if (difference.inHours < 1) return '${difference.inMinutes} 分钟前';
-  if (difference.inDays < 1) return '${difference.inHours} 小时前';
-  if (time.year == now.year) return DateFormat('MM月dd日 HH:mm').format(time);
-  return DateFormat('yyyy年MM月dd日').format(time);
 }
