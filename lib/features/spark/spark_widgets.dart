@@ -394,23 +394,28 @@ class SparkMiniBadge extends StatelessWidget {
     if (spark.isWarn) {
       fg = const Color(0xFF0284C7);
       bg = const Color(0xFF38BDF8).withValues(alpha: dark ? 0.24 : 0.16);
-      label = '将断·${spark.days}天';
+      label = spark.level > 0 ? 'Lv.${spark.level}' : '';
     } else if (spark.isDecayed) {
       fg = const Color(0xFFE11D48);
       bg = const Color(0xFFF43F5E).withValues(alpha: dark ? 0.26 : 0.16);
-      label = '降Lv.${spark.level}';
+      label = spark.level > 0 ? 'Lv.${spark.level}' : '';
     } else if (spark.level == 0 && spark.isPending) {
       fg = dark ? theme.highlight : theme.primary;
       bg = theme.primary.withValues(alpha: dark ? 0.20 : 0.12);
-      label = '待点亮';
+      label = '';
     } else {
       fg = dark ? theme.highlight : theme.primary;
       bg = theme.primary.withValues(alpha: dark ? 0.24 : 0.14);
-      label = 'Lv.${spark.level}·${spark.days}天';
+      label = 'Lv.${spark.level}';
     }
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(4, 1.5, 6.5, 1.5),
+      padding: EdgeInsets.fromLTRB(
+        4,
+        1.5,
+        label.isEmpty ? 4 : 6.5,
+        1.5,
+      ),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(999),
@@ -426,16 +431,18 @@ class SparkMiniBadge extends StatelessWidget {
             skinOverride: skin,
             animateInTests: animateInTests,
           ),
-          const SizedBox(width: 2.5),
-          Text(
-            label,
-            style: TextStyle(
-              color: fg,
-              fontSize: 10.5,
-              fontWeight: FontWeight.w800,
-              height: 1.15,
+          if (label.isNotEmpty) ...[
+            const SizedBox(width: 2.5),
+            Text(
+              label,
+              style: TextStyle(
+                color: fg,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w800,
+                height: 1.15,
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
