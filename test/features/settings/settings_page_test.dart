@@ -47,6 +47,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(
+      tester.getTopLeft(find.text('外观与通知')).dy,
+      lessThan(tester.getTopLeft(find.text('隐私与安全')).dy),
+    );
     expect(find.text('隐私模式'), findsOneWidget);
     expect(find.text('位置信息'), findsOneWidget);
     expect(find.text('通知'), findsOneWidget);

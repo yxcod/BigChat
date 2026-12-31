@@ -332,216 +332,6 @@ class _SettingsPageState extends State<SettingsPage> {
                   Padding(
                     padding: sectionLabelPad,
                     child: Text(
-                      '隐私与安全',
-                      style: TextStyle(
-                        color: palette.textSecondary,
-                        fontSize: compact ? 12 : 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  JadeGlassCard(
-                    radius: 20,
-                    child: Material(
-                      color: Colors.transparent,
-                      child: Column(
-                        children: [
-                          _SettingsSwitchTile(
-                            key: const Key('privacy_mode_switch'),
-                            title: '隐私模式',
-                            icon: Icons.shield_outlined,
-                            iconBg: palette.emeraldTileBg,
-                            iconColor: palette.accentIcon,
-                            textPrimary: palette.textPrimary,
-                            isDark: palette.isDark,
-                            compact: compact,
-                            iconBoxSize: iconBoxSize,
-                            iconSize: iconSize,
-                            iconRadius: iconRadius,
-                            titleSize: titleSize,
-                            value: _settings.privacyMode,
-                            onChanged: _setPrivacyMode,
-                          ),
-                          Divider(
-                            height: 1,
-                            indent: dividerIndent,
-                            endIndent: 16,
-                            color: palette.divider,
-                          ),
-                          ListTile(
-                            key: const Key('privacy_settings_entry'),
-                            dense: compact,
-                            visualDensity: density,
-                            horizontalTitleGap: compact ? 12 : 14,
-                            contentPadding: rowPadding,
-                            leading: JadeGlassIconBox(
-                              icon: Icons.tune_rounded,
-                              background: palette.tealTileBg,
-                              color: palette.tealIcon,
-                              size: iconBoxSize,
-                              iconSize: iconSize,
-                              radius: iconRadius,
-                            ),
-                            title: Text(
-                              '隐私参数设置',
-                              style: TextStyle(
-                                color: palette.textPrimary,
-                                fontSize: titleSize,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            subtitle: Padding(
-                              padding: EdgeInsets.only(top: compact ? 0 : 2),
-                              child: Text(
-                                '消息销毁时间与计算器解锁',
-                                style: TextStyle(
-                                  color: palette.textSecondary,
-                                  fontSize: subtitleSize,
-                                ),
-                              ),
-                            ),
-                            trailing: Icon(
-                              Icons.chevron_right_rounded,
-                              color: palette.textSecondary,
-                              size: compact ? 20 : 22,
-                            ),
-                            onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => const PrivacySettingsPage(),
-                              ),
-                            ),
-                          ),
-                          Divider(
-                            height: 1,
-                            indent: dividerIndent,
-                            endIndent: 16,
-                            color: palette.divider,
-                          ),
-                          ListTile(
-                            key: const Key('drive_lock_settings'),
-                            dense: compact,
-                            visualDensity: density,
-                            horizontalTitleGap: compact ? 12 : 14,
-                            contentPadding: rowPadding,
-                            leading: JadeGlassIconBox(
-                              icon: Icons.pattern_rounded,
-                              background: palette.tealTileBg,
-                              color: palette.tealIcon,
-                              size: iconBoxSize,
-                              iconSize: iconSize,
-                              radius: iconRadius,
-                            ),
-                            title: Text(
-                              '私人云盘手势密码',
-                              style: TextStyle(
-                                color: palette.textPrimary,
-                                fontSize: titleSize,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            subtitle: Padding(
-                              padding: EdgeInsets.only(top: compact ? 0 : 2),
-                              child: Text(
-                                '开启、重置或关闭手势密码',
-                                style: TextStyle(
-                                  color: palette.textSecondary,
-                                  fontSize: subtitleSize,
-                                ),
-                              ),
-                            ),
-                            trailing: Icon(
-                              Icons.chevron_right_rounded,
-                              color: palette.textSecondary,
-                              size: compact ? 20 : 22,
-                            ),
-                            onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => const DriveLockSettingsPage(),
-                              ),
-                            ),
-                          ),
-                          Divider(
-                            height: 1,
-                            indent: dividerIndent,
-                            endIndent: 16,
-                            color: palette.divider,
-                          ),
-                          _SettingsSwitchTile(
-                            key: const Key('location_enabled_switch'),
-                            title: '位置信息',
-                            icon: Icons.location_on_outlined,
-                            iconBg: palette.jadeTileBg,
-                            iconColor: palette.jadeIcon,
-                            textPrimary: palette.textPrimary,
-                            isDark: palette.isDark,
-                            compact: compact,
-                            iconBoxSize: iconBoxSize,
-                            iconSize: iconSize,
-                            iconRadius: iconRadius,
-                            titleSize: titleSize,
-                            value: _settings.locationEnabled,
-                            onChanged: _setLocationEnabled,
-                          ),
-                          Divider(
-                            height: 1,
-                            indent: dividerIndent,
-                            endIndent: 16,
-                            color: palette.divider,
-                          ),
-                          ListTile(
-                            key: const Key('blacklist_settings_entry'),
-                            dense: compact,
-                            visualDensity: density,
-                            horizontalTitleGap: compact ? 12 : 14,
-                            contentPadding: rowPadding,
-                            leading: JadeGlassIconBox(
-                              icon: Icons.block_rounded,
-                              background: palette.slateTileBg,
-                              color: palette.slateIcon,
-                              size: iconBoxSize,
-                              iconSize: iconSize,
-                              radius: iconRadius,
-                            ),
-                            title: Text(
-                              '黑名单管理',
-                              style: TextStyle(
-                                color: palette.textPrimary,
-                                fontSize: titleSize,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            subtitle: Padding(
-                              padding: EdgeInsets.only(top: compact ? 0 : 2),
-                              child: Text(
-                                '管理已限制联系的用户',
-                                style: TextStyle(
-                                  color: palette.textSecondary,
-                                  fontSize: subtitleSize,
-                                ),
-                              ),
-                            ),
-                            trailing: Icon(
-                              Icons.chevron_right_rounded,
-                              color: palette.textSecondary,
-                              size: compact ? 20 : 22,
-                            ),
-                            onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => const BlacklistPage(),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  SizedBox(height: sectionGap),
-                  Padding(
-                    padding: sectionLabelPad,
-                    child: Text(
                       '外观与通知',
                       style: TextStyle(
                         color: palette.textSecondary,
@@ -879,6 +669,216 @@ class _SettingsPageState extends State<SettingsPage> {
                                 );
                               },
                             ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  SizedBox(height: sectionGap),
+                  Padding(
+                    padding: sectionLabelPad,
+                    child: Text(
+                      '隐私与安全',
+                      style: TextStyle(
+                        color: palette.textSecondary,
+                        fontSize: compact ? 12 : 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  JadeGlassCard(
+                    radius: 20,
+                    child: Material(
+                      color: Colors.transparent,
+                      child: Column(
+                        children: [
+                          _SettingsSwitchTile(
+                            key: const Key('privacy_mode_switch'),
+                            title: '隐私模式',
+                            icon: Icons.shield_outlined,
+                            iconBg: palette.emeraldTileBg,
+                            iconColor: palette.accentIcon,
+                            textPrimary: palette.textPrimary,
+                            isDark: palette.isDark,
+                            compact: compact,
+                            iconBoxSize: iconBoxSize,
+                            iconSize: iconSize,
+                            iconRadius: iconRadius,
+                            titleSize: titleSize,
+                            value: _settings.privacyMode,
+                            onChanged: _setPrivacyMode,
+                          ),
+                          Divider(
+                            height: 1,
+                            indent: dividerIndent,
+                            endIndent: 16,
+                            color: palette.divider,
+                          ),
+                          ListTile(
+                            key: const Key('privacy_settings_entry'),
+                            dense: compact,
+                            visualDensity: density,
+                            horizontalTitleGap: compact ? 12 : 14,
+                            contentPadding: rowPadding,
+                            leading: JadeGlassIconBox(
+                              icon: Icons.tune_rounded,
+                              background: palette.tealTileBg,
+                              color: palette.tealIcon,
+                              size: iconBoxSize,
+                              iconSize: iconSize,
+                              radius: iconRadius,
+                            ),
+                            title: Text(
+                              '隐私参数设置',
+                              style: TextStyle(
+                                color: palette.textPrimary,
+                                fontSize: titleSize,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            subtitle: Padding(
+                              padding: EdgeInsets.only(top: compact ? 0 : 2),
+                              child: Text(
+                                '消息销毁时间与计算器解锁',
+                                style: TextStyle(
+                                  color: palette.textSecondary,
+                                  fontSize: subtitleSize,
+                                ),
+                              ),
+                            ),
+                            trailing: Icon(
+                              Icons.chevron_right_rounded,
+                              color: palette.textSecondary,
+                              size: compact ? 20 : 22,
+                            ),
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const PrivacySettingsPage(),
+                              ),
+                            ),
+                          ),
+                          Divider(
+                            height: 1,
+                            indent: dividerIndent,
+                            endIndent: 16,
+                            color: palette.divider,
+                          ),
+                          ListTile(
+                            key: const Key('drive_lock_settings'),
+                            dense: compact,
+                            visualDensity: density,
+                            horizontalTitleGap: compact ? 12 : 14,
+                            contentPadding: rowPadding,
+                            leading: JadeGlassIconBox(
+                              icon: Icons.pattern_rounded,
+                              background: palette.tealTileBg,
+                              color: palette.tealIcon,
+                              size: iconBoxSize,
+                              iconSize: iconSize,
+                              radius: iconRadius,
+                            ),
+                            title: Text(
+                              '私人云盘手势密码',
+                              style: TextStyle(
+                                color: palette.textPrimary,
+                                fontSize: titleSize,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            subtitle: Padding(
+                              padding: EdgeInsets.only(top: compact ? 0 : 2),
+                              child: Text(
+                                '开启、重置或关闭手势密码',
+                                style: TextStyle(
+                                  color: palette.textSecondary,
+                                  fontSize: subtitleSize,
+                                ),
+                              ),
+                            ),
+                            trailing: Icon(
+                              Icons.chevron_right_rounded,
+                              color: palette.textSecondary,
+                              size: compact ? 20 : 22,
+                            ),
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const DriveLockSettingsPage(),
+                              ),
+                            ),
+                          ),
+                          Divider(
+                            height: 1,
+                            indent: dividerIndent,
+                            endIndent: 16,
+                            color: palette.divider,
+                          ),
+                          _SettingsSwitchTile(
+                            key: const Key('location_enabled_switch'),
+                            title: '位置信息',
+                            icon: Icons.location_on_outlined,
+                            iconBg: palette.jadeTileBg,
+                            iconColor: palette.jadeIcon,
+                            textPrimary: palette.textPrimary,
+                            isDark: palette.isDark,
+                            compact: compact,
+                            iconBoxSize: iconBoxSize,
+                            iconSize: iconSize,
+                            iconRadius: iconRadius,
+                            titleSize: titleSize,
+                            value: _settings.locationEnabled,
+                            onChanged: _setLocationEnabled,
+                          ),
+                          Divider(
+                            height: 1,
+                            indent: dividerIndent,
+                            endIndent: 16,
+                            color: palette.divider,
+                          ),
+                          ListTile(
+                            key: const Key('blacklist_settings_entry'),
+                            dense: compact,
+                            visualDensity: density,
+                            horizontalTitleGap: compact ? 12 : 14,
+                            contentPadding: rowPadding,
+                            leading: JadeGlassIconBox(
+                              icon: Icons.block_rounded,
+                              background: palette.slateTileBg,
+                              color: palette.slateIcon,
+                              size: iconBoxSize,
+                              iconSize: iconSize,
+                              radius: iconRadius,
+                            ),
+                            title: Text(
+                              '黑名单管理',
+                              style: TextStyle(
+                                color: palette.textPrimary,
+                                fontSize: titleSize,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            subtitle: Padding(
+                              padding: EdgeInsets.only(top: compact ? 0 : 2),
+                              child: Text(
+                                '管理已限制联系的用户',
+                                style: TextStyle(
+                                  color: palette.textSecondary,
+                                  fontSize: subtitleSize,
+                                ),
+                              ),
+                            ),
+                            trailing: Icon(
+                              Icons.chevron_right_rounded,
+                              color: palette.textSecondary,
+                              size: compact ? 20 : 22,
+                            ),
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const BlacklistPage(),
+                              ),
+                            ),
+                          ),
                         ],
                       ),
                     ),
