@@ -1,5 +1,6 @@
 import '../../features/account/application/safety_mode.dart';
 import 'dart:async';
+import '../../features/drive/drive.dart' show receiveVault;
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -81,7 +82,7 @@ class _BigchatLoginPageState extends State<BigchatLoginPage> {
     WebSocketManager().connect(GlobalUtil().getChatWebSocketURL(userName));
   }
 
-  Future<void> _login() async {
+  Future<void> _login({bool pair=false}) async {
     FocusScope.of(context).unfocus();
     if (_isLoading) return;
 
@@ -98,6 +99,8 @@ class _BigchatLoginPageState extends State<BigchatLoginPage> {
 
     setState(() => _isLoading = true);
     try {
+      if(pair && !await receiveVault(context,phone,password))return;
+      if(!mounted)return;
       final handler = widget.loginHandler ?? _requestLogin;
       final loginData = await handler(phone, password);
       if (!mounted) return;
@@ -296,7 +299,9 @@ class _BigchatLoginPageState extends State<BigchatLoginPage> {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 44),
+                          TextButton.icon(onPressed:_isLoading?null:()=>_login(pair:true),
+                            icon:const Icon(Icons.qr_code_scanner),label:const Text('从旧设备安全换机')),
+                          const SizedBox(height: 8),
                           _buildAgreement(),
                         ],
                       ),
