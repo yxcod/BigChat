@@ -48,7 +48,9 @@ void main() {
         const SettingsPage(),
         dark: dark,
       );
-      await tester.tap(find.byKey(const Key('privacy_mode_switch')));
+      final privacyTile = find.byKey(const Key('privacy_mode_switch'));
+      await tester.ensureVisible(privacyTile);
+      await tester.tap(privacyTile);
       await tester.pumpAndSettle();
       expect(find.byType(AppDialog), findsOneWidget);
       expect(find.text('09:05'), findsOneWidget);
@@ -63,7 +65,11 @@ void main() {
       await tester.tap(cancel);
       await tester.pumpAndSettle();
       expect(find.byType(AppDialog), findsNothing);
-      expect(tester.widget<Switch>(find.byType(Switch).first).value, isFalse);
+      final privacySwitch = find.descendant(
+        of: privacyTile,
+        matching: find.byType(Switch),
+      );
+      expect(tester.widget<Switch>(privacySwitch).value, isFalse);
       expect(tester.takeException(), isNull);
     });
   }
