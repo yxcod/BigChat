@@ -269,8 +269,10 @@ class _Chat extends State<CircleChat> {
   late final api = _Api(widget.group, widget.peer);
   final visible = <int, int>{};
   final data = ValueNotifier<Data>({});
+  final memberLevels = ValueNotifier<Map<String, int>>({});
   Timer? periodic, debounce;
-  bool busy = false, again = false;
+  bool busy = false, again = false, _loadingLevels = false;
+  DateTime? _lastLevelSync;
   int generation = 0;
   @override
   void initState() {
@@ -289,7 +291,36 @@ class _Chat extends State<CircleChat> {
     periodic?.cancel();
     debounce?.cancel();
     data.dispose();
+    memberLevels.dispose();
     super.dispose();
+  }
+
+  Future<void> _syncLevels({bool force = false}) async {
+    if (!mounted || api.group == null || _loadingLevels) return;
+    if (!force &&
+        _lastLevelSync != null &&
+        DateTime.now().difference(_lastLevelSync!) <
+            const Duration(seconds: 60)) {
+      return;
+    }
+    _loadingLevels = true;
+    try {
+      final r = await api.call('rank');
+      if (!mounted) return;
+      final map = <String, int>{};
+      for (final u in _rows(r['users'])) {
+        final acc = u['account']?.toString() ?? '';
+        if (acc.isEmpty) continue;
+        final xp = (u['xp'] as num?)?.toInt() ?? 0;
+        map[acc] = 1 + xp ~/ 100;
+      }
+      _lastLevelSync = DateTime.now();
+      memberLevels.value = map;
+    } catch (_) {
+      // Non-critical decoration; keep previous cached levels if rank fails.
+    } finally {
+      _loadingLevels = false;
+    }
   }
 
   Future<void> sync() async {
@@ -314,7 +345,10 @@ class _Chat extends State<CircleChat> {
       final r = await api.call('sync', {
         'ids': visible.keys.take(100).toList(),
       });
-      if (mounted && seq == generation) data.value = r;
+      if (mounted && seq == generation) {
+        data.value = r;
+        if (api.group != null) unawaited(_syncLevels());
+      }
     } catch (_) {
       if (mounted && seq == generation) data.value = {};
     } finally {
@@ -333,11 +367,155 @@ class _Chat extends State<CircleChat> {
         builder: (_) => _Desk(api, widget.announce, initial: item),
       ),
     );
-    if (mounted) sync();
+    if (mounted) {
+      sync();
+      if (api.group != null) unawaited(_syncLevels(force: true));
+    }
   }
 
   @override
   Widget build(BuildContext c) => widget.child;
+}
+
+/// Sculpted tiered group-activity level badge displayed alongside a member's
+/// name in group chat. Tapping opens the group's Sign-in & Honor screen.
+class CircleMemberLevelBadge extends StatelessWidget {
+  const CircleMemberLevelBadge({
+    super.key,
+    required this.account,
+    this.margin = EdgeInsets.zero,
+  });
+
+  final String? account;
+  final EdgeInsetsGeometry margin;
+
+  static (String title, IconData icon, List<Color> colors, Color border)
+  tierForLevel(int level) {
+    if (level >= 20) {
+      return (
+        '传说',
+        Icons.workspace_premium_rounded,
+        const [Color(0xFF312E81), Color(0xFF7C3AED), Color(0xFFF59E0B)],
+        const Color(0xDDFDE047),
+      );
+    }
+    if (level >= 10) {
+      return (
+        '璀璨',
+        Icons.diamond_rounded,
+        const [Color(0xFFF59E0B), Color(0xFFEA580C)],
+        const Color(0xCCFEF08A),
+      );
+    }
+    if (level >= 6) {
+      return (
+        '星耀',
+        Icons.auto_awesome_rounded,
+        const [Color(0xFF7C3AED), Color(0xFFEC4899)],
+        const Color(0x99FFFFFF),
+      );
+    }
+    if (level >= 3) {
+      return (
+        '活跃',
+        Icons.bolt_rounded,
+        const [Color(0xFF2563EB), Color(0xFF06B6D4)],
+        const Color(0x99FFFFFF),
+      );
+    }
+    return (
+      level >= 2 ? '萌新' : '初见',
+      Icons.eco_rounded,
+      const [Color(0xFF14B8A6), Color(0xFF0EA5E9)],
+      const Color(0x88FFFFFF),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final uid = account?.trim() ?? '';
+    if (uid.isEmpty) return const SizedBox.shrink();
+    final chat = context.findAncestorStateOfType<_Chat>();
+    if (chat == null || chat.api.group == null) return const SizedBox.shrink();
+    final motif = ShopSkin.of(context).spec.ambientMotif;
+    final double radius = switch (motif) {
+      ShopAmbientMotif.quantumOrbit => 5.0,
+      ShopAmbientMotif.silverAurora => 6.5,
+      _ => 999.0,
+    };
+
+    return ValueListenableBuilder<Map<String, int>>(
+      valueListenable: chat.memberLevels,
+      builder: (context, levels, _) {
+        final level = levels[uid];
+        if (level == null || level <= 0) return const SizedBox.shrink();
+        final (title, icon, colors, border) = tierForLevel(level);
+        return Padding(
+          padding: margin,
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(radius),
+            child: InkWell(
+              key: ValueKey('circle_level_badge_$uid'),
+              borderRadius: BorderRadius.circular(radius),
+              onTap: () => chat.open(const {'kind': 'rank'}),
+              child: Ink(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 1.5,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(radius),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: colors,
+                  ),
+                  border: Border.all(
+                    color: motif == ShopAmbientMotif.quantumOrbit
+                        ? const Color(0xCC22D3EE)
+                        : border,
+                    width: 0.75,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: colors.first.withValues(alpha: 0.28),
+                      blurRadius: 6,
+                      offset: const Offset(0, 1.5),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      icon,
+                      size: 10.5,
+                      color: level >= 20
+                          ? const Color(0xFFFEF08A)
+                          : Colors.white,
+                    ),
+                    const SizedBox(width: 2.5),
+                    Text(
+                      'Lv.$level $title',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        height: 1.15,
+                        letterSpacing: 0.15,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
 }
 
 /// Minimalist floating announcement strip shown at the top of a group chat
