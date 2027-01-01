@@ -300,8 +300,28 @@ void main() {
             ? '发布图文公告'
             : '发起$game',
       );
-      if (i == 1) await tap(t, '大冒险');
-      if (i == 0 || i == 1 || i == 7) {
+      if (i == 1) {
+        final dareBtn = find.byKey(const ValueKey('truth_mode_大冒险'));
+        await t.ensureVisible(dareBtn);
+        await t.pumpAndSettle();
+        await t.tap(dareBtn);
+        await t.pumpAndSettle();
+        final clearBtn = find.byKey(const ValueKey('truth_clear_all'));
+        await t.ensureVisible(clearBtn);
+        await t.pumpAndSettle();
+        await t.tap(clearBtn);
+        await t.pumpAndSettle();
+        final input = find.byKey(const ValueKey('truth_option_input'));
+        final addBtn = find.byKey(const ValueKey('truth_add_button'));
+        await t.ensureVisible(input);
+        await t.pumpAndSettle();
+        for (final item in const ['第一项', '第二项', '第三项']) {
+          await t.enterText(input, item);
+          await t.tap(addBtn);
+          await t.pumpAndSettle();
+        }
+      }
+      if (i == 0 || i == 7) {
         await t.enterText(find.byType(TextField).first, '第一项\n第二项\n第三项');
       }
       if (i >= 3 && i <= 6) {
@@ -318,7 +338,7 @@ void main() {
       }
       await tap(t, switch (i) {
         0 || 7 => '转一下',
-        1 => '抽一张',
+        1 => '抽一张大冒险',
         2 => '掷骰子',
         _ => '发布到群互动',
       });
@@ -398,6 +418,84 @@ void main() {
     await t.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('circle_notice_banner')), findsNothing);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('真心话大冒险方案A：模式独立题池、主题题包、单行添题、删除与题卡编辑', (t) async {
+    await host(t, 0);
+    await tap(t, '群互动');
+    await tap(t, '真心话大冒险');
+    await tap(t, '发起真心话大冒险');
+
+    // 默认真心话 4 张
+    expect(find.text('4 / 12 张'), findsOneWidget);
+    expect(find.text('最近一次笑到停不下来是因为什么？'), findsOneWidget);
+
+    // 切换主题题包「走心八卦」
+    await tap(t, '走心八卦');
+    expect(find.text('手机里最舍不得删的一张照片是什么？'), findsOneWidget);
+    expect(find.text('最近一次笑到停不下来是因为什么？'), findsNothing);
+
+    // 删除第 1 张牌
+    final removeFirst = find.byKey(const ValueKey('truth_card_remove_0'));
+    await t.ensureVisible(removeFirst);
+    await t.pumpAndSettle();
+    await t.tap(removeFirst);
+    await t.pumpAndSettle();
+    expect(find.text('3 / 12 张'), findsOneWidget);
+
+    // 切换大冒险（独立保留 4 张），再切回真心话仍为 3 张
+    final dareTab = find.byKey(const ValueKey('truth_mode_大冒险'));
+    await t.ensureVisible(dareTab);
+    await t.pumpAndSettle();
+    await t.tap(dareTab);
+    await t.pumpAndSettle();
+    expect(find.text('4 / 12 张'), findsOneWidget);
+    expect(find.text('真心话 · 3张'), findsOneWidget);
+    expect(find.text('大冒险 · 4张'), findsOneWidget);
+
+    // 清空大冒险并拦截提交
+    final clearBtn = find.byKey(const ValueKey('truth_clear_all'));
+    await t.ensureVisible(clearBtn);
+    await t.pumpAndSettle();
+    await t.tap(clearBtn);
+    await t.pumpAndSettle();
+    expect(find.text('0 / 12 张'), findsOneWidget);
+    await tap(t, '抽一张大冒险');
+    expect(calls.any((b) => b['op'] == 'create'), isFalse);
+
+    // 单行添题 + 防重 + 点击编辑题卡
+    final input = find.byKey(const ValueKey('truth_option_input'));
+    final addBtn = find.byKey(const ValueKey('truth_add_button'));
+    await t.ensureVisible(input);
+    await t.pumpAndSettle();
+    await t.enterText(input, '清唱五秒钟');
+    await t.tap(addBtn);
+    await t.pumpAndSettle();
+    await t.enterText(input, '清唱五秒钟');
+    await t.tap(addBtn);
+    await t.pumpAndSettle();
+    expect(find.text('1 / 12 张'), findsOneWidget);
+
+    await t.enterText(input, '发个语音表情');
+    await t.tap(addBtn);
+    await t.pumpAndSettle();
+    expect(find.text('2 / 12 张'), findsOneWidget);
+
+    await tap(t, '发个语音表情');
+    await t.enterText(
+      find.byKey(const ValueKey('truth_edit_dialog_input')),
+      '用播音腔夸群主一句',
+    );
+    await tap(t, '保存');
+    expect(find.text('用播音腔夸群主一句'), findsOneWidget);
+    expect(find.text('发个语音表情'), findsNothing);
+
+    await tap(t, '抽一张大冒险');
+    expect(calls.any((b) => b['op'] == 'create' && b['kind'] == 'truth'), isTrue);
+    expect(saved['mode'], '大冒险');
+    expect(saved['options'], ['清唱五秒钟', '用播音腔夸群主一句']);
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());
   });

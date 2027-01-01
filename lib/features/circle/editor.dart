@@ -2,8 +2,55 @@ part of 'circle.dart';
 
 const _prompts = {
   '幸运转盘': ['火锅', '烤肉', '披萨', '寿司', '面馆', '家常菜'],
-  '真心话': ['最近一次笑到停不下来是因为什么？', '小时候最想成为什么人？', '哪件小事会让你特别开心？', '如果能去任何地方，你想去哪？'],
-  '大冒险': ['用三个表情讲一个故事', '模仿一种动物的叫声', '给群友送一句押韵的祝福', '用播音腔朗读上一条消息'],
+  '真心话': ['最近一次笑到停不下来是因为什么？', '小时候最想成为什么人？', '哪件小事会让你特别开心？', '如果能立刻飞去任何地方，你想去哪？'],
+  '大冒险': ['用三个表情符号在群里讲一个故事', '模仿一种动物的叫声发语音到群里', '给群友送一句押韵的彩虹屁祝福', '用播音腔朗读上一条群消息'],
+};
+
+const _truthPacks = <String, List<(String, IconData, List<String>)>>{
+  '真心话': [
+    (
+      '破冰暖场',
+      Icons.local_fire_department_rounded,
+      ['最近一次笑到停不下来是因为什么？', '小时候最想成为什么人？', '哪件小事会让你特别开心？', '如果能立刻飞去任何地方，你想去哪？'],
+    ),
+    (
+      '走心八卦',
+      Icons.favorite_rounded,
+      ['手机里最舍不得删的一张照片是什么？', '做过最冲动但最不后悔的一件事？', '如果能回到三年前，最想对自己说什么？', '最近一次被一个人暖到是什么时候？'],
+    ),
+    (
+      '社死糗事',
+      Icons.sentiment_very_satisfied_rounded,
+      ['发错群最尴尬的一次消息是什么？', '当众叫错人名字或认错人的名场面？', '小时候干过最离谱的一件调皮事？', '有没有哪次装懂结果当场翻车？'],
+    ),
+    (
+      '职场吐槽',
+      Icons.work_outline_rounded,
+      ['如果明天突然不用上班，第一件事干嘛？', '听过最离谱的一句“画大饼”是什么？', '上班摸鱼时最常干的一件事？', '最想和哪位同事互换一天身份？'],
+    ),
+  ],
+  '大冒险': [
+    (
+      '社牛演技',
+      Icons.theater_comedy_rounded,
+      ['用三个表情符号在群里讲一个故事', '模仿一种动物的叫声发语音到群里', '给群友送一句押韵的彩虹屁祝福', '用播音腔朗读上一条群消息'],
+    ),
+    (
+      '声音挑战',
+      Icons.mic_rounded,
+      ['用夹子音说一句“大家辛苦啦”发语音', '清唱 5 秒最近单曲循环的一首歌', '用方言念一段今天看到的趣闻', '深情朗诵一句外卖评价发语音'],
+    ),
+    (
+      '群聊整活',
+      Icons.forum_rounded,
+      ['把群昵称改成群友投票决定的称号 10 分钟', '晒出手机最近使用过的 3 个表情包', '用倒装句连续回复接下来的 3 条群消息', '拍一张手边离你最近的物品发到群里'],
+    ),
+    (
+      '豪爽惩罚',
+      Icons.card_giftcard_rounded,
+      ['发一个拼手气小红包给群友沾沾喜气', '点名夸奖群里上一位发言的朋友 3 个优点', '给下一次群聚餐承包第一轮饮料', '手写一张“今天也很棒”纸条拍照发群'],
+    ),
+  ],
 };
 
 class _Editor extends StatefulWidget {
@@ -18,6 +65,10 @@ class _Editor extends StatefulWidget {
 class _EditorState extends State<_Editor> {
   final title = TextEditingController(), body = TextEditingController();
   final options = <String, TextEditingController>{};
+  final TextEditingController _truthInput = TextEditingController();
+  final FocusNode _truthFocus = FocusNode();
+  late Map<String, List<String>> _truthDecks;
+  int _truthPreviewIdx = 0;
   String get k => widget.kind;
   late String mode = widget.seed?['mode'] ?? (k == 'wheel' ? '幸运转盘' : '真心话');
   bool busy = false, anonymous = false, multi = false;
@@ -36,16 +87,161 @@ class _EditorState extends State<_Editor> {
     if (widget.seed?['options'] != null) {
       options[mode]!.text = widget.seed!['options'].join('\n');
     }
+    _truthDecks = {
+      '真心话': List<String>.from(_truthPacks['真心话']!.first.$3),
+      '大冒险': List<String>.from(_truthPacks['大冒险']!.first.$3),
+    };
+    final seedTruth = widget.seed?['options'];
+    if (k == 'truth' && seedTruth is List && seedTruth.isNotEmpty) {
+      final seen = <String>{};
+      final cleaned = [
+        for (final raw in seedTruth)
+          if (raw.toString().trim().isNotEmpty &&
+              seen.add(raw.toString().trim()))
+            raw.toString().trim(),
+      ].take(12).toList();
+      if (cleaned.isNotEmpty && _truthDecks.containsKey(mode)) {
+        _truthDecks[mode] = cleaned;
+      }
+    }
   }
 
   @override
   void dispose() {
     title.dispose();
     body.dispose();
+    _truthInput.dispose();
+    _truthFocus.dispose();
     for (final t in options.values) {
       t.dispose();
     }
     super.dispose();
+  }
+
+  List<String> get _currentTruthDeck =>
+      _truthDecks[mode] ?? _truthDecks['真心话']!;
+
+  int get _activeTruthPackIndex {
+    final packs = _truthPacks[mode] ?? const [];
+    final current = _currentTruthDeck;
+    for (int i = 0; i < packs.length; i++) {
+      final tpl = packs[i].$3;
+      if (tpl.length == current.length) {
+        bool match = true;
+        for (int j = 0; j < tpl.length; j++) {
+          if (tpl[j] != current[j]) {
+            match = false;
+            break;
+          }
+        }
+        if (match) return i;
+      }
+    }
+    return -1;
+  }
+
+  void _switchTruthMode(String nextMode) {
+    if (mode == nextMode) return;
+    setState(() {
+      mode = nextMode;
+      _truthPreviewIdx = 0;
+    });
+    _truthInput.clear();
+  }
+
+  void _applyTruthPack(int index) {
+    final packs = _truthPacks[mode];
+    if (packs == null || index < 0 || index >= packs.length) return;
+    setState(() {
+      _truthDecks[mode] = List<String>.from(packs[index].$3);
+      _truthPreviewIdx = 0;
+    });
+    _truthInput.clear();
+  }
+
+  void _addTruthOption({bool silentIfEmpty = false}) {
+    final parts = _truthInput.text
+        .split('\n')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) {
+      if (!silentIfEmpty) _toast(context, '请输入要添加的题目');
+      return;
+    }
+    final deck = _currentTruthDeck;
+    int added = 0;
+    bool hitDup = false;
+    bool hitLimit = false;
+    for (final raw in parts) {
+      final text = raw.length > 180 ? raw.substring(0, 180) : raw;
+      if (deck.contains(text)) {
+        hitDup = true;
+        continue;
+      }
+      if (deck.length >= 12) {
+        hitLimit = true;
+        break;
+      }
+      deck.add(text);
+      added++;
+    }
+    if (added > 0) {
+      setState(() {
+        _truthPreviewIdx = deck.length - 1;
+      });
+      _truthInput.clear();
+    }
+    if (hitLimit) {
+      _toast(context, '最多支持 12 张题目牌');
+    } else if (added == 0 && hitDup) {
+      _toast(context, '这道题已经在牌堆里啦');
+    }
+  }
+
+  void _removeTruthOption(int index) {
+    final deck = _currentTruthDeck;
+    if (index < 0 || index >= deck.length) return;
+    setState(() {
+      deck.removeAt(index);
+      if (deck.isEmpty) {
+        _truthPreviewIdx = 0;
+      } else if (_truthPreviewIdx >= deck.length) {
+        _truthPreviewIdx = deck.length - 1;
+      }
+    });
+  }
+
+  Future<void> _editTruthOption(int index) async {
+    final deck = _currentTruthDeck;
+    if (index < 0 || index >= deck.length) return;
+    final edited = await showDialog<String>(
+      context: context,
+      builder: (ctx) => _TruthEditOptionDialog(
+        initialValue: deck[index],
+        badgeColor: _truthCardColor(index),
+        number: index + 1,
+        mode: mode,
+      ),
+    );
+    if (!mounted || edited == null) return;
+    if (edited.isEmpty) {
+      _toast(context, '题目内容不能为空');
+      return;
+    }
+    final normalized = edited.length > 180 ? edited.substring(0, 180) : edited;
+    for (int i = 0; i < deck.length; i++) {
+      if (i != index && deck[i] == normalized) {
+        _toast(context, '这道题已经在牌堆里啦');
+        return;
+      }
+    }
+    if (deck[index] != normalized) {
+      setState(() {
+        deck[index] = normalized;
+        _truthPreviewIdx = index;
+      });
+    }
   }
 
   Future<void> pickPhoto() async {
@@ -100,7 +296,21 @@ class _EditorState extends State<_Editor> {
       fields['body'] = body.text;
       if (photo != null) fields['image'] = photo!['id'];
     }
-    if (k == 'poll' || k == 'truth' || k == 'wheel') {
+    if (k == 'truth') {
+      if (_truthInput.text.trim().isNotEmpty) {
+        _addTruthOption(silentIfEmpty: true);
+      }
+      final deck = _currentTruthDeck;
+      if (deck.length < 2 ||
+          deck.length > 12 ||
+          deck.toSet().length != deck.length) {
+        _toast(context, '请至少准备 2 张不同题目牌（最多 12 张）');
+        return;
+      }
+      fields['options'] = List<String>.from(deck);
+      fields['mode'] = mode;
+    }
+    if (k == 'poll' || k == 'wheel') {
       final list = (k == 'poll' ? body : options[mode]!).text
           .split('\n')
           .map((e) => e.trim())
@@ -113,7 +323,6 @@ class _EditorState extends State<_Editor> {
         return;
       }
       fields['options'] = list;
-      if (k == 'truth') fields['mode'] = mode;
       if (k == 'poll') {
         fields['multi'] = multi;
         fields['anonymous'] = anonymous;
@@ -186,6 +395,564 @@ class _EditorState extends State<_Editor> {
     );
   }
 
+  Widget _buildTruthEditor(BuildContext c) {
+    final p = JadeGlassPalette.of(c);
+    final isDare = mode == '大冒险';
+    final modeStart = isDare
+        ? const Color(0xFFF59E0B)
+        : const Color(0xFFF43F5E);
+    final modeEnd = isDare
+        ? const Color(0xFFE11D48)
+        : const Color(0xFF9333EA);
+    final deck = _currentTruthDeck;
+    final packs = _truthPacks[mode] ?? const [];
+    final activePack = _activeTruthPackIndex;
+    final count = deck.length;
+    final ready = count >= 2;
+    final full = count >= 12;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Stage 0: Dual-mode segmented switch with independent counts
+        Container(
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: p.glassCardBg,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: modeStart.withValues(alpha: p.isDark ? 0.34 : 0.22),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: modeStart.withValues(alpha: p.isDark ? 0.14 : 0.08),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              for (final entry in const [
+                ('真心话', Icons.favorite_rounded, Color(0xFFF43F5E), Color(0xFF9333EA)),
+                ('大冒险', Icons.bolt_rounded, Color(0xFFF59E0B), Color(0xFFE11D48)),
+              ])
+                Expanded(
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      key: ValueKey('truth_mode_${entry.$1}'),
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () => _switchTruthMode(entry.$1),
+                      child: Ink(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 9,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          gradient: mode == entry.$1
+                              ? LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: [entry.$3, entry.$4],
+                                )
+                              : null,
+                          boxShadow: mode == entry.$1
+                              ? [
+                                  BoxShadow(
+                                    color: entry.$3.withValues(alpha: 0.30),
+                                    blurRadius: 10,
+                                    offset: const Offset(0, 3),
+                                  ),
+                                ]
+                              : null,
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                entry.$2,
+                                size: 15,
+                                color: mode == entry.$1
+                                    ? Colors.white
+                                    : entry.$3,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                '${entry.$1} · ${(_truthDecks[entry.$1] ?? const []).length}张',
+                                style: TextStyle(
+                                  color: mode == entry.$1
+                                      ? Colors.white
+                                      : p.textPrimary,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+
+        // Stage 1: Real-time 3D card deck preview card
+        _Panel(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '实时牌堆预览',
+                        style: TextStyle(
+                          color: p.textSecondary,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      key: const ValueKey('truth_count_badge'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(999),
+                        color: ready
+                            ? modeStart.withValues(alpha: p.isDark ? 0.24 : 0.13)
+                            : p.dangerFg.withValues(
+                                alpha: p.isDark ? 0.22 : 0.12,
+                              ),
+                        border: Border.all(
+                          color: ready
+                              ? modeStart.withValues(
+                                  alpha: p.isDark ? 0.40 : 0.24,
+                                )
+                              : p.dangerFg.withValues(alpha: 0.30),
+                        ),
+                      ),
+                      child: Text(
+                        '$count / 12 张',
+                        style: TextStyle(
+                          color: ready ? modeStart : p.dangerFg,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                _TruthDeckPreview(
+                  mode: mode,
+                  options: deck,
+                  previewIndex: _truthPreviewIdx,
+                  onTapCard: () {
+                    if (deck.length > 1) {
+                      setState(() {
+                        _truthPreviewIdx = (_truthPreviewIdx + 1) % deck.length;
+                      });
+                    }
+                  },
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  ready
+                      ? '点卡面可翻看下一张 · 增删题目实时同步'
+                      : '至少准备 2 张题目牌后即可抽牌',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: ready ? p.textSecondary : p.dangerFg,
+                    fontSize: 12,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+
+        // Stage 2: Horizontal theme question packs strip
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          clipBehavior: Clip.none,
+          child: Row(
+            children: [
+              for (int i = 0; i < packs.length; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    key: ValueKey('truth_pack_$i'),
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: () => _applyTruthPack(i),
+                    child: Ink(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(999),
+                        gradient: activePack == i
+                            ? LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [modeStart, modeEnd],
+                              )
+                            : null,
+                        color: activePack == i ? null : p.glassCardBg,
+                        border: Border.all(
+                          color: activePack == i
+                              ? Colors.transparent
+                              : p.glassCardBorder,
+                        ),
+                        boxShadow: activePack == i
+                            ? [
+                                BoxShadow(
+                                  color: modeStart.withValues(alpha: 0.28),
+                                  blurRadius: 10,
+                                  offset: const Offset(0, 3),
+                                ),
+                              ]
+                            : null,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            packs[i].$2,
+                            size: 14.5,
+                            color: activePack == i ? Colors.white : modeStart,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            packs[i].$1,
+                            style: TextStyle(
+                              color: activePack == i
+                                  ? Colors.white
+                                  : p.textPrimary,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // Stage 3: Single-line input + numbered full-sentence question cards
+        _Panel(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('truth_option_input'),
+                        controller: _truthInput,
+                        focusNode: _truthFocus,
+                        enabled: !full,
+                        textInputAction: TextInputAction.done,
+                        style: TextStyle(color: p.textPrimary, fontSize: 14),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          hintText: full
+                              ? '已达上限 12 张'
+                              : '写一句新的$mode题目…',
+                          hintStyle: TextStyle(
+                            color: p.textSecondary,
+                            fontSize: 13.5,
+                          ),
+                          filled: true,
+                          fillColor: p.softChipBg,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 13,
+                            vertical: 11,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: BorderSide(color: p.softChipBorder),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: BorderSide(color: p.softChipBorder),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: BorderSide(
+                              color: modeStart,
+                              width: 1.5,
+                            ),
+                          ),
+                        ),
+                        onSubmitted: (_) => _addTruthOption(),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        key: const ValueKey('truth_add_button'),
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: full ? null : () => _addTruthOption(),
+                        child: Ink(
+                          height: 42,
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(14),
+                            gradient: full
+                                ? null
+                                : LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [modeStart, modeEnd],
+                                  ),
+                            color: full ? p.softChipBg : null,
+                            boxShadow: full
+                                ? null
+                                : [
+                                    BoxShadow(
+                                      color: modeStart.withValues(alpha: 0.28),
+                                      blurRadius: 10,
+                                      offset: const Offset(0, 3),
+                                    ),
+                                  ],
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.add_rounded,
+                                size: 18,
+                                color: full ? p.textSecondary : Colors.white,
+                              ),
+                              const SizedBox(width: 2),
+                              Text(
+                                '添加',
+                                style: TextStyle(
+                                  color: full ? p.textSecondary : Colors.white,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (deck.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 18,
+                    ),
+                    decoration: BoxDecoration(
+                      color: p.softChipBg.withValues(alpha: 0.65),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: p.softChipBorder),
+                    ),
+                    child: Column(
+                      children: [
+                        Icon(
+                          Icons.style_outlined,
+                          size: 22,
+                          color: p.textSecondary,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          '牌堆还是空的，点上方主题题包或输入新题目',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: p.textSecondary,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  Column(
+                    children: [
+                      for (int i = 0; i < deck.length; i++) ...[
+                        if (i > 0) const SizedBox(height: 8),
+                        _buildTruthQuestionCard(i, deck[i], p),
+                      ],
+                    ],
+                  ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '点击题目可修改 · 支持 2–12 张牌',
+                        style: TextStyle(
+                          color: p.textSecondary,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                    ),
+                    if (deck.isNotEmpty)
+                      TextButton(
+                        key: const ValueKey('truth_clear_all'),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () => setState(() {
+                          deck.clear();
+                          _truthPreviewIdx = 0;
+                        }),
+                        child: Text(
+                          '清空全部',
+                          style: TextStyle(
+                            color: p.dangerFg,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      )
+                    else
+                      TextButton(
+                        key: const ValueKey('truth_restore_default'),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () => _applyTruthPack(0),
+                        child: Text(
+                          '恢复默认',
+                          style: TextStyle(
+                            color: modeStart,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTruthQuestionCard(int index, String text, JadeGlassPalette p) {
+    final badgeColor = _truthCardColor(index);
+    return Material(
+      key: ValueKey('truth_card_$index'),
+      color: p.softChipBg,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: badgeColor.withValues(alpha: p.isDark ? 0.30 : 0.20),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: InkWell(
+              onTap: () => _editTruthOption(index),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(10, 10, 6, 10),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Container(
+                      width: 22,
+                      height: 22,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: badgeColor,
+                        borderRadius: BorderRadius.circular(7),
+                        boxShadow: [
+                          BoxShadow(
+                            color: badgeColor.withValues(alpha: 0.32),
+                            blurRadius: 4,
+                            offset: const Offset(0, 1),
+                          ),
+                        ],
+                      ),
+                      child: Text(
+                        '${index + 1}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Text(
+                        text,
+                        style: TextStyle(
+                          color: p.textPrimary,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          height: 1.36,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          InkWell(
+            key: ValueKey('truth_card_remove_$index'),
+            onTap: () => _removeTruthOption(index),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 12, 11, 12),
+              child: Icon(
+                Icons.close_rounded,
+                size: 16,
+                color: p.textSecondary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext c) {
     final p = JadeGlassPalette.of(c);
@@ -198,6 +965,9 @@ class _EditorState extends State<_Editor> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 32),
           children: [
+            if (k == 'truth')
+              _buildTruthEditor(c)
+            else
             _Panel(
               child: Padding(
                 padding: const EdgeInsets.all(16),
@@ -312,31 +1082,7 @@ class _EditorState extends State<_Editor> {
                         ],
                       ),
                     ],
-                    if (k == 'truth') ...[
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          for (final t in ['真心话', '大冒险'])
-                            ChoiceChip(
-                              label: Text(t),
-                              selected: mode == t,
-                              selectedColor: accent.withValues(
-                                alpha: p.isDark ? 0.28 : 0.16,
-                              ),
-                              labelStyle: TextStyle(
-                                color: mode == t ? accent : p.textPrimary,
-                                fontWeight: FontWeight.w700,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              onSelected: (_) => setState(() => mode = t),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                    ],
-                    if (k == 'truth' || k == 'wheel') ...[
+                    if (k == 'wheel') ...[
                       _Field(options[mode]!, '自定义$mode', lines: 6),
                       Text(
                         '每行一个选项，2 至 12 项。全部内容群内可见，结果由服务器随机抽取。',
@@ -446,14 +1192,14 @@ class _EditorState extends State<_Editor> {
                 ),
               ),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 10),
             _PrimaryButton(
               busy
                   ? '正在发布…'
                   : switch (k) {
                       'dice' => '掷骰子',
                       'wheel' => '转一下',
-                      'truth' => '抽一张',
+                      'truth' => '抽一张$mode',
                       _ => '发布到群互动',
                     },
               icon: _tools[k]!.$2,
@@ -468,6 +1214,119 @@ class _EditorState extends State<_Editor> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _TruthEditOptionDialog extends StatefulWidget {
+  const _TruthEditOptionDialog({
+    required this.initialValue,
+    required this.badgeColor,
+    required this.number,
+    required this.mode,
+  });
+
+  final String initialValue;
+  final Color badgeColor;
+  final int number;
+  final String mode;
+
+  @override
+  State<_TruthEditOptionDialog> createState() => _TruthEditOptionDialogState();
+}
+
+class _TruthEditOptionDialogState extends State<_TruthEditOptionDialog> {
+  late final TextEditingController _ctrl = TextEditingController(
+    text: widget.initialValue,
+  );
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = JadeGlassPalette.of(context);
+    final accent = widget.badgeColor;
+    return AlertDialog(
+      backgroundColor: p.glassCardBg,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: Row(
+        children: [
+          Container(
+            width: 22,
+            height: 22,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: accent,
+              borderRadius: BorderRadius.circular(7),
+            ),
+            child: Text(
+              '${widget.number}',
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            '编辑${widget.mode}题目',
+            style: TextStyle(
+              color: p.textPrimary,
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ],
+      ),
+      content: TextField(
+        key: const ValueKey('truth_edit_dialog_input'),
+        controller: _ctrl,
+        autofocus: true,
+        minLines: 2,
+        maxLines: 4,
+        textInputAction: TextInputAction.done,
+        style: TextStyle(color: p.textPrimary, fontSize: 14.5, height: 1.4),
+        decoration: InputDecoration(
+          hintText: '输入新的题目内容',
+          hintStyle: TextStyle(color: p.textSecondary),
+          filled: true,
+          fillColor: p.softChipBg,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 12,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide(color: p.softChipBorder),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide(color: accent, width: 1.5),
+          ),
+        ),
+        onSubmitted: (v) => Navigator.pop(context, v.trim()),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text('取消', style: TextStyle(color: p.textSecondary)),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: accent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+          onPressed: () => Navigator.pop(context, _ctrl.text.trim()),
+          child: const Text('保存'),
+        ),
+      ],
     );
   }
 }
