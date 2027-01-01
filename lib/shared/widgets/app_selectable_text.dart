@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'message_action_menu.dart';
+
 class AppSelectableText extends StatelessWidget {
   const AppSelectableText(
     this.data, {
@@ -16,12 +18,21 @@ class AppSelectableText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final open = MessageInteractionScope.of(context);
     return SelectableText(
       data,
       style: style,
       contextMenuBuilder: (context, editableTextState) {
         final items = <ContextMenuButtonItem>[
           ...editableTextState.contextMenuButtonItems,
+          if (open != null)
+            ContextMenuButtonItem(
+              label: '互动',
+              onPressed: () {
+                editableTextState.hideToolbar();
+                open();
+              },
+            ),
           if (onQuote != null)
             ContextMenuButtonItem(
               label: '引用',
