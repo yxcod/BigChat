@@ -257,6 +257,8 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('成员成长等级'), findsOneWidget);
+    expect(find.byKey(const ValueKey('rank_member_card_0')), findsOneWidget);
+    expect(find.text('216 经验'), findsOneWidget);
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
     await tap(t, '群游戏记录');

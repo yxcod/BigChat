@@ -580,7 +580,7 @@ class _DeskState extends State<_Desk> {
         ],
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Wrap(
             spacing: 10,
@@ -1011,7 +1011,7 @@ class _DeskState extends State<_Desk> {
           ),
         ),
       ] else ...[
-        // 签到与荣誉页面（已去掉群游戏排行榜与消灭 BUG 榜）
+        // 签到与荣誉页面（方案 A：无下划线独立悬浮微卡 + 经验进度条）
         const _SectionHeader('群荣誉墙', trailing: '群活跃与签到荣誉'),
         Builder(
           builder: (c) {
@@ -1026,9 +1026,64 @@ class _DeskState extends State<_Desk> {
             if (activeHonors.isEmpty) {
               return const _Empty('签到与活跃发言后即可点亮群荣誉');
             }
+            if (activeHonors.length == 1) {
+              final (h, winner) = activeHonors.first;
+              return _Panel(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  child: Row(
+                    children: [
+                      _ColorBadge(
+                        h.$3,
+                        h.$4,
+                        size: 40,
+                        iconSize: 20,
+                        radius: 13,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              h.$2,
+                              style: TextStyle(
+                                color: h.$4.last,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${winner['name']}${h.$1 == 'streak' ? ' · ${winner['streak']}天' : ''}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: p.textPrimary,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      _StatusPill(
+                        '荣誉持有人',
+                        fg: h.$4.last,
+                        bg: h.$4.first.withValues(alpha: p.isDark ? 0.22 : 0.12),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
             return LayoutBuilder(
               builder: (c, b) {
-                final cols = activeHonors.length == 1 || b.maxWidth < 300 ? 1 : 2;
+                final cols = b.maxWidth < 300 ? 1 : 2;
                 final w = (b.maxWidth - 10 * (cols - 1)) / cols;
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 6),
@@ -1085,37 +1140,87 @@ class _DeskState extends State<_Desk> {
             );
           },
         ),
-        for (final table in const [
-          ('xp', '成员成长等级'),
-          ('signed', '今日签到顺序'),
-        ]) ...[
-          _SectionHeader(table.$2),
-          Builder(
-            builder: (c) {
-              final members = table.$1 == 'signed' ? checked : sorted(table.$1);
-              if (members.isEmpty) return const _Empty('等待第一位成员上榜');
-              return _Panel(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Column(
-                    children: [
-                      for (final (i, u) in members.indexed)
-                        Container(
+        Builder(
+          builder: (c) {
+            final xpMembers = sorted('xp');
+            final spec = ShopSkin.of(c).spec;
+            final dark = p.isDark;
+            final accent = spec.accent(dark);
+            final accentEnd = dark ? spec.accentEndDark : spec.accentEndLight;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _SectionHeader(
+                  '成员成长等级',
+                  trailing: xpMembers.isEmpty
+                      ? null
+                      : '共 ${xpMembers.length} 名成员',
+                ),
+                if (xpMembers.isEmpty)
+                  const _Empty('等待第一位成员上榜')
+                else
+                  for (final (i, u) in xpMembers.indexed)
+                    Builder(
+                      builder: (c) {
+                        final int uXp = (u['xp'] as num?)?.toInt() ?? 0;
+                        final int uLv = 1 + uXp ~/ 100;
+                        final double progress = (uXp % 100) / 100.0;
+                        final int pct = (progress * 100).round();
+                        final bool signedToday =
+                            ((u['signed'] as num?)?.toInt() ?? 0) > 0;
+                        final bool isFirst = i == 0;
+                        return Container(
+                          key: ValueKey('rank_member_card_$i'),
+                          margin: const EdgeInsets.only(bottom: 8),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(18),
+                            gradient: isFirst
+                                ? LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: dark
+                                        ? [
+                                            Color.alphaBlend(
+                                              const Color(
+                                                0xFFF59E0B,
+                                              ).withValues(alpha: 0.16),
+                                              p.glassCardBg,
+                                            ),
+                                            p.glassCardBg,
+                                          ]
+                                        : [
+                                            Colors.white.withValues(alpha: 0.96),
+                                            const Color(
+                                              0xFFFEF3C7,
+                                            ).withValues(alpha: 0.52),
+                                          ],
+                                  )
+                                : null,
+                            color: isFirst ? null : p.glassCardBg,
+                            border: Border.all(
+                              color: isFirst
+                                  ? const Color(
+                                      0xFFF59E0B,
+                                    ).withValues(alpha: dark ? 0.42 : 0.36)
+                                  : p.glassCardBorder,
+                              width: isFirst ? 1.15 : 0.9,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: isFirst
+                                    ? const Color(
+                                        0xFFF59E0B,
+                                      ).withValues(alpha: dark ? 0.14 : 0.10)
+                                    : p.glassShadow,
+                                blurRadius: 12,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
+                          ),
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
+                            horizontal: 13,
                             vertical: 11,
                           ),
-                          decoration: i == members.length - 1
-                              ? null
-                              : BoxDecoration(
-                                  border: Border(
-                                    bottom: BorderSide(
-                                      color: p.softChipBorder.withValues(
-                                        alpha: 0.65,
-                                      ),
-                                    ),
-                                  ),
-                                ),
                           child: Row(
                             children: [
                               _RankBadge(i + 1),
@@ -1124,51 +1229,191 @@ class _DeskState extends State<_Desk> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
-                                      u['name'],
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: p.textPrimary,
-                                        fontSize: 14.5,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      table.$1 == 'signed'
-                                          ? _date(u['signed'])
-                                          : 'Lv.${1 + ((u['xp'] as num?)?.toInt() ?? 0) ~/ 100} · ${u['xp']} 经验',
-                                      style: TextStyle(
-                                        color: p.textSecondary,
-                                        fontSize: 12,
-                                        fontFeatures: const [
-                                          FontFeature.tabularFigures(),
+                                    Row(
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            '${u['name'] ?? ''}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: p.textPrimary,
+                                              fontSize: 14.5,
+                                              fontWeight: isFirst
+                                                  ? FontWeight.w800
+                                                  : FontWeight.w700,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 7,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: accent.withValues(
+                                              alpha: dark ? 0.22 : 0.12,
+                                            ),
+                                            borderRadius: BorderRadius.circular(
+                                              999,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            'Lv.$uLv',
+                                            style: TextStyle(
+                                              color: accent,
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w800,
+                                              fontFeatures: const [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                        if (signedToday) ...[
+                                          const Spacer(),
+                                          _StatusPill(
+                                            '今日已签',
+                                            fg: p.accentIcon,
+                                            bg: p.accentIcon.withValues(
+                                              alpha: dark ? 0.20 : 0.12,
+                                            ),
+                                          ),
                                         ],
+                                      ],
+                                    ),
+                                    const SizedBox(height: 5),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            '$uXp 经验',
+                                            style: TextStyle(
+                                              color: p.textSecondary,
+                                              fontSize: 11.5,
+                                              fontFeatures: const [
+                                                FontFeature.tabularFigures(),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                        Text(
+                                          '$pct%',
+                                          style: TextStyle(
+                                            color: isFirst
+                                                ? const Color(0xFFD97706)
+                                                : p.textSecondary,
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w700,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 5),
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(999),
+                                      child: SizedBox(
+                                        height: 5,
+                                        child: Stack(
+                                          fit: StackFit.expand,
+                                          children: [
+                                            ColoredBox(
+                                              color: accent.withValues(
+                                                alpha: dark ? 0.16 : 0.11,
+                                              ),
+                                            ),
+                                            FractionallySizedBox(
+                                              alignment: Alignment.centerLeft,
+                                              widthFactor: progress.clamp(
+                                                uXp > 0 ? 0.04 : 0.0,
+                                                1.0,
+                                              ),
+                                              child: DecoratedBox(
+                                                decoration: BoxDecoration(
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                        999,
+                                                      ),
+                                                  gradient: LinearGradient(
+                                                    colors: isFirst
+                                                        ? [
+                                                            const Color(
+                                                              0xFFF59E0B,
+                                                            ),
+                                                            accent,
+                                                          ]
+                                                        : [accent, accentEnd],
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
-                              if (table.$1 == 'xp' &&
-                                  ((u['signed'] as num?)?.toInt() ?? 0) > 0)
-                                _StatusPill(
-                                  '今日已签',
-                                  fg: p.accentIcon,
-                                  bg: p.accentIcon.withValues(
-                                    alpha: p.isDark ? 0.2 : 0.12,
-                                  ),
-                                ),
                             ],
                           ),
-                        ),
-                    ],
-                  ),
+                        );
+                      },
+                    ),
+                const SizedBox(height: 4),
+                _SectionHeader(
+                  '今日签到顺序',
+                  trailing: checked.isEmpty ? null : '${checked.length} 人已签',
                 ),
-              );
-            },
-          ),
-        ],
+                if (checked.isEmpty)
+                  const _Empty('等待第一位成员签到')
+                else
+                  for (final (i, u) in checked.indexed)
+                    _Panel(
+                      marginBottom: 8,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 13,
+                          vertical: 11,
+                        ),
+                        child: Row(
+                          children: [
+                            _RankBadge(i + 1),
+                            const SizedBox(width: 11),
+                            Expanded(
+                              child: Text(
+                                '${u['name'] ?? ''}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: p.textPrimary,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              _date(u['signed']),
+                              style: TextStyle(
+                                color: p.textSecondary,
+                                fontSize: 12,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+              ],
+            );
+          },
+        ),
         _Panel(
           child: Padding(
             padding: const EdgeInsets.all(14),
