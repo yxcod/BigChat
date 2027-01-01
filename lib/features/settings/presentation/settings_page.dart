@@ -5,8 +5,6 @@ import 'package:flutter_base/features/star_shop/themed_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../shared/widgets/app_modal.dart';
-import '../../../core/config/app_config.dart';
-import '../../../core/network/direct_routes.dart';
 import '../../../shared/widgets/jade_glass_scaffold.dart';
 import '../../../core/notifications/push_notification_service.dart';
 import 'package:image_picker/image_picker.dart';
@@ -626,49 +624,6 @@ class _SettingsPageState extends State<SettingsPage> {
                               await _load();
                             },
                           ),
-                          if (AppConfig.autoRoute)
-                            ListenableBuilder(
-                              listenable: AppConfig.routes,
-                              builder: (context, _) {
-                                final routes = AppConfig.routes;
-                                final direct = DirectRoute.values
-                                    .where(routes.uses)
-                                    .map((route) => route.label)
-                                    .toList();
-                                final detail = routes.checking
-                                    ? '正在检测网络…'
-                                    : direct.isEmpty
-                                    ? '通用线路 · Cloudflare'
-                                    : direct.length == DirectRoute.values.length
-                                    ? '全部直连'
-                                    : '${direct.join('、')}直连，其余走通用线路';
-                                return ListTile(
-                                  key: const Key('network_route'),
-                                  dense: compact,
-                                  contentPadding: rowPadding,
-                                  leading: JadeGlassIconBox(
-                                    icon: Icons.alt_route_rounded,
-                                    background: palette.jadeTileBg,
-                                    color: palette.jadeIcon,
-                                    size: iconBoxSize,
-                                    iconSize: iconSize,
-                                    radius: iconRadius,
-                                  ),
-                                  title: Text('网络线路', style: TextStyle(
-                                    color: palette.textPrimary, fontSize: titleSize,
-                                    fontWeight: FontWeight.w600,
-                                  )),
-                                  subtitle: Text(detail, style: TextStyle(
-                                    color: palette.textSecondary, fontSize: subtitleSize,
-                                  )),
-                                  trailing: Text(routes.checking ? '检测中' : '重新检测',
-                                      style: TextStyle(color: palette.accentIcon)),
-                                  onTap: routes.checking
-                                      ? null
-                                      : () => routes.refresh(manual: true),
-                                );
-                              },
-                            ),
                         ],
                       ),
                     ),
