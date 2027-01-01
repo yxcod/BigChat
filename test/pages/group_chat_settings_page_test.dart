@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_base/features/circle/circle.dart';
 import 'package:flutter_base/model/userInfoModel.dart';
 import 'package:flutter_base/model/groupMemberModel.dart';
 import 'package:flutter_base/pages/groupPages/groupChatSettingsPage.dart';
@@ -105,5 +106,48 @@ void main() {
     expect(find.text('查看2名成员'), findsOneWidget);
     expect(find.text('群主'), findsWidgets);
     expect(find.text('成员'), findsOneWidget);
+  });
+
+  testWidgets('群聊设置包含查找聊天内容入口并可打开方案A搜索页', (tester) async {
+    circleOverride = (req) async => {
+      'code': 100,
+      'admin': false,
+      'messages': [
+        {
+          'id': 51,
+          'sender': 'member-user',
+          'at': 1800000000000,
+          'type': 1,
+          'body': '测试开局消息',
+        },
+      ],
+    };
+    addTearDown(() => circleOverride = null);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: GroupChatSettingsPage(
+          groupId: '10004',
+          groupName: '搜索测试群',
+          loadRemoteData: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final searchEntry = find.byKey(const ValueKey('group_message_search_card'));
+    await tester.scrollUntilVisible(
+      searchEntry,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('查找聊天内容'), findsOneWidget);
+
+    await tester.tap(searchEntry);
+    await tester.pumpAndSettle();
+
+    expect(find.text('快速按分类查找'), findsOneWidget);
+    expect(find.text('测试开局消息'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

@@ -1586,220 +1586,685 @@ class _DeskState extends State<_Desk> {
     ];
   }
 
-  List<Widget> search() {
-    final p = JadeGlassPalette.of(context);
-    final accent = ShopSkin.of(context).spec.accent(p.isDark);
-    final msgs = _rows(result!['messages']);
-    return [
-      _Panel(
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _Field(q, '搜索关键词', icon: Icons.search_rounded),
-              _Field(sender, '发送人昵称或账号', icon: Icons.person_outline_rounded),
-              const SizedBox(height: 4),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
+  int get _activeSearchFilterCount =>
+      (sender.text.trim().isNotEmpty ? 1 : 0) +
+      (type != 0 ? 1 : 0) +
+      (date != null ? 1 : 0);
+
+  void _executeSearch() {
+    filters = {
+      if (q.text.trim().isNotEmpty) 'q': q.text.trim(),
+      if (sender.text.trim().isNotEmpty) 'sender': sender.text.trim(),
+      if (type != 0) 'type': type,
+      if (date != null) 'from': date!.millisecondsSinceEpoch,
+    };
+    refresh();
+  }
+
+  Future<void> _pickSearchDate() async {
+    final chosen = await showAppSheet<DateTime>(
+      context: context,
+      builder: (c) => AppSheet(
+        title: const Text('选择日期'),
+        content: CalendarDatePicker(
+          initialDate: date ?? DateTime.now(),
+          firstDate: DateTime(2000),
+          lastDate: DateTime.now(),
+          onDateChanged: (v) => Navigator.pop(c, v),
+        ),
+      ),
+    );
+    if (mounted && chosen != null) {
+      setState(() => date = chosen);
+      _executeSearch();
+    }
+  }
+
+  Future<void> _openSearchFilterSheet() async {
+    final members = GlobalUtil().getGroupMembers(api.group!);
+    int draftType = type;
+    DateTime? draftDate = date;
+    final draftSender = TextEditingController(text: sender.text);
+    final applied = await showAppSheet<bool>(
+      context: context,
+      builder: (sheetCtx) {
+        final sp = JadeGlassPalette.of(sheetCtx);
+        final sAccent = ShopSkin.of(sheetCtx).spec.accent(sp.isDark);
+        return StatefulBuilder(
+          builder: (sheetCtx, setSheet) => AppSheet(
+            title: const Text('按条件筛选'),
+            content: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _Field(
+                  draftSender,
+                  '发送人昵称或账号',
+                  icon: Icons.person_search_rounded,
+                ),
+                if (members.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final m in members.take(10))
+                        ActionChip(
+                          visualDensity: VisualDensity.compact,
+                          label: Text(
+                            m.groupNickName.isNotEmpty
+                                ? m.groupNickName
+                                : m.userId,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: sp.textPrimary,
+                            ),
+                          ),
+                          backgroundColor: sp.softChipBg,
+                          onPressed: () {
+                            setSheet(() {
+                              draftSender.text = m.groupNickName.isNotEmpty
+                                  ? m.groupNickName
+                                  : m.userId;
+                            });
+                          },
+                        ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Text(
+                  '消息类型',
+                  style: TextStyle(
+                    color: sp.textPrimary,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
                   children: [
                     for (int i = 0; i < _types.length; i++)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ChoiceChip(
-                          label: Text(_types[i]),
-                          selected: type == i,
-                          selectedColor: accent.withValues(
-                            alpha: p.isDark ? 0.28 : 0.15,
-                          ),
-                          labelStyle: TextStyle(
-                            color: type == i ? accent : p.textPrimary,
-                            fontSize: 12.5,
-                            fontWeight: type == i
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          onSelected: (_) => setState(() => type = i),
+                      ChoiceChip(
+                        label: Text(_types[i]),
+                        selected: draftType == i,
+                        selectedColor: sAccent.withValues(
+                          alpha: sp.isDark ? 0.28 : 0.16,
                         ),
+                        labelStyle: TextStyle(
+                          color: draftType == i ? sAccent : sp.textPrimary,
+                          fontSize: 12.5,
+                          fontWeight: draftType == i
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        onSelected: (_) => setSheet(() => draftType = i),
                       ),
                   ],
                 ),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size.fromHeight(42),
-                        foregroundColor: p.textPrimary,
-                        side: BorderSide(color: p.softChipBorder),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(13),
+                const SizedBox(height: 14),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(42),
+                    foregroundColor: sp.textPrimary,
+                    side: BorderSide(color: sp.softChipBorder),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                  ),
+                  onPressed: () async {
+                    final picked = await showAppSheet<DateTime>(
+                      context: sheetCtx,
+                      builder: (c) => AppSheet(
+                        title: const Text('选择日期'),
+                        content: CalendarDatePicker(
+                          initialDate: draftDate ?? DateTime.now(),
+                          firstDate: DateTime(2000),
+                          lastDate: DateTime.now(),
+                          onDateChanged: (v) => Navigator.pop(c, v),
                         ),
                       ),
-                      onPressed: () async {
-                        final chosen = await showAppSheet<DateTime>(
-                          context: context,
-                          builder: (c) => AppSheet(
-                            title: const Text('选择日期'),
-                            content: CalendarDatePicker(
-                              initialDate: date ?? DateTime.now(),
-                              firstDate: DateTime(2000),
-                              lastDate: DateTime.now(),
-                              onDateChanged: (v) => Navigator.pop(c, v),
-                            ),
-                          ),
-                        );
-                        if (mounted && chosen != null) {
-                          setState(() => date = chosen);
-                        }
-                      },
-                      icon: Icon(Icons.event_rounded, size: 17, color: accent),
-                      label: Text(
-                        date == null
-                            ? '选择日期'
-                            : DateFormat('yyyy-MM-dd').format(date!),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                    );
+                    if (picked != null) {
+                      setSheet(() => draftDate = picked);
+                    }
+                  },
+                  icon: Icon(Icons.event_rounded, size: 17, color: sAccent),
+                  label: Text(
+                    draftDate == null
+                        ? '选择起始日期'
+                        : '起始日期：${DateFormat('yyyy-MM-dd').format(draftDate!)}',
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _SecondaryButton(
+                        '重置',
+                        onPressed: () {
+                          setSheet(() {
+                            draftSender.clear();
+                            draftType = 0;
+                            draftDate = null;
+                          });
+                        },
                       ),
                     ),
-                  ),
-                  if (date != null) ...[
-                    const SizedBox(width: 6),
-                    IconButton(
-                      tooltip: '清除日期',
-                      onPressed: () => setState(() => date = null),
-                      icon: const Icon(Icons.close_rounded, size: 19),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 2,
+                      child: _PrimaryButton(
+                        '应用筛选',
+                        height: 44,
+                        onPressed: () => Navigator.pop(sheetCtx, true),
+                      ),
                     ),
                   ],
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _PrimaryButton(
-                      '搜索',
-                      icon: Icons.search_rounded,
-                      height: 42,
-                      onPressed: () {
-                        filters = {
-                          'q': q.text,
-                          'sender': sender.text,
-                          if (type != 0) 'type': type,
-                          if (date != null)
-                            'from': date!.millisecondsSinceEpoch,
-                        };
-                        refresh();
-                      },
-                    ),
-                  ),
-                ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (mounted && applied == true) {
+      setState(() {
+        sender.text = draftSender.text.trim();
+        type = draftType;
+        date = draftDate;
+      });
+      _executeSearch();
+    }
+    draftSender.dispose();
+  }
+
+  Widget _senderMiniAvatar(String user, {double size = 36, bool circle = false}) {
+    final name = label(user);
+    final glyph = name.isNotEmpty
+        ? String.fromCharCode(name.runes.first).toUpperCase()
+        : '?';
+    const palettes = <List<Color>>[
+      [Color(0xFFA855F7), Color(0xFFEC4899)],
+      [Color(0xFF3B82F6), Color(0xFF06B6D4)],
+      [Color(0xFF10B981), Color(0xFF0D9488)],
+      [Color(0xFFF59E0B), Color(0xFFEA580C)],
+      [Color(0xFF6366F1), Color(0xFF8B5CF6)],
+    ];
+    final grad = palettes[user.hashCode.abs() % palettes.length];
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: circle ? BoxShape.circle : BoxShape.rectangle,
+        borderRadius: circle ? null : BorderRadius.circular(size * 0.34),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: grad,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: grad.first.withValues(alpha: 0.24),
+            blurRadius: 7,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        glyph,
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: size * 0.40,
+          fontWeight: FontWeight.w800,
+          height: 1,
+        ),
+      ),
+    );
+  }
+
+  String _formatReadableMessage(Data m) {
+    final raw = _summary(m);
+    final invite = RegExp(
+      r'^【群互动 #[1-9][0-9]{0,14}】(.+)$',
+    ).firstMatch(raw.trim());
+    if (invite != null) {
+      return '群互动 · ${invite.group(1)!.trim()}';
+    }
+    return raw;
+  }
+
+  Widget _highlightedPreview(String text, String query, JadeGlassPalette p) {
+    final accent = ShopSkin.of(context).spec.accent(p.isDark);
+    final needle = query.trim();
+    if (needle.isEmpty) {
+      return Text(
+        text,
+        maxLines: 3,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: p.textPrimary,
+          fontSize: 13.5,
+          height: 1.45,
+        ),
+      );
+    }
+    final lower = text.toLowerCase();
+    final target = needle.toLowerCase();
+    final spans = <InlineSpan>[];
+    int start = 0;
+    while (true) {
+      final idx = lower.indexOf(target, start);
+      if (idx < 0) {
+        if (start < text.length) {
+          spans.add(TextSpan(text: text.substring(start)));
+        }
+        break;
+      }
+      if (idx > start) {
+        spans.add(TextSpan(text: text.substring(start, idx)));
+      }
+      spans.add(
+        TextSpan(
+          text: text.substring(idx, idx + needle.length),
+          style: TextStyle(
+            color: accent,
+            fontWeight: FontWeight.w800,
+            backgroundColor: accent.withValues(alpha: p.isDark ? 0.24 : 0.14),
+          ),
+        ),
+      );
+      start = idx + needle.length;
+    }
+    return Text.rich(
+      TextSpan(children: spans),
+      maxLines: 3,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        color: p.textPrimary,
+        fontSize: 13.5,
+        height: 1.45,
+      ),
+    );
+  }
+
+  List<Widget> search() {
+    final p = JadeGlassPalette.of(context);
+    final spec = ShopSkin.of(context).spec;
+    final dark = p.isDark;
+    final accent = spec.accent(dark);
+    final accentEnd = dark ? spec.accentEndDark : spec.accentEndLight;
+    final onAccent =
+        ThemeData.estimateBrightnessForColor(accent) == Brightness.dark
+        ? Colors.white
+        : Colors.black;
+    final msgs = _rows(result!['messages']);
+    final filterCount = _activeSearchFilterCount;
+    final bool hasAnyQuery =
+        q.text.trim().isNotEmpty || filterCount > 0 || filters.isNotEmpty;
+
+    Widget chipPill({
+      required String text,
+      required VoidCallback onTap,
+      bool active = false,
+      IconData? trailingIcon,
+    }) => Material(
+      color: active
+          ? accent.withValues(alpha: dark ? 0.24 : 0.13)
+          : p.glassCardBg,
+      borderRadius: BorderRadius.circular(999),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(999),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10.5, vertical: 5.5),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: active
+                  ? accent.withValues(alpha: dark ? 0.45 : 0.30)
+                  : p.softChipBorder,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                text,
+                style: TextStyle(
+                  color: active ? accent : p.textSecondary,
+                  fontSize: 12,
+                  fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+                ),
               ),
+              if (trailingIcon != null) ...[
+                const SizedBox(width: 4),
+                Icon(
+                  trailingIcon,
+                  size: 13.5,
+                  color: active ? accent : p.textSecondary,
+                ),
+              ],
             ],
           ),
         ),
       ),
+    );
+
+    final quickCategories = <(IconData, String, VoidCallback)>[
+      (Icons.person_search_rounded, '群成员', _openSearchFilterSheet),
+      (Icons.calendar_month_rounded, '选择日期', _pickSearchDate),
+      (
+        Icons.image_outlined,
+        '图片',
+        () {
+          setState(() => type = 2);
+          _executeSearch();
+        },
+      ),
+      (
+        Icons.smart_display_outlined,
+        '视频',
+        () {
+          setState(() => type = 4);
+          _executeSearch();
+        },
+      ),
+      (
+        Icons.folder_outlined,
+        '文件',
+        () {
+          setState(() => type = 5);
+          _executeSearch();
+        },
+      ),
+      (
+        Icons.mic_none_rounded,
+        '语音',
+        () {
+          setState(() => type = 3);
+          _executeSearch();
+        },
+      ),
+    ];
+
+    return [
+      // Scheme A: Unified sleek pill search bar + filter trigger
+      Container(
+        height: 46,
+        padding: const EdgeInsets.fromLTRB(14, 0, 6, 0),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(23),
+          color: p.glassCardBg,
+          border: Border.all(
+            color: accent.withValues(alpha: dark ? 0.36 : 0.24),
+            width: 1.15,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: accent.withValues(alpha: dark ? 0.14 : 0.08),
+              blurRadius: 14,
+              offset: const Offset(0, 5),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.search_rounded, size: 20, color: accent),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextField(
+                controller: q,
+                textInputAction: TextInputAction.search,
+                onChanged: (_) => setState(() {}),
+                onSubmitted: (_) => _executeSearch(),
+                style: TextStyle(color: p.textPrimary, fontSize: 14.5),
+                decoration: InputDecoration(
+                  hintText: '搜索关键词查找聊天内容',
+                  hintStyle: TextStyle(color: p.textSecondary, fontSize: 13.5),
+                  border: InputBorder.none,
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                ),
+              ),
+            ),
+            if (q.text.isNotEmpty)
+              IconButton(
+                tooltip: '清空关键词',
+                constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                padding: EdgeInsets.zero,
+                onPressed: () {
+                  setState(() => q.clear());
+                  _executeSearch();
+                },
+                icon: Icon(
+                  Icons.cancel_rounded,
+                  size: 17,
+                  color: p.textSecondary,
+                ),
+              ),
+            const SizedBox(width: 4),
+            Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(999),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(999),
+                onTap: q.text.trim().isNotEmpty && filterCount == 0
+                    ? _executeSearch
+                    : _openSearchFilterSheet,
+                child: Ink(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6.5,
+                  ),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(999),
+                    gradient: LinearGradient(colors: [accent, accentEnd]),
+                  ),
+                  child: Text(
+                    filterCount > 0
+                        ? '筛选 · $filterCount'
+                        : q.text.trim().isNotEmpty
+                        ? '搜索'
+                        : '筛选',
+                    style: TextStyle(
+                      color: onAccent,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 10),
+      // Active removable filter chips + compact quick filter row
+      Wrap(
+        spacing: 7,
+        runSpacing: 7,
+        children: [
+          if (sender.text.trim().isNotEmpty)
+            chipPill(
+              text: '发送人：${sender.text.trim()}',
+              active: true,
+              trailingIcon: Icons.close_rounded,
+              onTap: () {
+                setState(() => sender.clear());
+                _executeSearch();
+              },
+            ),
+          if (type != 0)
+            chipPill(
+              text: '类型：${_types[type]}',
+              active: true,
+              trailingIcon: Icons.close_rounded,
+              onTap: () {
+                setState(() => type = 0);
+                _executeSearch();
+              },
+            ),
+          if (date != null)
+            chipPill(
+              text: '日期：${DateFormat('yyyy-MM-dd').format(date!)}',
+              active: true,
+              trailingIcon: Icons.close_rounded,
+              onTap: () {
+                setState(() => date = null);
+                _executeSearch();
+              },
+            ),
+          if (hasAnyQuery) ...[
+            if (sender.text.trim().isEmpty)
+              chipPill(text: '+ 按成员', onTap: _openSearchFilterSheet),
+            if (date == null)
+              chipPill(text: '+ 选择日期', onTap: _pickSearchDate),
+            if (type == 0)
+              chipPill(text: '+ 按类型', onTap: _openSearchFilterSheet),
+          ],
+        ],
+      ),
+      if (!hasAnyQuery) ...[
+        const SizedBox(height: 4),
+        _Panel(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 14, 12, 14),
+            child: Column(
+              children: [
+                Text(
+                  '快速按分类查找',
+                  style: TextStyle(
+                    color: p.textSecondary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                LayoutBuilder(
+                  builder: (c, b) {
+                    final cols =
+                        b.maxWidth < 250 ||
+                            MediaQuery.textScalerOf(c).scale(14) > 20
+                        ? 2
+                        : 3;
+                    final itemW = (b.maxWidth - 8 * (cols - 1)) / cols;
+                    return Wrap(
+                      spacing: 8,
+                      runSpacing: 12,
+                      children: [
+                        for (final (icon, text, onTap) in quickCategories)
+                          SizedBox(
+                            width: itemW,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(14),
+                              onTap: onTap,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 6,
+                                ),
+                                child: Column(
+                                  children: [
+                                    Container(
+                                      width: 38,
+                                      height: 38,
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(12),
+                                        color: accent.withValues(
+                                          alpha: dark ? 0.18 : 0.10,
+                                        ),
+                                      ),
+                                      child: Icon(
+                                        icon,
+                                        size: 20,
+                                        color: accent,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text(
+                                      text,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: p.textPrimary,
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
       _SectionHeader(
-        '聊天记录',
-        trailing: msgs.isEmpty ? null : '共 ${msgs.length} 条',
+        hasAnyQuery ? '找到 ${msgs.length} 条相关消息' : '最近聊天记录',
+        trailing: msgs.isEmpty ? null : '点按查看上下文',
       ),
       if (msgs.isEmpty) const _Empty('没有符合条件的消息'),
-      for (final m in msgs) message(m, null),
+      for (final m in msgs) message(m, null, highlightQuery: q.text),
     ];
   }
 
-  Widget message(Data m, String? mark) {
+  Widget message(Data m, String? mark, {String highlightQuery = ''}) {
     final p = JadeGlassPalette.of(context);
+    final senderId = m['sender']?.toString() ?? '';
     return _Panel(
-      onTap: () async {
-        try {
-          final d = await api.call('search', {'around': m['id']});
-          if (!mounted) return;
-          final target = GlobalKey();
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (target.currentContext != null) {
-              Scrollable.ensureVisible(target.currentContext!, alignment: .45);
-            }
-          });
-          await showAppSheet<void>(
-            context: context,
-            builder: (c) => AppSheet(
-              title: const Text('原消息与上下文'),
-              content: Column(
-                children: [
-                  for (final row in _rows(d['messages']).reversed)
-                    Container(
-                      key: row['id'] == m['id'] ? target : null,
-                      margin: const EdgeInsets.only(bottom: 8),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: row['id'] == m['id']
-                            ? JadeGlassPalette.of(c).softChipBg
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '${label(row["sender"])} · ${_date(row["at"])}',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: JadeGlassPalette.of(c).textSecondary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 5),
-                          row['type'] == 2
-                              ? _Picture(row)
-                              : SelectableText(
-                                  _summary(row),
-                                  style: TextStyle(
-                                    color: JadeGlassPalette.of(c).textPrimary,
-                                    fontSize: 14,
-                                  ),
-                                ),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          );
-        } catch (e) {
-          if (mounted) _toast(context, '$e');
-        }
-      },
+      onTap: () => _openContextSheet(m),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(13),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            _senderMiniAvatar(senderId, size: 36),
+            const SizedBox(width: 11),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    _summary(m),
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: p.textPrimary,
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w600,
-                      height: 1.4,
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          label(senderId),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: p.textPrimary,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        _date(m['at']),
+                        style: TextStyle(
+                          color: p.textSecondary,
+                          fontSize: 11,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    '${label(m["sender"])} · ${_date(m["at"])}',
-                    style: TextStyle(
-                      color: p.textSecondary,
-                      fontSize: 12,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
+                  const SizedBox(height: 5),
+                  _highlightedPreview(
+                    _formatReadableMessage(m),
+                    highlightQuery,
+                    p,
                   ),
                 ],
               ),
@@ -1807,10 +2272,12 @@ class _DeskState extends State<_Desk> {
             if (admin && mark != null)
               IconButton(
                 tooltip: '移除',
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                padding: EdgeInsets.zero,
                 icon: Icon(
                   Icons.remove_circle_outline_rounded,
                   color: p.dangerFg,
-                  size: 20,
+                  size: 19,
                 ),
                 onPressed: () =>
                     run('mark', {'id': m['id'], 'kind': mark, 'on': false}),
@@ -1819,6 +2286,258 @@ class _DeskState extends State<_Desk> {
         ),
       ),
     );
+  }
+
+  Future<void> _openContextSheet(Data m) async {
+    try {
+      final d = await api.call('search', {'around': m['id']});
+      if (!mounted) return;
+      final rows = _rows(d['messages']).reversed.toList();
+      final target = GlobalKey();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (target.currentContext != null) {
+          Scrollable.ensureVisible(target.currentContext!, alignment: .45);
+        }
+      });
+      await showAppSheet<void>(
+        context: context,
+        builder: (c) {
+          final cp = JadeGlassPalette.of(c);
+          final spec = ShopSkin.of(c).spec;
+          final dark = cp.isDark;
+          final accent = spec.accent(dark);
+          final accentEnd = dark ? spec.accentEndDark : spec.accentEndLight;
+          final maxBubbleWidth = MediaQuery.sizeOf(c).width * 0.66;
+
+          final children = <Widget>[];
+          int? prevAt;
+          for (final row in rows) {
+            final int at = (row['at'] as num?)?.toInt() ?? 0;
+            if (prevAt == null || (at - prevAt).abs() >= 300000) {
+              children.add(
+                Padding(
+                  padding: EdgeInsets.only(
+                    top: prevAt == null ? 2 : 12,
+                    bottom: 10,
+                  ),
+                  child: Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: cp.softChipBg,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        _date(at),
+                        style: TextStyle(
+                          color: cp.textSecondary,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }
+            prevAt = at;
+
+            final isTarget = row['id'] == m['id'];
+            final senderId = row['sender']?.toString() ?? '';
+            final isMe = senderId == _me;
+            final bubbleRadius = BorderRadius.only(
+              topLeft: Radius.circular(isMe ? 16 : 5),
+              topRight: Radius.circular(isMe ? 5 : 16),
+              bottomLeft: const Radius.circular(16),
+              bottomRight: const Radius.circular(16),
+            );
+            final bubble = Container(
+              constraints: BoxConstraints(maxWidth: maxBubbleWidth),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                borderRadius: bubbleRadius,
+                color: isTarget
+                    ? (dark ? cp.glassCardBg : Colors.white)
+                    : isMe
+                    ? accent.withValues(alpha: dark ? 0.24 : 0.13)
+                    : cp.softChipBg,
+                border: Border.all(
+                  color: isTarget
+                      ? accent.withValues(alpha: dark ? 0.55 : 0.38)
+                      : isMe
+                      ? accent.withValues(alpha: dark ? 0.32 : 0.22)
+                      : cp.softChipBorder,
+                  width: isTarget ? 1.2 : 0.85,
+                ),
+              ),
+              child: row['type'] == 2
+                  ? ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: _Picture(row),
+                    )
+                  : SelectableText(
+                      _formatReadableMessage(row),
+                      style: TextStyle(
+                        color: cp.textPrimary,
+                        fontSize: 13.5,
+                        fontWeight: isTarget ? FontWeight.w600 : FontWeight.w400,
+                        height: 1.45,
+                      ),
+                    ),
+            );
+
+            final bubbleRow = Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: isMe
+                  ? MainAxisAlignment.end
+                  : MainAxisAlignment.start,
+              children: [
+                if (!isMe) ...[
+                  _senderMiniAvatar(senderId, size: 32, circle: true),
+                  const SizedBox(width: 8),
+                ],
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: isMe
+                        ? CrossAxisAlignment.end
+                        : CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(
+                          left: 3,
+                          right: 3,
+                          bottom: 3,
+                        ),
+                        child: Text(
+                          label(senderId),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: cp.textSecondary,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      bubble,
+                    ],
+                  ),
+                ),
+                if (isMe) ...[
+                  const SizedBox(width: 8),
+                  _senderMiniAvatar(senderId, size: 32, circle: true),
+                ],
+              ],
+            );
+
+            if (isTarget) {
+              children.add(
+                Container(
+                  key: target,
+                  margin: const EdgeInsets.symmetric(vertical: 6),
+                  padding: const EdgeInsets.fromLTRB(10, 9, 10, 10),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(18),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        accent.withValues(alpha: dark ? 0.22 : 0.11),
+                        accentEnd.withValues(alpha: dark ? 0.16 : 0.08),
+                      ],
+                    ),
+                    border: Border.all(
+                      color: accent.withValues(alpha: dark ? 0.55 : 0.40),
+                      width: 1.4,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: accent.withValues(alpha: dark ? 0.20 : 0.12),
+                        blurRadius: 14,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Container(
+                          margin: const EdgeInsets.only(bottom: 7),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2.5,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(999),
+                            gradient: LinearGradient(colors: [accent, accentEnd]),
+                          ),
+                          child: const Text(
+                            '✦ 当前定位消息',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              height: 1.15,
+                            ),
+                          ),
+                        ),
+                      ),
+                      bubbleRow,
+                    ],
+                  ),
+                ),
+              );
+            } else {
+              children.add(
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: bubbleRow,
+                ),
+              );
+            }
+          }
+
+          return AppSheet(
+            title: Row(
+              children: [
+                const Expanded(child: Text('原消息与上下文')),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: dark ? 0.22 : 0.12),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '共 ${rows.length} 条',
+                    style: TextStyle(
+                      color: accent,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            content: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: children,
+            ),
+          );
+        },
+      );
+    } catch (e) {
+      if (mounted) _toast(context, '$e');
+    }
   }
 
   List<Widget> detail(Data v) {

@@ -239,12 +239,15 @@ void main() {
     await tap(t, '测试记录24');
     expect(find.text('测试记录23'), findsNothing);
     expect(find.text('原消息与上下文'), findsOneWidget);
+    expect(find.text('✦ 当前定位消息'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
-  testWidgets('去除游戏排行榜、新增群游戏记录及键盘弹出', (t) async {
+  testWidgets('去除游戏排行榜、消息搜索移出群互动、新增群游戏记录及键盘弹出', (t) async {
     await host(t, 0);
     await tap(t, '群互动');
     expect(find.text('群游戏排行榜'), findsNothing);
+    expect(find.text('消息搜索'), findsNothing);
+    expect(find.text('查找聊天内容'), findsNothing);
     await tap(t, '签到与荣誉');
     expect(find.text('消灭 BUG · 历史最高分'), findsNothing);
     expect(find.text('12000 分'), findsNothing);

@@ -110,7 +110,7 @@ const _tools = {
   'poll': ('群投票', Icons.poll_rounded),
   'chain': ('群接龙', Icons.format_list_numbered_rounded),
   'notice': ('公告板', Icons.campaign_rounded),
-  'search': ('消息搜索', Icons.manage_search_rounded),
+  'search': ('查找聊天内容', Icons.manage_search_rounded),
   'marks': ('置顶与精华', Icons.bookmarks_rounded),
   'rank': ('签到与荣誉', Icons.workspace_premium_rounded),
   'games': ('群游戏记录', Icons.history_rounded),
@@ -119,7 +119,7 @@ const _tools = {
   'truth': ('真心话大冒险', Icons.style_rounded),
   'draw': ('你画我猜', Icons.draw_rounded),
 };
-const _toolKeys = ['poll', 'chain', 'notice', 'search', 'marks', 'rank'];
+const _toolKeys = ['poll', 'chain', 'notice', 'marks', 'rank'];
 const _games = ['dice', 'wheel', 'truth', 'draw'];
 const _toolSubtitles = {
   'poll': '单选/匿名',
@@ -249,6 +249,20 @@ class CircleChat extends StatefulWidget {
 
   @override
   State<CircleChat> createState() => _Chat();
+}
+
+/// Opens the redesigned group message search screen directly from Group Settings.
+Future<void> openGroupMessageSearch(
+  BuildContext context, {
+  required int groupId,
+}) async {
+  await Navigator.push(
+    context,
+    MaterialPageRoute<void>(
+      builder: (_) =>
+          _Desk(_Api(groupId, null), null, initial: const {'kind': 'search'}),
+    ),
+  );
 }
 
 class _Chat extends State<CircleChat> {

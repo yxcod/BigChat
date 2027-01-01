@@ -27,6 +27,7 @@ import '../../features/group_resources/domain/group_resource.dart';
 import '../../shared/pages/app_text_editor_page.dart';
 import '../../features/groups/application/group_notification_settings_service.dart';
 import '../../features/groups/application/group_membership_verifier.dart';
+import '../../features/circle/circle.dart' show openGroupMessageSearch;
 import '../../core/media/image_file_format.dart';
 import '../../features/groups/data/group_data_cache.dart';
 
@@ -1336,6 +1337,74 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
                   Colors.transparent,
                 ),
                 onChanged: _setGroupMuted,
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 14),
+
+          // 查找聊天内容（群消息搜索）
+          JadeGlassCard(
+            key: const ValueKey('group_message_search_card'),
+            radius: 20,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(20),
+                onTap: () {
+                  final parsedId = int.tryParse(widget.groupId);
+                  if (parsedId == null || parsedId <= 0) return;
+                  unawaited(
+                    openGroupMessageSearch(context, groupId: parsedId),
+                  );
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  child: Row(
+                    children: [
+                      JadeGlassIconBox(
+                        icon: Icons.manage_search_rounded,
+                        background: palette.emeraldTileBg,
+                        color: palette.accentIcon,
+                        size: 40,
+                        iconSize: 22,
+                        radius: 12,
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '查找聊天内容',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                                color: palette.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '按关键词、成员、日期或类型搜索本群消息',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: palette.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        color: palette.textSecondary,
+                        size: 20,
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
