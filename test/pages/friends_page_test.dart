@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_base/app/theme/app_theme.dart';
+import 'package:flutter_base/features/star_shop/space_theme_fx.dart';
 import 'package:flutter_base/pages/mainPages/friendsPage.dart';
 import 'package:flutter_base/pages/groupPages/groupChatListPage.dart';
 import 'package:flutter_base/model/friendInfoModel.dart';
@@ -152,6 +153,60 @@ void main() {
     expect(find.text('好友'), findsOneWidget);
     expect(find.text('新的朋友'), findsOneWidget);
     expect(find.byKey(const ValueKey('friends_list_surface')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('好友列表展示方案A好友套装动态特效：流光头像框、渐变昵称、套装铭牌与微粒子', (tester) async {
+    PeerOutfitCache.clear();
+    PeerOutfitCache.remember('linxia', const [7, 7, 7, 7, 7]);
+    PeerOutfitCache.remember('yexiang', const [4, 4, 4, 4, 4]);
+    addTearDown(PeerOutfitCache.clear);
+
+    final listWithPlain = [
+      ...friends,
+      Friend(
+        userName: 'plain_user',
+        remark: '',
+        name: '普通好友',
+        nickName: '普通好友',
+        avatar: '👤',
+        previousAvatar: '',
+        signature: '默认样式对比',
+        time: '',
+        isOnline: false,
+      ),
+    ];
+
+    await pumpFriendsPage(
+      tester,
+      theme: AppTheme.light,
+      size: const Size(320, 640),
+      textScale: 1.45,
+      list: listWithPlain,
+    );
+
+    expect(find.byKey(const ValueKey('friend_suite_card_linxia')), findsOneWidget);
+    expect(find.byKey(const ValueKey('friend_suite_card_yexiang')), findsOneWidget);
+    expect(find.byKey(const ValueKey('friend_suite_card_plain_user')), findsNothing);
+    expect(find.byKey(const ValueKey('friend_suite_badge_7')), findsOneWidget);
+    expect(find.byKey(const ValueKey('friend_suite_badge_4')), findsOneWidget);
+    expect(find.byKey(const ValueKey('friend_suite_fx_7')), findsOneWidget);
+    expect(find.byKey(const ValueKey('friend_suite_fx_4')), findsOneWidget);
+    expect(find.byType(FriendSuiteAvatarFrame), findsNWidgets(2));
+    expect(find.byType(FriendSuiteNameText), findsNWidgets(2));
+    expect(find.text('初夏绮梦'), findsOneWidget);
+    expect(find.text('苍穹跃迁'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // 深色窄屏同样无溢出
+    await pumpFriendsPage(
+      tester,
+      theme: AppTheme.dark,
+      size: const Size(320, 640),
+      textScale: 1.6,
+      list: listWithPlain,
+    );
+    expect(find.byKey(const ValueKey('friend_suite_fx_7')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
