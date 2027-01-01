@@ -331,4 +331,74 @@ void main() {
       await t.pumpWidget(const SizedBox());
     });
   }
+
+  testWidgets('群公告顶部极简提醒条在用户确认后自动消失', (t) async {
+    CircleNoticeAckStore.instance.resetForTest();
+    bool acked = false;
+    circleOverride = (b) async {
+      final op = b['op'];
+      if (op == 'ack') acked = true;
+      return {
+        'code': 100,
+        'admin': false,
+        'pin': [],
+        if (!acked)
+          'notice': {
+            'id': 77,
+            'kind': 'notice',
+            'owner': 'admin',
+            'title': '周六聚餐集合时间',
+            'at': 1800000000000,
+            'ack': false,
+          },
+        if (op == 'item' || op == 'ack')
+          'item': {
+            'id': 77,
+            'kind': 'notice',
+            'owner': 'admin',
+            'title': '周六聚餐集合时间',
+            'body': '周六晚 18:30 集合',
+            'at': 1800000000000,
+            'ack': acked,
+            'confirmed': acked ? ['tom'] : [],
+            'pending': acked ? [] : ['tom'],
+          },
+      };
+    };
+
+    await t.pumpWidget(
+      MaterialApp(
+        theme: ShopSkin(List.filled(5, 3)).apply(AppTheme.light),
+        home: const Scaffold(
+          body: CircleChat(
+            group: 1,
+            child: Column(
+              children: [
+                CircleNoticeBanner(),
+                Expanded(child: Center(child: Text('消息流'))),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.pump(const Duration(seconds: 1));
+    await t.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('circle_notice_banner')), findsOneWidget);
+    expect(find.text('周六聚餐集合时间'), findsOneWidget);
+
+    await t.tap(find.byKey(const ValueKey('circle_notice_banner')));
+    await t.pumpAndSettle();
+    expect(find.text('我已阅读并确认'), findsOneWidget);
+
+    await t.tap(find.text('我已阅读并确认'));
+    await t.pumpAndSettle();
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('circle_notice_banner')), findsNothing);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
 }

@@ -23,6 +23,35 @@ void main() {
     expect(sorted.map((item) => item.userName), ['latest', 'middle', 'oldest']);
   });
 
+  test('置顶会话始终排在普通会话之前', () {
+    Chat chat(String id, int updateTime, {bool pinned = false, int pinnedAt = 0}) =>
+        Chat(
+          name: id,
+          avatar: '',
+          lastMessage: '',
+          time: '',
+          unreadCount: 0,
+          userName: id,
+          updateTime: updateTime,
+          isPinned: pinned,
+          pinnedAt: pinnedAt,
+        );
+
+    final sorted = sortChatsByLatest([
+      chat('normal_new', 500),
+      chat('pinned_old', 100, pinned: true, pinnedAt: 10),
+      chat('pinned_new', 200, pinned: true, pinnedAt: 20),
+      chat('normal_old', 300),
+    ]);
+
+    expect(sorted.map((item) => item.userName), [
+      'pinned_new',
+      'pinned_old',
+      'normal_new',
+      'normal_old',
+    ]);
+  });
+
   test('内存隐私消息会话摘要不泄露正文和发送者', () {
     final original = Chat(
       name: '测试群',

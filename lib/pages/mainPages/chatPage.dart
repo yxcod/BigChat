@@ -1,4 +1,6 @@
 import 'package:flutter_base/features/flash/flash.dart';
+import 'package:flutter_base/features/circle/circle.dart'
+    show CircleNoticeAckStore, parseCircleNoticePreview;
 import 'package:flutter_base/features/drive/drive.dart' show isDriveCard;
 import 'package:flutter_base/features/plans/plans.dart' show isPlanCard;
 import '../../features/star_shop/skin.dart';
@@ -31,6 +33,7 @@ import '../../features/chat/domain/chat_realtime_event.dart';
 import '../../features/chat/domain/chat_message_mapper.dart';
 import '../../features/chat/domain/read_all_policy.dart';
 import '../../features/chat/data/hidden_conversations_store.dart';
+import '../../features/chat/data/pinned_conversations_store.dart';
 import '../../features/chat/data/conversation_snapshot_store.dart';
 import '../../shared/widgets/swipe_action_cell.dart';
 import '../../shared/widgets/jade_glass_effects.dart';
@@ -93,10 +96,14 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
   String _searchQuery = '';
   final HiddenConversationsStore _hiddenConversationsStore =
       HiddenConversationsStore();
+  final PinnedConversationsStore _pinnedConversationsStore =
+      PinnedConversationsStore();
   late final ConversationSnapshotStore _conversationSnapshotStore =
       widget.conversationSnapshotStore ?? ConversationSnapshotStore();
   Map<String, int> _hiddenConversations = {};
   String _hiddenConversationsOwner = '';
+  Map<String, int> _pinnedConversations = {};
+  String _pinnedConversationsOwner = '';
   final Set<int> _locallyReadGroupIds = {};
   final GroupNotificationSettingsService _groupNotificationSettings =
       GroupNotificationSettingsService.instance;
@@ -119,12 +126,15 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
     _groupNotificationSettings.addListener(
       _handleGroupNotificationSettingsChanged,
     );
+    CircleNoticeAckStore.instance.addListener(_handleNoticeAckChanged);
+    _loadPinnedConversationsSync();
     _chats.addAll(
       sortChatsByLatest(
         (widget.chatList.isNotEmpty
                 ? widget.chatList
                 : _restoreConversationSnapshot())
-            .map(_applyGroupNotificationSetting),
+            .map(_applyGroupNotificationSetting)
+            .map(_applyPinState),
       ),
     );
     _clearedSubscription = globalUtil.clearedConversations.listen(_onCleared);
@@ -175,6 +185,7 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
     if (owner.isEmpty) return const [];
     _hiddenConversationsOwner = owner;
     _hiddenConversations = _hiddenConversationsStore.load(owner);
+    _loadPinnedConversationsSync();
     return _conversationSnapshotStore
         .load(owner)
         .map(Chat.fromCacheJson)
@@ -272,9 +283,9 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() {
       for (var index = 0; index < _chats.length; index++) {
-        _chats[index] = _applyConversationPreview(_chats[index]);
+        _chats[index] = _applyPinState(_applyConversationPreview(_chats[index]));
       }
-      _chats.sort((left, right) => right.updateTime.compareTo(left.updateTime));
+      _sortChatsInPlace();
     });
   }
 
@@ -343,14 +354,16 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
     setState(() {
       if (index >= 0) _chats.removeAt(index);
       _chats.add(
-        next.copyWith(
-          unreadCount: muted ? 0 : count,
-          rawUnreadCount: count,
-          isMuted: muted,
-          hasMutedUnread: muted && count > 0,
+        _applyPinState(
+          next.copyWith(
+            unreadCount: muted ? 0 : count,
+            rawUnreadCount: count,
+            isMuted: muted,
+            hasMutedUnread: muted && count > 0,
+          ),
         ),
       );
-      _chats.sort((a, b) => b.updateTime.compareTo(a.updateTime));
+      _sortChatsInPlace();
       _notifyUnreadCountChanged();
     });
   }
@@ -385,6 +398,10 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
     if (widget.autoRefresh) unawaited(fetchConversations());
   }
 
+  void _handleNoticeAckChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
@@ -393,6 +410,7 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
     _groupNotificationSettings.removeListener(
       _handleGroupNotificationSettingsChanged,
     );
+    CircleNoticeAckStore.instance.removeListener(_handleNoticeAckChanged);
     _fallbackRefreshTimer?.cancel();
     _refreshDebounceTimer?.cancel();
     _noticeConnection?.cancel();
@@ -742,11 +760,75 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
       ? GlobalUtil.groupConversationKey(chat.userName)
       : 'private:${chat.userName}';
 
+  void _loadPinnedConversationsSync() {
+    final owner = globalUtil.userName?.trim() ?? '';
+    if (owner.isEmpty || owner == _pinnedConversationsOwner) return;
+    _pinnedConversationsOwner = owner;
+    _pinnedConversations = _pinnedConversationsStore.load(owner);
+  }
+
+  Chat _applyPinState(Chat chat) {
+    final key = _hiddenKey(chat);
+    final pinnedAt = _pinnedConversations[key];
+    if (pinnedAt != null && pinnedAt > 0) {
+      if (chat.isPinned && chat.pinnedAt == pinnedAt) return chat;
+      return chat.copyWith(isPinned: true, pinnedAt: pinnedAt);
+    }
+    if (!chat.isPinned) return chat;
+    return chat;
+  }
+
+  void _sortChatsInPlace() {
+    final sorted = sortChatsByLatest(_chats);
+    _chats
+      ..clear()
+      ..addAll(sorted);
+  }
+
   Future<void> _ensureHiddenConversationsLoaded() async {
     final owner = globalUtil.userName ?? '';
-    if (owner.isEmpty || owner == _hiddenConversationsOwner) return;
-    _hiddenConversationsOwner = owner;
-    _hiddenConversations = _hiddenConversationsStore.load(owner);
+    if (owner.isEmpty) return;
+    if (owner != _hiddenConversationsOwner) {
+      _hiddenConversationsOwner = owner;
+      _hiddenConversations = _hiddenConversationsStore.load(owner);
+    }
+    if (owner != _pinnedConversationsOwner) {
+      _pinnedConversationsOwner = owner;
+      _pinnedConversations = _pinnedConversationsStore.load(owner);
+    }
+  }
+
+  Future<void> _togglePinConversation(Chat chat) async {
+    final owner = globalUtil.userName?.trim() ?? '';
+    final key = _hiddenKey(chat);
+    final nextPinned = !chat.isPinned;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (owner.isNotEmpty) {
+      await _ensureHiddenConversationsLoaded();
+      if (nextPinned) {
+        _pinnedConversations[key] = now;
+      } else {
+        _pinnedConversations.remove(key);
+      }
+      unawaited(_pinnedConversationsStore.save(owner, _pinnedConversations));
+    }
+    if (!mounted) return;
+    setState(() {
+      final idx = _chats.indexWhere(
+        (item) =>
+            item.userName == chat.userName && item.isGroup == chat.isGroup,
+      );
+      if (idx != -1) {
+        _chats[idx] = _chats[idx].copyWith(
+          isPinned: nextPinned,
+          pinnedAt: nextPinned ? now : 0,
+        );
+        _sortChatsInPlace();
+      }
+    });
+    if (owner.isNotEmpty) {
+      unawaited(_saveSnapshot(owner));
+    }
   }
 
   void _unhideConversation(String key) {
@@ -763,6 +845,9 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
     await _ensureHiddenConversationsLoaded();
     final key = _hiddenKey(chat);
     _hiddenConversations[key] = DateTime.now().millisecondsSinceEpoch;
+    if (_pinnedConversations.remove(key) != null) {
+      unawaited(_pinnedConversationsStore.save(owner, _pinnedConversations));
+    }
 
     if (!mounted) return;
     setState(() {
@@ -1099,8 +1184,10 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
     }
     setState(() {
       _chats.removeWhere((chat) => chat.isGroup == group && !keep(chat));
-      _chats.addAll(visible.map(_applyConversationPreview));
-      _chats.sort((a, b) => b.updateTime.compareTo(a.updateTime));
+      _chats.addAll(
+        visible.map(_applyConversationPreview).map(_applyPinState),
+      );
+      _sortChatsInPlace();
       _notifyUnreadCountChanged();
     });
     unawaited(_saveSnapshot(owner));
@@ -1882,7 +1969,171 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
     return conversationPreviewText(chat);
   }
 
+  Widget _buildThemeGroupNoticeBadge(
+    BuildContext context,
+    _ChatGlassPalette palette, {
+    required bool active,
+  }) {
+    final skin = ShopSkin.of(context);
+    final spec = skin.spec;
+    final motif = spec.ambientMotif;
+    final dark = palette.isDark;
+
+    final List<Color> grad = switch (motif) {
+      ShopAmbientMotif.oceanBubbles => const [
+        Color(0xFF0EA5E9),
+        Color(0xFF06B6D4),
+      ],
+      ShopAmbientMotif.cosmicStars => const [
+        Color(0xFF6366F1),
+        Color(0xFFA855F7),
+      ],
+      ShopAmbientMotif.sakuraPetals => const [
+        Color(0xFFEC4899),
+        Color(0xFFF43F5E),
+      ],
+      ShopAmbientMotif.quantumOrbit => const [
+        Color(0xFF06B6D4),
+        Color(0xFFD946EF),
+      ],
+      ShopAmbientMotif.silverAurora => const [
+        Color(0xFF38BDF8),
+        Color(0xFF64748B),
+      ],
+      ShopAmbientMotif.summerForest => const [
+        Color(0xFF10B981),
+        Color(0xFFD97706),
+      ],
+      ShopAmbientMotif.youthfulPrism => const [
+        Color(0xFFA855F7),
+        Color(0xFFEC4899),
+        Color(0xFF38BDF8),
+      ],
+      ShopAmbientMotif.none => const [
+        Color(0xFFF97316),
+        Color(0xFFEF4444),
+      ],
+    };
+
+    final IconData icon = switch (motif) {
+      ShopAmbientMotif.cosmicStars => Icons.auto_awesome_rounded,
+      ShopAmbientMotif.quantumOrbit => Icons.bolt_rounded,
+      ShopAmbientMotif.sakuraPetals => Icons.local_florist_rounded,
+      ShopAmbientMotif.oceanBubbles => Icons.water_drop_rounded,
+      ShopAmbientMotif.silverAurora => Icons.diamond_outlined,
+      _ => Icons.campaign_rounded,
+    };
+
+    final double radius = switch (motif) {
+      ShopAmbientMotif.quantumOrbit => 5.5,
+      ShopAmbientMotif.silverAurora => 7.0,
+      _ => 999.0,
+    };
+
+    final Color borderColor = switch (motif) {
+      ShopAmbientMotif.cosmicStars => const Color(0xCCFDE047),
+      ShopAmbientMotif.quantumOrbit => const Color(0xDD22D3EE),
+      ShopAmbientMotif.silverAurora => Colors.white.withValues(alpha: 0.72),
+      _ => Colors.white.withValues(alpha: dark ? 0.28 : 0.55),
+    };
+
+    return Container(
+      key: const ValueKey('chat_group_notice_badge'),
+      margin: const EdgeInsets.only(right: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 2),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: active
+              ? grad
+              : [
+                  grad.first.withValues(alpha: dark ? 0.34 : 0.22),
+                  grad.last.withValues(alpha: dark ? 0.26 : 0.16),
+                ],
+        ),
+        border: Border.all(
+          color: active ? borderColor : grad.first.withValues(alpha: 0.35),
+          width: motif == ShopAmbientMotif.quantumOrbit ? 1.1 : 0.85,
+        ),
+        boxShadow: active
+            ? [
+                BoxShadow(
+                  color: grad.first.withValues(alpha: dark ? 0.36 : 0.26),
+                  blurRadius: 7,
+                  offset: const Offset(0, 2),
+                ),
+              ]
+            : null,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            icon,
+            size: 11.5,
+            color: active ? Colors.white : grad.first,
+          ),
+          const SizedBox(width: 2.5),
+          Text(
+            '群公告',
+            style: TextStyle(
+              color: active ? Colors.white : grad.first,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w800,
+              letterSpacing: motif == ShopAmbientMotif.quantumOrbit ? 0.5 : 0.2,
+              height: 1.15,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildConversationPreview(Chat chat, _ChatGlassPalette palette) {
+    final notice = chat.isGroup
+        ? parseCircleNoticePreview(chat.lastMessage)
+        : null;
+    if (notice != null) {
+      final active = !CircleNoticeAckStore.instance.isAcknowledged(notice.id);
+      final senderPrefix =
+          chat.lastSenderName?.isNotEmpty == true
+          ? '${chat.lastSenderName}：'
+          : '';
+      return Row(
+        children: [
+          _buildThemeGroupNoticeBadge(context, palette, active: active),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  if (chat.mentionedMe)
+                    const TextSpan(
+                      text: '[有人@我] ',
+                      style: TextStyle(
+                        color: AppColors.danger,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  TextSpan(
+                    text: '$senderPrefix${notice.title}',
+                    style: TextStyle(
+                      color: active ? palette.textPrimary : palette.textSecondary,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                    ),
+                  ),
+                ],
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 13),
+            ),
+          ),
+        ],
+      );
+    }
+
     final preview = _conversationPreview(chat);
     final isPoints =
         preview.contains('[星贝赠礼]') || preview.contains('[星贝福袋]');
@@ -1957,13 +2208,43 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
 
   Widget _buildConversationTile(Chat chat, _ChatGlassPalette palette) {
     final radius = BorderRadius.circular(18);
+    final skin = ShopSkin.of(context);
+    final accent = skin.spec.accent(palette.isDark);
+    final notice = chat.isGroup
+        ? parseCircleNoticePreview(chat.lastMessage)
+        : null;
+    final hasActiveNotice =
+        notice != null &&
+        !CircleNoticeAckStore.instance.isAcknowledged(notice.id);
+    final Color cardBg = hasActiveNotice
+        ? Color.alphaBlend(
+            accent.withValues(alpha: palette.isDark ? 0.14 : 0.065),
+            palette.glassCardBg,
+          )
+        : chat.isPinned
+        ? Color.alphaBlend(
+            accent.withValues(alpha: palette.isDark ? 0.12 : 0.055),
+            palette.glassCardBg,
+          )
+        : palette.glassCardBg;
+    final Color cardBorder = hasActiveNotice
+        ? accent.withValues(alpha: palette.isDark ? 0.44 : 0.30)
+        : chat.isPinned
+        ? accent.withValues(alpha: palette.isDark ? 0.34 : 0.24)
+        : palette.glassCardBorder;
+
     return Container(
       decoration: BoxDecoration(
         borderRadius: radius,
-        border: Border.all(color: palette.glassCardBorder, width: 1),
+        border: Border.all(
+          color: cardBorder,
+          width: hasActiveNotice ? 1.2 : 1,
+        ),
         boxShadow: [
           BoxShadow(
-            color: palette.glassShadow,
+            color: hasActiveNotice
+                ? accent.withValues(alpha: palette.isDark ? 0.18 : 0.11)
+                : palette.glassShadow,
             blurRadius: 18,
             offset: const Offset(0, 6),
           ),
@@ -1971,9 +2252,11 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
       ),
       child: SwipeActionCell(
         key: ValueKey('chat_${chat.isGroup}_${chat.userName}'),
-        backgroundColor: palette.glassCardBg,
+        backgroundColor: cardBg,
         borderRadius: radius,
         collapseBeforeDelete: true,
+        isPinned: chat.isPinned,
+        onPin: () => _togglePinConversation(chat),
         onDelete: () => _hideConversation(chat),
         child: _conversationRow(
           chat,
@@ -2077,6 +2360,15 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
                           ),
                         ),
                         const SizedBox(width: 8),
+                        if (chat.isPinned) ...[
+                          Icon(
+                            Icons.push_pin_rounded,
+                            key: ValueKey('chat_pinned_icon_${chat.userName}'),
+                            size: 13,
+                            color: palette.accentIcon,
+                          ),
+                          const SizedBox(width: 4),
+                        ],
                         Text(
                           chat.time,
                           style: TextStyle(
@@ -2169,22 +2461,40 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
 
   Widget _buildConversationList(_ChatGlassPalette palette) {
     final last = _inbox.active ? _inbox.latest : null;
-    final indexOfOlder = last == null
-        ? -1
-        : _chats.indexWhere((chat) => chat.updateTime <= last.at);
-    final position = indexOfOlder < 0 ? _chats.length : indexOfOlder;
-    final entries = <(int, Widget Function())>[
+    final pinnedCount = _chats.where((c) => c.isPinned).length;
+    final entries = <(bool, int, Widget Function())>[
       for (final chat in _chats)
-        (chat.updateTime, () => _buildConversationTile(chat, palette)),
+        (
+          chat.isPinned,
+          chat.updateTime,
+          () => _buildConversationTile(chat, palette),
+        ),
     ];
-    if (last != null) entries.insert(position, (last.at, () => _noticeTile(last, palette)));
+    void insertUnpinned(int stamp, Widget Function() builder) {
+      final at = entries.indexWhere(
+        (entry) => !entry.$1 && entry.$2 < stamp,
+      );
+      entries.insert(
+        at < 0 ? entries.length : (at < pinnedCount ? pinnedCount : at),
+        (false, stamp, builder),
+      );
+    }
+
+    if (last != null) {
+      insertUnpinned(last.at, () => _noticeTile(last, palette));
+    }
     for (final room in flash.tiles) {
-      if (room['state'] == 'formal' && _chats.any((chat) =>
-          chat.isGroup && chat.userName == room['id'].toString())) continue;
+      if (room['state'] == 'formal' &&
+          _chats.any(
+            (chat) => chat.isGroup && chat.userName == room['id'].toString(),
+          )) {
+        continue;
+      }
       final stamp = (room['updated'] ?? room['created']) as int;
-      final at = entries.indexWhere((entry) => entry.$1 < stamp);
-      entries.insert(at < 0 ? entries.length : at, (stamp,
-          () => FlashTile(room, key: ValueKey("flash-row-${room['id']}"))));
+      insertUnpinned(
+        stamp,
+        () => FlashTile(room, key: ValueKey("flash-row-${room['id']}")),
+      );
     }
     if (entries.isEmpty) {
       return Center(
@@ -2237,7 +2547,7 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
         ),
         itemCount: entries.length,
         separatorBuilder: (_, _) => const SizedBox(height: 9),
-        itemBuilder: (context, index) => entries[index].$2(),
+        itemBuilder: (context, index) => entries[index].$3(),
       ),
     );
   }
@@ -2466,6 +2776,8 @@ class Chat {
   final bool isMuted;
   final bool hasMutedUnread;
   final bool mentionedMe;
+  final bool isPinned;
+  final int pinnedAt;
 
   Chat({
     required this.name,
@@ -2482,6 +2794,8 @@ class Chat {
     this.isMuted = false,
     this.hasMutedUnread = false,
     this.mentionedMe = false,
+    this.isPinned = false,
+    this.pinnedAt = 0,
   }) : rawUnreadCount = rawUnreadCount ?? unreadCount;
 
   Chat copyWith({
@@ -2496,6 +2810,8 @@ class Chat {
     bool? isMuted,
     bool? hasMutedUnread,
     bool? mentionedMe,
+    bool? isPinned,
+    int? pinnedAt,
   }) {
     return Chat(
       name: name,
@@ -2514,6 +2830,8 @@ class Chat {
       isMuted: isMuted ?? this.isMuted,
       hasMutedUnread: hasMutedUnread ?? this.hasMutedUnread,
       mentionedMe: mentionedMe ?? this.mentionedMe,
+      isPinned: isPinned ?? this.isPinned,
+      pinnedAt: pinnedAt ?? this.pinnedAt,
     );
   }
 
@@ -2535,6 +2853,8 @@ class Chat {
       isMuted: readBool('isMuted'),
       hasMutedUnread: readBool('hasMutedUnread'),
       mentionedMe: readBool('mentionedMe'),
+      isPinned: readBool('isPinned'),
+      pinnedAt: readInt('pinnedAt'),
     );
   }
 
@@ -2553,12 +2873,19 @@ class Chat {
     'isMuted': isMuted,
     'hasMutedUnread': hasMutedUnread,
     'mentionedMe': mentionedMe,
+    'isPinned': isPinned,
+    if (pinnedAt > 0) 'pinnedAt': pinnedAt,
   };
 }
 
 List<Chat> sortChatsByLatest(Iterable<Chat> chats) {
   final sortedChats = List<Chat>.of(chats);
-  sortedChats.sort((a, b) => b.updateTime.compareTo(a.updateTime));
+  sortedChats.sort((a, b) {
+    if (a.isPinned != b.isPinned) return a.isPinned ? -1 : 1;
+    final byTime = b.updateTime.compareTo(a.updateTime);
+    if (byTime != 0) return byTime;
+    return b.pinnedAt.compareTo(a.pinnedAt);
+  });
   return sortedChats;
 }
 

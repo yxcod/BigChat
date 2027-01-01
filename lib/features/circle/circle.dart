@@ -14,6 +14,7 @@ import '../../shared/widgets/app_modal.dart';
 import '../../shared/widgets/jade_glass_scaffold.dart';
 import '../../utils/gloabl.dart';
 import '../../utils/http.dart';
+import '../../utils/storageUtil.dart';
 import '../star_shop/skin.dart';
 part 'desk.dart';
 part 'games.dart';
@@ -22,6 +23,88 @@ part 'editor.dart';
 typedef Data = Map<String, dynamic>;
 @visibleForTesting
 Future<Data> Function(Data)? circleOverride;
+
+class CircleNoticePreview {
+  const CircleNoticePreview({this.id, required this.title});
+  final int? id;
+  final String title;
+}
+
+final _circleNoticeInviteRe = RegExp(
+  r'^【群互动 #([1-9][0-9]{0,14})】公告板\s*·\s*(.+)$',
+);
+final _legacyGroupNoticeRe = RegExp(r'^\[群公告\]\s*(.+)$');
+
+CircleNoticePreview? parseCircleNoticePreview(String raw) {
+  final text = raw.trim();
+  if (text.isEmpty) return null;
+  final invite = _circleNoticeInviteRe.firstMatch(text);
+  if (invite != null) {
+    final id = int.tryParse(invite.group(1) ?? '');
+    final title = (invite.group(2) ?? '').trim();
+    if (title.isNotEmpty) return CircleNoticePreview(id: id, title: title);
+  }
+  final legacy = _legacyGroupNoticeRe.firstMatch(text);
+  if (legacy != null) {
+    final title = (legacy.group(1) ?? '').trim();
+    if (title.isNotEmpty) return CircleNoticePreview(title: title);
+  }
+  return null;
+}
+
+class CircleNoticeAckStore extends ChangeNotifier {
+  CircleNoticeAckStore._();
+  static final CircleNoticeAckStore instance = CircleNoticeAckStore._();
+
+  String _owner = '';
+  final Set<int> _acked = {};
+
+  String _storageKey(String owner) =>
+      'circle_notice_ack_v1_${Uri.encodeComponent(owner)}';
+
+  void _ensureLoaded() {
+    final owner = _me.trim();
+    if (owner == _owner) return;
+    _owner = owner;
+    _acked.clear();
+    if (owner.isEmpty) return;
+    final raw = StorageUtil.getString(_storageKey(owner));
+    if (raw == null || raw.isEmpty) return;
+    for (final part in raw.split(',')) {
+      final id = int.tryParse(part);
+      if (id != null && id > 0) _acked.add(id);
+    }
+  }
+
+  bool isAcknowledged(int? id) {
+    if (id == null || id <= 0) return false;
+    _ensureLoaded();
+    return _acked.contains(id);
+  }
+
+  Future<void> markAcknowledged(int id) async {
+    if (id <= 0) return;
+    _ensureLoaded();
+    if (!_acked.add(id)) return;
+    if (_acked.length > 200) {
+      final sorted = _acked.toList()..sort();
+      _acked
+        ..clear()
+        ..addAll(sorted.skip(sorted.length - 200));
+    }
+    notifyListeners();
+    if (_owner.isNotEmpty) {
+      await StorageUtil.setString(_storageKey(_owner), _acked.join(','));
+    }
+  }
+
+  @visibleForTesting
+  void resetForTest() {
+    _owner = '';
+    _acked.clear();
+    notifyListeners();
+  }
+}
 const _faces = ['👍', '❤️', '😂', '🎉', '👏', '🥹', '🔥', '🎮'];
 const _tools = {
   'poll': ('群投票', Icons.poll_rounded),
@@ -241,6 +324,154 @@ class _Chat extends State<CircleChat> {
 
   @override
   Widget build(BuildContext c) => widget.child;
+}
+
+/// Minimalist floating announcement strip shown at the top of a group chat
+/// ONLY when there is an unconfirmed group announcement; disappears as soon as
+/// the user confirms it.
+class CircleNoticeBanner extends StatelessWidget {
+  const CircleNoticeBanner({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final chat = context.findAncestorStateOfType<_Chat>();
+    if (chat == null) return const SizedBox.shrink();
+    final p = JadeGlassPalette.of(context);
+    final skin = ShopSkin.of(context);
+    final spec = skin.spec;
+    final dark = p.isDark;
+    final accent = spec.accent(dark);
+    final accentEnd = dark ? spec.accentEndDark : spec.accentEndLight;
+
+    return ListenableBuilder(
+      listenable: Listenable.merge([chat.data, CircleNoticeAckStore.instance]),
+      builder: (context, _) {
+        final rawNotice = chat.data.value['notice'];
+        final Data? notice = rawNotice is Map
+            ? Data.from(rawNotice)
+            : null;
+        final int? noticeId = (notice?['id'] as num?)?.toInt();
+        final bool visible =
+            notice != null &&
+            notice['ack'] != true &&
+            !CircleNoticeAckStore.instance.isAcknowledged(noticeId);
+
+        return AnimatedSize(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: !visible
+              ? const SizedBox.shrink()
+              : Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+                  child: Material(
+                    key: const ValueKey('circle_notice_banner'),
+                    color: Colors.transparent,
+                    borderRadius: BorderRadius.circular(14),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () => chat.open({'id': noticeId}),
+                      child: Ink(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          gradient: LinearGradient(
+                            begin: Alignment.centerLeft,
+                            end: Alignment.centerRight,
+                            colors: [
+                              Color.alphaBlend(
+                                accent.withValues(alpha: dark ? 0.24 : 0.12),
+                                p.glassCardBg,
+                              ),
+                              Color.alphaBlend(
+                                accentEnd.withValues(alpha: dark ? 0.16 : 0.08),
+                                p.glassCardBg,
+                              ),
+                            ],
+                          ),
+                          border: Border.all(
+                            color: accent.withValues(alpha: dark ? 0.42 : 0.28),
+                            width: 1,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: accent.withValues(
+                                alpha: dark ? 0.16 : 0.10,
+                              ),
+                              blurRadius: 10,
+                              offset: const Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2.5,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(999),
+                                gradient: LinearGradient(
+                                  colors: [accent, accentEnd],
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.campaign_rounded,
+                                    size: 12.5,
+                                    color: Colors.white,
+                                  ),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    notice['remind'] != null ? '提醒确认' : '群公告',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                      height: 1.15,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                '${notice['title'] ?? ''}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: p.textPrimary,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              '去确认 ›',
+                              style: TextStyle(
+                                color: accent,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+        );
+      },
+    );
+  }
 }
 
 class CircleBar extends StatelessWidget {

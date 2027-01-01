@@ -35,4 +35,42 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('swipe_delete_action')));
     expect(deleteCount, 1);
   });
+
+  testWidgets('left swipe reveals pin and delete actions when onPin is set', (
+    tester,
+  ) async {
+    var pinCount = 0;
+    var deleteCount = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SwipeActionCell(
+            onPin: () => pinCount++,
+            onDelete: () => deleteCount++,
+            child: const SizedBox(
+              key: ValueKey('conversation_pin'),
+              height: 72,
+              child: Text('置顶会话'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byKey(const ValueKey('swipe_pin_action')), findsNothing);
+    await tester.drag(
+      find.byKey(const ValueKey('conversation_pin')),
+      const Offset(-180, 0),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('swipe_pin_action')), findsOneWidget);
+    expect(find.text('置顶'), findsOneWidget);
+    expect(find.byKey(const ValueKey('swipe_delete_action')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('swipe_pin_action')));
+    await tester.pumpAndSettle();
+    expect(pinCount, 1);
+    expect(deleteCount, 0);
+  });
 }

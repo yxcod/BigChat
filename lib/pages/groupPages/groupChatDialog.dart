@@ -1619,6 +1619,7 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
               ),
               if (widget.groupId >= 10000000)
                 FlashArchiveBar(widget.groupId),
+              const CircleNoticeBanner(),
               Expanded(
                 child: TopAlignedReversedList(
                   padding: const EdgeInsets.fromLTRB(4, 12, 4, 14),

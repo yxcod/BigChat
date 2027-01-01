@@ -210,6 +210,12 @@ class _DeskState extends State<_Desk> {
         if (op == 'remind') {
           _toast(context, '已向未确认成员发出提醒');
         }
+        if (item['kind'] == 'notice' && item['ack'] == true) {
+          final ackId = (item['id'] as num?)?.toInt();
+          if (ackId != null) {
+            unawaited(CircleNoticeAckStore.instance.markAcknowledged(ackId));
+          }
+        }
       }
       if (collection || kind == 'search') {
         final key = collection ? 'items' : 'messages';
