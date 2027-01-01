@@ -903,7 +903,7 @@ class _PatternPainter extends CustomPainter {
           colors: [
             highlight.withValues(alpha: dark ? 0.14 : 0.16),
             accent.withValues(alpha: dark ? 0.06 : 0.05),
-            Colors.transparent,
+            accent.withValues(alpha: 0),
           ],
         ).createShader(rect),
     );
@@ -1007,9 +1007,9 @@ class _PatternPainter extends CustomPainter {
           Paint()
             ..shader = LinearGradient(
               colors: [
-                Colors.transparent,
+                highlight.withValues(alpha: 0),
                 highlight.withValues(alpha: dark ? 0.13 : 0.18),
-                Colors.transparent,
+                highlight.withValues(alpha: 0),
               ],
             ).createShader(bandRect),
         );
@@ -1435,15 +1435,17 @@ class _PatternPainter extends CustomPainter {
           ).createShader(rect),
       );
 
-      // 4. Top-left glass specular crescent
+      // 4. Top-left glass specular crescent (use alpha-0 white to avoid Impeller dark fringe)
       canvas.drawCircle(
         center + Offset(-radius * 0.26, -radius * 0.26),
         radius * 0.44,
         Paint()
           ..shader = RadialGradient(
             colors: [
-              Colors.white.withValues(alpha: selected ? 0.42 : (dark ? 0.18 : 0.55)),
-              Colors.transparent,
+              Colors.white.withValues(
+                alpha: selected ? 0.42 : (dark ? 0.18 : 0.55),
+              ),
+              Colors.white.withValues(alpha: 0),
             ],
           ).createShader(
             Rect.fromCircle(
