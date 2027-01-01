@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_base/app/theme/app_theme.dart';
 import 'package:flutter_base/features/star_shop/skin.dart';
 import 'package:flutter_base/features/flash/flash.dart';
+import 'package:flutter_base/model/userInfoModel.dart';
 import 'package:flutter_base/utils/gloabl.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -257,4 +258,115 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
+
+  testWidgets('创建闪聊群方案A：规则弹窗、群名输入、搜索过滤、悬浮好友卡片勾选与提交', (t) async {
+    t.view.physicalSize = const Size(320, 640);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+
+    final prevUserInfo = GlobalUtil().userInfoModel;
+    GlobalUtil().userInfoModel = UserInfoModel.formJSON({
+      'friendListData': [
+        {
+          'userName': '18856617422',
+          'nickName': '张威',
+          'remark': '',
+          'avatar': '',
+          'signature': '',
+          'onlineStatus': true,
+        },
+        {
+          'userName': '13120501137',
+          'nickName': '测试用户2',
+          'remark': '老铁',
+          'avatar': '',
+          'signature': '',
+          'onlineStatus': true,
+        },
+      ],
+    });
+    addTearDown(() {
+      GlobalUtil().userInfoModel = prevUserInfo;
+      flash.request = null;
+      flash.testPath = null;
+    });
+    flash.testPath = temp;
+    flash.request = request;
+
+    await t.pumpWidget(
+      MaterialApp(
+        theme: ShopSkin(List.filled(5, 3)).apply(AppTheme.light),
+        builder: (c, w) => MediaQuery(
+          data: MediaQuery.of(c).copyWith(textScaler: const TextScaler.linear(1.3)),
+          child: w!,
+        ),
+        home: const FlashCreatePage(),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    await t.tap(find.text('创建闪聊群'));
+    await t.pumpAndSettle();
+
+    // 规则说明弹窗可打开并关闭
+    expect(find.text('24 小时闪聊'), findsOneWidget);
+    expect(find.text('仅在线转发'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('flash_rule_btn')));
+    await t.pumpAndSettle();
+    expect(find.text('24 小时闪聊说明'), findsOneWidget);
+    await t.tap(find.text('我知道了'));
+    await t.pumpAndSettle();
+
+    // 输入群名，查看内嵌字数计数
+    await t.enterText(find.byKey(const ValueKey('flash_group_name_input')), '周末开黑');
+    await t.pumpAndSettle();
+    expect(find.text('4/18'), findsOneWidget);
+
+    // 勾选好友卡片并检查已选头像胶囊条
+    final card1 = find.byKey(const ValueKey('flash_friend_card_18856617422'));
+    await t.ensureVisible(card1);
+    await t.pumpAndSettle();
+    await t.tap(card1);
+    await t.pumpAndSettle();
+    expect(find.text('已选 1 人'), findsOneWidget);
+    expect(find.byKey(const ValueKey('flash_selected_chip_18856617422')), findsOneWidget);
+
+    // 搜索过滤仅剩备注匹配的好友
+    await t.enterText(find.byKey(const ValueKey('flash_friend_search')), '老铁');
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('flash_friend_card_13120501137')), findsOneWidget);
+    expect(find.byKey(const ValueKey('flash_friend_card_18856617422')), findsNothing);
+
+    // 点击勾选第二个好友，按钮文案显示（2）
+    final card2 = find.byKey(const ValueKey('flash_friend_card_13120501137'));
+    await t.ensureVisible(card2);
+    await t.pumpAndSettle();
+    await t.tap(card2);
+    await t.pumpAndSettle();
+    expect(find.text('创建闪聊群（2）'), findsOneWidget);
+
+    // 点已选胶囊移除一人，变为（1）
+    final chip1 = find.byKey(const ValueKey('flash_selected_chip_18856617422'));
+    await t.ensureVisible(chip1);
+    await t.pumpAndSettle();
+    await t.tap(chip1);
+    await t.pumpAndSettle();
+    expect(find.text('创建闪聊群（1）'), findsOneWidget);
+
+    // 点击提交创建闪聊群
+    await t.tap(find.byKey(const ValueKey('flash_create_submit')));
+    await allowIO(t);
+    await t.pumpAndSettle();
+    expect(
+      calls.any(
+        (b) =>
+            b['op'] == 'create' &&
+            b['name'] == '周末开黑' &&
+            (b['users'] as List).contains('13120501137'),
+      ),
+      isTrue,
+    );
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
 }

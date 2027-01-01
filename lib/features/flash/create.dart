@@ -185,8 +185,51 @@ class _Invite extends StatefulWidget {
 
 class _InviteState extends State<_Invite> {
   final selected = <String>{};
+  final TextEditingController _nameCtrl = TextEditingController();
+  final TextEditingController _searchCtrl = TextEditingController();
   String query = '', name = '';
   bool busy = false;
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  String _friendDisplayName(dynamic f) => [
+    f.remarks as String?,
+    f.nickName as String?,
+    f.userName as String?,
+  ].firstWhere((v) => v != null && v.isNotEmpty)!;
+
+  void _toggleFriend(String userName) {
+    setState(() {
+      if (selected.contains(userName)) {
+        selected.remove(userName);
+      } else if (selected.length < 99) {
+        selected.add(userName);
+      }
+    });
+    HapticFeedback.selectionClick();
+  }
+
+  Future<void> _showFlashRules() async {
+    await showAppDialog<void>(
+      context: context,
+      builder: (ctx) => AppDialog(
+        title: const Text('24 小时闪聊说明'),
+        content: const Text(_notice),
+        actions: [
+          AppModalAction(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('我知道了'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> submit() async {
     if (selected.isEmpty || busy) return;
     setState(() => busy = true);
@@ -213,114 +256,648 @@ class _InviteState extends State<_Invite> {
   @override
   Widget build(BuildContext context) {
     final p = JadeGlassPalette.of(context);
-    final list = (GlobalUtil().userInfoModel.friendListData ?? [])
+    final spec = ShopSkin.of(context).spec;
+    final accent = spec.accent(p.isDark);
+    final accentEnd = p.isDark ? spec.accentEndDark : spec.accentEndLight;
+    final allFriends = (GlobalUtil().userInfoModel.friendListData ?? [])
         .where(
           (f) =>
               f.userName != null &&
               f.userName != _me &&
-              widget.room?['members']?[f.userName] == null &&
-              [
-                f.nickName,
-                f.userName,
-                f.remarks,
-              ].join(' ').toLowerCase().contains(query.toLowerCase()),
+              widget.room?['members']?[f.userName] == null,
         )
         .toList();
+    final byUser = {for (final f in allFriends) f.userName!: f};
+    final list = allFriends
+        .where(
+          (f) => [
+            f.nickName,
+            f.userName,
+            f.remarks,
+          ].join(' ').toLowerCase().contains(query.toLowerCase()),
+        )
+        .toList();
+    final isCreate = widget.room == null;
+    final enabled = selected.isNotEmpty && !busy;
+
     return JadeGlassPageScaffold(
-      title: widget.room == null ? '创建闪聊群' : '邀请好友',
+      title: isCreate ? '创建闪聊群' : '邀请好友',
+      trailing: isCreate
+          ? IconButton(
+              key: const ValueKey('flash_rule_icon_btn'),
+              tooltip: '闪聊规则说明',
+              icon: Icon(
+                Icons.help_outline_rounded,
+                color: accent,
+                size: 21,
+              ),
+              onPressed: _showFlashRules,
+            )
+          : null,
       body: SafeArea(
         top: false,
         child: Column(
           children: [
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 18),
                 children: [
-                  if (widget.room == null) ...[
-                    _panel(
-                      context,
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '⚡ 24 小时闪聊',
-                            style: TextStyle(
-                              color: p.accentIcon,
-                              fontWeight: FontWeight.bold,
-                            ),
+                  if (isCreate) ...[
+                    // Stage 1: Compact Flash Identity Card + Pill Group Name Input
+                    Container(
+                      padding: const EdgeInsets.fromLTRB(14, 13, 14, 14),
+                      decoration: BoxDecoration(
+                        color: p.glassCardBg,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: accent.withValues(
+                            alpha: p.isDark ? 0.36 : 0.24,
                           ),
-                          const SizedBox(height: 8),
-                          Text(
-                            _notice,
-                            style: TextStyle(
-                              color: p.textSecondary,
-                              fontSize: 13,
-                              height: 1.5,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: accent.withValues(
+                              alpha: p.isDark ? 0.14 : 0.08,
                             ),
-                          ),
-                          TextField(
-                            maxLength: 18,
-                            decoration: const InputDecoration(
-                              labelText: '群名（选填）',
-                              hintText: '好友闪聊',
-                            ),
-                            onChanged: (v) => name = v,
+                            blurRadius: 16,
+                            offset: const Offset(0, 6),
                           ),
                         ],
                       ),
-                      highlight: true,
-                    ),
-                    const SizedBox(height: 14),
-                  ],
-                  TextField(
-                    decoration: const InputDecoration(
-                      prefixIcon: Icon(Icons.search),
-                      hintText: '按昵称、备注或账号搜索',
-                    ),
-                    onChanged: (v) => setState(() => query = v),
-                  ),
-                  const SizedBox(height: 8),
-                  if (list.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.all(20),
-                      child: Center(child: Text('暂无可邀请的好友')),
-                    ),
-                  for (final f in list)
-                    CheckboxListTile(
-                      value: selected.contains(f.userName),
-                      onChanged: (v) => setState(() {
-                        if (v == true) {
-                          if (selected.length < 99) selected.add(f.userName!);
-                        } else {
-                          selected.remove(f.userName);
-                        }
-                      }),
-                      secondary: _avatar(f.userName!, f.avatar ?? ''),
-                      title: Text(
-                        [
-                          f.remarks,
-                          f.nickName,
-                          f.userName,
-                        ].firstWhere((v) => v != null && v.isNotEmpty)!,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(12),
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [accent, accentEnd],
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: accent.withValues(alpha: 0.28),
+                                      blurRadius: 10,
+                                      offset: const Offset(0, 4),
+                                    ),
+                                  ],
+                                ),
+                                child: const Icon(
+                                  Icons.bolt_rounded,
+                                  color: Colors.white,
+                                  size: 21,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            '24 小时闪聊',
+                                            style: TextStyle(
+                                              color: p.textPrimary,
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ),
+                                        InkWell(
+                                          key: const ValueKey('flash_rule_btn'),
+                                          borderRadius: BorderRadius.circular(
+                                            999,
+                                          ),
+                                          onTap: _showFlashRules,
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                              vertical: 3,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: accent.withValues(
+                                                alpha: p.isDark ? 0.20 : 0.10,
+                                              ),
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Text(
+                                                  '规则说明',
+                                                  style: TextStyle(
+                                                    color: accent,
+                                                    fontSize: 11.5,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                                Icon(
+                                                  Icons.chevron_right_rounded,
+                                                  size: 14,
+                                                  color: accent,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 5),
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 4,
+                                      children: [
+                                        for (final tag in const [
+                                          '仅在线转发',
+                                          '本地留存 · 可转正式群',
+                                        ])
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 7,
+                                              vertical: 2.5,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: accentEnd.withValues(
+                                                alpha: p.isDark ? 0.20 : 0.10,
+                                              ),
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                            ),
+                                            child: Text(
+                                              tag,
+                                              style: TextStyle(
+                                                color: p.isDark
+                                                    ? Colors.white.withValues(
+                                                        alpha: 0.88,
+                                                      )
+                                                    : accentEnd,
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          TextField(
+                            key: const ValueKey('flash_group_name_input'),
+                            controller: _nameCtrl,
+                            maxLength: 18,
+                            style: TextStyle(
+                              color: p.textPrimary,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
+                            decoration: InputDecoration(
+                              isDense: true,
+                              counterText: '',
+                              hintText: '输入闪聊群名（选填，默认好友闪聊）',
+                              hintStyle: TextStyle(
+                                color: p.textSecondary,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.normal,
+                              ),
+                              suffixText: '${name.characters.length}/18',
+                              suffixStyle: TextStyle(
+                                color: p.textSecondary,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                              filled: true,
+                              fillColor: p.softChipBg,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 13,
+                                vertical: 11,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                borderSide: BorderSide(color: p.softChipBorder),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                borderSide: BorderSide(color: p.softChipBorder),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                borderSide: BorderSide(
+                                  color: accent,
+                                  width: 1.4,
+                                ),
+                              ),
+                            ),
+                            onChanged: (v) => setState(() => name = v),
+                          ),
+                        ],
                       ),
-                      subtitle: Text(f.userName!),
                     ),
+                    const SizedBox(height: 12),
+                  ],
+
+                  // Stage 2: Frosted Glass Search Pill
+                  Container(
+                    decoration: BoxDecoration(
+                      color: p.glassCardBg,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: p.glassCardBorder),
+                      boxShadow: [
+                        BoxShadow(
+                          color: accent.withValues(
+                            alpha: p.isDark ? 0.10 : 0.06,
+                          ),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: TextField(
+                      key: const ValueKey('flash_friend_search'),
+                      controller: _searchCtrl,
+                      style: TextStyle(color: p.textPrimary, fontSize: 14),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        prefixIcon: Icon(
+                          Icons.search_rounded,
+                          size: 20,
+                          color: accent,
+                        ),
+                        suffixIcon: query.isNotEmpty
+                            ? IconButton(
+                                tooltip: '清空搜索',
+                                icon: Icon(
+                                  Icons.close_rounded,
+                                  size: 18,
+                                  color: p.textSecondary,
+                                ),
+                                onPressed: () {
+                                  _searchCtrl.clear();
+                                  setState(() => query = '');
+                                },
+                              )
+                            : null,
+                        hintText: '按昵称、备注或账号搜索',
+                        hintStyle: TextStyle(
+                          color: p.textSecondary,
+                          fontSize: 13.5,
+                        ),
+                        border: InputBorder.none,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                      ),
+                      onChanged: (v) => setState(() => query = v),
+                    ),
+                  ),
+
+                  // Stage 3: Selected Friends Avatar Capsule Strip
+                  if (selected.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      clipBehavior: Clip.none,
+                      child: Row(
+                        children: [
+                          Text(
+                            '已选 ${selected.length} 人',
+                            style: TextStyle(
+                              color: accent,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          for (final userName in selected) ...[
+                            Padding(
+                              padding: const EdgeInsets.only(right: 7),
+                              child: Material(
+                                key: ValueKey('flash_selected_chip_$userName'),
+                                color: p.glassCardBg,
+                                shape: StadiumBorder(
+                                  side: BorderSide(
+                                    color: accent.withValues(
+                                      alpha: p.isDark ? 0.42 : 0.30,
+                                    ),
+                                  ),
+                                ),
+                                clipBehavior: Clip.antiAlias,
+                                child: InkWell(
+                                  onTap: () => _toggleFriend(userName),
+                                  child: Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      4,
+                                      3.5,
+                                      8,
+                                      3.5,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        UserAvatar(
+                                          imageUrl:
+                                              (byUser[userName]?.avatar ?? '')
+                                                  .isEmpty
+                                              ? ''
+                                              : GlobalUtil().getImageURL(
+                                                  userName,
+                                                  byUser[userName]!.avatar!,
+                                                ),
+                                          radius: 10,
+                                        ),
+                                        const SizedBox(width: 5),
+                                        ConstrainedBox(
+                                          constraints: const BoxConstraints(
+                                            maxWidth: 96,
+                                          ),
+                                          child: Text(
+                                            byUser[userName] != null
+                                                ? _friendDisplayName(
+                                                    byUser[userName],
+                                                  )
+                                                : userName,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: p.textPrimary,
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 3),
+                                        Icon(
+                                          Icons.close_rounded,
+                                          size: 13.5,
+                                          color: p.textSecondary,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
+
+                  const SizedBox(height: 12),
+
+                  // Stage 4: Floating Frosted Friend Micro-Cards
+                  if (list.isEmpty)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 30,
+                      ),
+                      decoration: BoxDecoration(
+                        color: p.glassCardBg,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: p.glassCardBorder),
+                      ),
+                      child: Column(
+                        children: [
+                          Icon(
+                            query.isEmpty
+                                ? Icons.group_add_outlined
+                                : Icons.person_search_rounded,
+                            size: 28,
+                            color: p.textSecondary,
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            query.isEmpty ? '暂无可邀请的好友' : '未找到匹配的好友',
+                            style: TextStyle(
+                              color: p.textSecondary,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    for (final f in list)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 9),
+                        child: _buildFriendCard(
+                          context: context,
+                          userName: f.userName!,
+                          displayName: _friendDisplayName(f),
+                          avatarFile: f.avatar ?? '',
+                          picked: selected.contains(f.userName),
+                          p: p,
+                          accent: accent,
+                          accentEnd: accentEnd,
+                        ),
+                      ),
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: selected.isEmpty || busy ? null : submit,
-                  child: Text(
-                    '${widget.room == null ? '创建闪聊群' : '邀请好友'}（${selected.length}）',
+
+            // Stage 5: Frosted Floating Bottom Dock CTA
+            Container(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+              decoration: BoxDecoration(
+                color: p.glassCardBg.withValues(alpha: p.isDark ? 0.90 : 0.86),
+                border: Border(top: BorderSide(color: p.glassCardBorder)),
+              ),
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  key: const ValueKey('flash_create_submit'),
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: enabled ? submit : null,
+                  child: Ink(
+                    height: 48,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(16),
+                      gradient: enabled
+                          ? LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [accent, accentEnd],
+                            )
+                          : null,
+                      color: enabled ? null : p.softChipBg,
+                      border: enabled
+                          ? null
+                          : Border.all(color: p.softChipBorder),
+                      boxShadow: enabled
+                          ? [
+                              BoxShadow(
+                                color: accent.withValues(alpha: 0.30),
+                                blurRadius: 14,
+                                offset: const Offset(0, 5),
+                              ),
+                            ]
+                          : null,
+                    ),
+                    child: Center(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (isCreate) ...[
+                            Icon(
+                              Icons.bolt_rounded,
+                              size: 19,
+                              color: enabled ? Colors.white : p.textSecondary,
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          Text(
+                            busy
+                                ? '正在处理…'
+                                : '${isCreate ? '创建闪聊群' : '邀请好友'}（${selected.length}）',
+                            style: TextStyle(
+                              color: enabled ? Colors.white : p.textSecondary,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFriendCard({
+    required BuildContext context,
+    required String userName,
+    required String displayName,
+    required String avatarFile,
+    required bool picked,
+    required JadeGlassPalette p,
+    required Color accent,
+    required Color accentEnd,
+  }) {
+    return Material(
+      key: ValueKey('flash_friend_card_$userName'),
+      color: picked
+          ? Color.alphaBlend(
+              accent.withValues(alpha: p.isDark ? 0.16 : 0.07),
+              p.glassCardBg,
+            )
+          : p.glassCardBg,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(
+          color: picked
+              ? accent.withValues(alpha: p.isDark ? 0.56 : 0.42)
+              : p.glassCardBorder,
+          width: picked ? 1.3 : 1,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _toggleFriend(userName),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(1.5),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: picked
+                        ? accent.withValues(alpha: 0.7)
+                        : p.softChipBorder,
+                    width: 1.4,
+                  ),
+                ),
+                child: _avatar(userName, avatarFile),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      displayName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: p.textPrimary,
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      userName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: p.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                width: 24,
+                height: 24,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: picked
+                      ? LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [accent, accentEnd],
+                        )
+                      : null,
+                  color: picked ? null : p.softChipBg,
+                  border: Border.all(
+                    color: picked
+                        ? Colors.transparent
+                        : accent.withValues(alpha: p.isDark ? 0.36 : 0.28),
+                    width: 1.6,
+                  ),
+                  boxShadow: picked
+                      ? [
+                          BoxShadow(
+                            color: accent.withValues(alpha: 0.34),
+                            blurRadius: 7,
+                            offset: const Offset(0, 2),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: picked
+                    ? const Icon(
+                        Icons.check_rounded,
+                        size: 15,
+                        color: Colors.white,
+                      )
+                    : null,
+              ),
+            ],
+          ),
         ),
       ),
     );
