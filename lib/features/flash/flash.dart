@@ -25,6 +25,7 @@ import '../../shared/widgets/app_modal.dart';
 import '../../shared/widgets/jade_glass_scaffold.dart';
 import '../../shared/widgets/user_avatar.dart';
 import '../../shared/widgets/top_aligned_reversed_list.dart';
+import '../star_shop/skin.dart';
 import '../../utils/gloabl.dart';
 import '../../utils/http.dart';
 part 'store.dart';
