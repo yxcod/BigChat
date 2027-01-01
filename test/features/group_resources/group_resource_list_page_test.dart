@@ -91,6 +91,163 @@ void main() {
     expect(find.text('待上传照片.jpg'), findsOneWidget);
     expect(find.textContaining('上传中'), findsNothing);
   });
+
+  testWidgets('群相册方案A：照片/视频分类、日期时间轴、上传人展示与筛选', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final now = DateTime.now();
+    final yesterday = now.subtract(const Duration(days: 1));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GroupResourceListPage(
+          groupId: 8,
+          groupName: '测试群',
+          type: GroupResourceType.album,
+          repository: _MixedGroupResourceRepository([
+            GroupResource(
+              id: 11,
+              groupId: 8,
+              type: GroupResourceType.album,
+              originalName: '夜景.mp4',
+              mimeType: 'video/mp4',
+              fileSize: 8 * 1024 * 1024,
+              uploaderId: 'alice',
+              createdAt: now,
+              canDelete: true,
+            ),
+            GroupResource(
+              id: 12,
+              groupId: 8,
+              type: GroupResourceType.album,
+              originalName: '聚餐合照.jpg',
+              mimeType: 'image/jpeg',
+              fileSize: 1024 * 1024,
+              uploaderId: 'bob',
+              createdAt: yesterday,
+              canDelete: false,
+            ),
+          ]),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('全部 2'), findsOneWidget);
+    expect(find.text('照片 1'), findsOneWidget);
+    expect(find.text('视频 1'), findsOneWidget);
+    expect(find.textContaining('今天'), findsOneWidget);
+    expect(find.textContaining('昨天'), findsOneWidget);
+    expect(find.text('alice'), findsOneWidget);
+    expect(find.text('bob'), findsOneWidget);
+
+    // 切换仅看照片
+    await tester.tap(find.byKey(const ValueKey('album_filter_photo')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('group_album_card_12')), findsOneWidget);
+    expect(find.byKey(const ValueKey('group_album_card_11')), findsNothing);
+
+    // 切回全部并按上传人筛选 alice
+    await tester.tap(find.byKey(const ValueKey('album_filter_all')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('group_resource_uploader_filter')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('uploader_filter_alice')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('group_album_card_11')), findsOneWidget);
+    expect(find.byKey(const ValueKey('group_album_card_12')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('群文件方案A：自动文件分类、搜索、彩色后缀徽章、上传人与时间轴', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final now = DateTime.now();
+    final yesterday = now.subtract(const Duration(days: 1));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GroupResourceListPage(
+          groupId: 8,
+          groupName: '测试群',
+          type: GroupResourceType.file,
+          repository: _MixedGroupResourceRepository([
+            GroupResource(
+              id: 21,
+              groupId: 8,
+              type: GroupResourceType.file,
+              originalName: '需求文档.pdf',
+              mimeType: 'application/pdf',
+              fileSize: 2 * 1024 * 1024,
+              uploaderId: 'alice',
+              createdAt: now,
+              canDelete: true,
+            ),
+            GroupResource(
+              id: 22,
+              groupId: 8,
+              type: GroupResourceType.file,
+              originalName: '团建预算.xlsx',
+              mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+              fileSize: 200 * 1024,
+              uploaderId: 'bob',
+              createdAt: yesterday,
+              canDelete: false,
+            ),
+            GroupResource(
+              id: 23,
+              groupId: 8,
+              type: GroupResourceType.file,
+              originalName: '素材合集.zip',
+              mimeType: 'application/zip',
+              fileSize: 12 * 1024 * 1024,
+              uploaderId: 'alice',
+              createdAt: yesterday,
+              canDelete: true,
+            ),
+          ]),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('全部 3'), findsOneWidget);
+    expect(find.text('文档 1'), findsOneWidget);
+    expect(find.text('表格 1'), findsOneWidget);
+    expect(find.text('压缩/其他 1'), findsOneWidget);
+    expect(find.text('PDF'), findsOneWidget);
+    expect(find.text('XLS'), findsOneWidget);
+    expect(find.text('ZIP'), findsOneWidget);
+
+    // 仅看表格分类
+    await tester.tap(find.byKey(const ValueKey('file_cat_spreadsheet')));
+    await tester.pumpAndSettle();
+    expect(find.text('团建预算.xlsx'), findsOneWidget);
+    expect(find.text('需求文档.pdf'), findsNothing);
+
+    // 切回全部并搜索上传人/文件名
+    await tester.tap(find.byKey(const ValueKey('file_cat_all')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('group_file_search')), '素材');
+    await tester.pumpAndSettle();
+    expect(find.text('素材合集.zip'), findsOneWidget);
+    expect(find.text('需求文档.pdf'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+}
+
+class _MixedGroupResourceRepository extends GroupResourceRepository {
+  _MixedGroupResourceRepository(this.items);
+  final List<GroupResource> items;
+
+  @override
+  List<GroupResource> loadCached(int groupId, GroupResourceType type) => items;
+
+  @override
+  Future<List<GroupResource>> list(int groupId, GroupResourceType type) async =>
+      items;
 }
 
 class _EmptyGroupResourceRepository extends GroupResourceRepository {
