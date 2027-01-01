@@ -1,3 +1,4 @@
+import 'package:flutter_base/features/circle/circle.dart';
 import 'package:flutter_base/features/drive/drive.dart' show isDriveCard, DriveCard, saveChatToDrive;
 import "package:flutter_base/features/plans/plans.dart";
 import 'package:flutter_base/core/network/media_capacity.dart';
@@ -1310,7 +1311,10 @@ class _ChatDialogPageState extends State<ChatDialogPage>
         ? chat
         : (<Message>[...chat, ..._local]
             ..sort((a, b) => a.timestamp.compareTo(b.timestamp)));
-    return Scaffold(
+    return CircleChat(
+      key: ValueKey(id),
+      peer: id,
+      child: Scaffold(
       backgroundColor: palette.pageBg,
       body: Stack(
         fit: StackFit.expand,
@@ -1630,6 +1634,8 @@ class _ChatDialogPageState extends State<ChatDialogPage>
                                   _effectController.play(sticker, force: true),
                             ),
                           ),
+                        if (message is! LanRecord)
+                          CircleReaction(message),
                         if (message.isFriendVerification)
                           const FriendVerificationDivider(),
                       ],
@@ -1679,7 +1685,7 @@ class _ChatDialogPageState extends State<ChatDialogPage>
             ),
         ],
       ),
-    );
+    ));
   }
 
   Widget _buildGlassCircleAction({

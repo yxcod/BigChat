@@ -1,0 +1,331 @@
+part of 'circle.dart';
+
+const _prompts = {
+  '幸运转盘': ['火锅', '烤肉', '披萨', '寿司', '面馆', '家常菜'],
+  '真心话': ['最近一次笑到停不下来是因为什么？', '小时候最想成为什么人？', '哪件小事会让你特别开心？', '如果能去任何地方，你想去哪？'],
+  '大冒险': ['用三个表情讲一个故事', '模仿一种动物的叫声', '给群友送一句押韵的祝福', '用播音腔朗读上一条消息'],
+};
+
+class _Editor extends StatefulWidget {
+  const _Editor(this.api, this.kind, {this.seed});
+  final _Api api;
+  final String kind;
+  final Data? seed;
+  @override
+  State<_Editor> createState() => _EditorState();
+}
+
+class _EditorState extends State<_Editor> {
+  final title = TextEditingController(), body = TextEditingController();
+  final options = <String, TextEditingController>{};
+  String get k => widget.kind;
+  late String mode = widget.seed?['mode'] ?? (k == 'wheel' ? '幸运转盘' : '真心话');
+  bool busy = false, anonymous = false, multi = false;
+  int minutes = 1440;
+  Data? photo;
+  final strokes = <List<int>>[];
+  int color = 0;
+  String token = '';
+  @override
+  void initState() {
+    super.initState();
+    for (final e in _prompts.entries) {
+      options[e.key] = TextEditingController(text: e.value.join('\n'));
+    }
+    if (widget.seed?['options'] != null) {
+      options[mode]!.text = widget.seed!['options'].join('\n');
+    }
+  }
+
+  @override
+  void dispose() {
+    title.dispose();
+    body.dispose();
+    for (final t in options.values) {
+      t.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> pickPhoto() async {
+    try {
+      final d = await widget.api.call('search', {'type': 2});
+      if (!mounted) return;
+      final messages = _rows(d['messages']);
+      if (messages.isEmpty) {
+        _toast(context, '请先发一张图片到群聊');
+        return;
+      }
+      final picked = await showAppSheet<Data>(
+        context: context,
+        builder: (c) => AppSheet(
+          title: const Text('最近的群图片'),
+          list: SliverList.builder(
+            itemCount: messages.length,
+            itemBuilder: (c, i) {
+              final m = messages[i];
+              return ListTile(
+                title: Text(m['sender']),
+                subtitle: Text(_date(m['at'])),
+                leading: SizedBox(width: 56, child: _Picture(m)),
+                onTap: () => Navigator.pop(c, m),
+              );
+            },
+          ),
+        ),
+      );
+      if (mounted && picked != null) setState(() => photo = picked);
+    } catch (e) {
+      if (mounted) _toast(context, '$e');
+    }
+  }
+
+  Future<void> submit() async {
+    if (busy) return;
+    final fields = <String, dynamic>{'kind': k};
+    if (['poll', 'chain', 'notice', 'draw'].contains(k)) {
+      if (title.text.trim().isEmpty) {
+        _toast(context, k == 'draw' ? '请填写谜底' : '请填写标题');
+        return;
+      }
+      fields[k == 'draw' ? 'word' : 'title'] = title.text.trim();
+    }
+    if (k == 'poll' || k == 'chain') fields['minutes'] = minutes;
+    if (k == 'notice') {
+      if (body.text.trim().isEmpty) {
+        _toast(context, '请填写公告内容');
+        return;
+      }
+      fields['body'] = body.text;
+      if (photo != null) fields['image'] = photo!['id'];
+    }
+    if (k == 'poll' || k == 'truth' || k == 'wheel') {
+      final list = (k == 'poll' ? body : options[mode]!).text
+          .split('\n')
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      if (list.length < 2 ||
+          list.length > 12 ||
+          list.toSet().length != list.length) {
+        _toast(context, '请分行填写 2 至 12 个不同选项');
+        return;
+      }
+      fields['options'] = list;
+      if (k == 'truth') fields['mode'] = mode;
+      if (k == 'poll') {
+        fields['multi'] = multi;
+        fields['anonymous'] = anonymous;
+      }
+    }
+    if (k == 'draw') {
+      if (strokes.isEmpty) {
+        _toast(context, '请在画板上画出题目');
+        return;
+      }
+      fields['lines'] = strokes;
+    }
+    if (token.isEmpty) {
+      token =
+          '${DateTime.now().microsecondsSinceEpoch}-${math.Random.secure().nextInt(1 << 30)}';
+    }
+    setState(() => busy = true);
+    try {
+      final d = await widget.api.call('create', {...fields, 'token': token});
+      if (mounted) Navigator.pop(context, d['item']);
+    } catch (e) {
+      if (mounted) {
+        _toast(context, '$e');
+        setState(() => busy = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext c) {
+    final name = _tools[k]!.$1;
+    return JadeGlassPageScaffold(
+      title: name,
+      body: AbsorbPointer(
+        absorbing: busy,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            _Panel(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (k == 'dice') ...[
+                      const _Game({
+                        'kind': 'dice',
+                        'result': 6,
+                        'preview': true,
+                      }),
+                      const _Heading('试试今天的手气'),
+                      const Text('掷出一颗六面骰，点数由服务器随机生成，全群看到相同结果。'),
+                    ],
+                    if (k == 'poll' || k == 'chain' || k == 'notice')
+                      _Field(
+                        title,
+                        k == 'notice'
+                            ? '公告标题'
+                            : k == 'poll'
+                            ? '投票主题'
+                            : '接龙主题',
+                      ),
+                    if (k == 'notice') ...[
+                      _Field(body, '公告内容', lines: 5),
+                      if (photo != null) _Picture(photo!),
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.image_outlined),
+                        onPressed: photo == null
+                            ? pickPhoto
+                            : () => setState(() => photo = null),
+                        label: Text(photo == null ? '从群相册选择配图' : '移除配图'),
+                      ),
+                    ],
+                    if (k == 'poll') ...[
+                      _Field(body, '每行一个选项，2 至 12 项', lines: 4),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('允许多选'),
+                        value: multi,
+                        onChanged: (v) => setState(() => multi = v),
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('匿名投票'),
+                        subtitle: Text(
+                          anonymous ? '其他成员只能看到票数' : '群成员可查看每项的投票人',
+                        ),
+                        value: anonymous,
+                        onChanged: (v) => setState(() => anonymous = v),
+                      ),
+                    ],
+                    if (k == 'poll' || k == 'chain') ...[
+                      const _Heading('截止时间'),
+                      Wrap(
+                        spacing: 6,
+                        children: [
+                          for (final entry in const {
+                            10: '10 分钟',
+                            60: '1 小时',
+                            1440: '1 天',
+                            4320: '3 天',
+                            10080: '7 天',
+                          }.entries)
+                            ChoiceChip(
+                              label: Text(entry.value),
+                              selected: minutes == entry.key,
+                              onSelected: (_) =>
+                                  setState(() => minutes = entry.key),
+                            ),
+                        ],
+                      ),
+                    ],
+                    if (k == 'truth')
+                      Wrap(
+                        spacing: 10,
+                        children: [
+                          for (final t in ['真心话', '大冒险'])
+                            ChoiceChip(
+                              label: Text(t),
+                              selected: mode == t,
+                              onSelected: (_) => setState(() => mode = t),
+                            ),
+                        ],
+                      ),
+                    if (k == 'truth' || k == 'wheel') ...[
+                      _Field(options[mode]!, '自定义$mode', lines: 6),
+                      const Text('每行一个选项，2 至 12 项。全部内容群内可见，结果由服务器随机抽取。'),
+                      TextButton(
+                        onPressed: () =>
+                            options[mode]!.text = _prompts[mode]!.join('\n'),
+                        child: const Text('恢复默认内容'),
+                      ),
+                    ],
+                    if (k == 'draw') ...[
+                      _Field(title, '谜底（猜中或结束后公开）', hide: true),
+                      const Text('在下方画出题目。提交后群友有 5 分钟猜答案。'),
+                      const SizedBox(height: 12),
+                      _Board(strokes, color: color),
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          for (final (i, ink) in _inks.indexed)
+                            IconButton(
+                              tooltip: '画笔 ${i + 1}',
+                              onPressed: () => setState(() => color = i),
+                              icon: Icon(
+                                color == i ? Icons.check_circle : Icons.circle,
+                                color: ink,
+                              ),
+                            ),
+                          IconButton(
+                            tooltip: '撤销',
+                            onPressed: () => setState(() {
+                              if (strokes.isNotEmpty) strokes.removeLast();
+                            }),
+                            icon: const Icon(Icons.undo),
+                          ),
+                          IconButton(
+                            tooltip: '清空',
+                            onPressed: () => setState(strokes.clear),
+                            icon: const Icon(Icons.delete_outline),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            FilledButton.icon(
+              onPressed: busy ? null : submit,
+              icon: Icon(_tools[k]!.$2),
+              label: Text(
+                busy
+                    ? '正在发布…'
+                    : switch (k) {
+                        'dice' => '掷骰子',
+                        'wheel' => '转一下',
+                        'truth' => '抽一张',
+                        _ => '发布到群互动',
+                      },
+              ),
+            ),
+            const SizedBox(height: 10),
+            const Text(
+              '发布后全群可见。普通聊天模式在线时，会同步发送一条群消息。',
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Picture extends StatelessWidget {
+  const _Picture(this.m);
+  final Data m;
+  @override
+  Widget build(BuildContext c) {
+    final url = AppMediaUrl.resolveMessageImage(
+      content: m['body'],
+      senderId: m['sender'],
+      currentUserId: _me,
+      isMine: m['sender'] == _me,
+      buildServerUrl: GlobalUtil().getImageURL,
+    );
+    return Image.network(
+      url,
+      height: 156,
+      fit: BoxFit.contain,
+      cacheWidth: 640,
+      errorBuilder: (_, _, _) => const Text('图片暂不可用'),
+    );
+  }
+}

@@ -1,3 +1,4 @@
+import 'package:flutter_base/features/circle/circle.dart';
 import 'package:flutter_base/features/drive/drive.dart' show isDriveCard, DriveCard, saveChatToDrive;
 import "package:flutter_base/features/plans/plans.dart";
 import 'package:flutter_base/core/network/media_capacity.dart';
@@ -43,8 +44,6 @@ import '../../api/groupChatRecordAPI.dart';
 import '../../utils/user_profile_navigator.dart';
 import '../../features/chat/application/chat_attachment_upload.dart';
 import '../../features/chat/domain/chat_message_mapper.dart';
-import '../../core/cache/app_image_cache.dart';
-import '../../shared/widgets/photo_preview.dart';
 import '../../shared/widgets/user_avatar.dart';
 import '../../core/config/refresh_intervals.dart';
 import '../../core/media/app_media_url.dart';
@@ -1480,7 +1479,14 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
   Widget build(BuildContext context) {
     final palette = JadeGlassPalette.of(context);
     final backTooltip = MaterialLocalizations.of(context).backButtonTooltip;
-    return Scaffold(
+    return CircleChat(
+      key: ValueKey(widget.groupId),
+      group: widget.groupId,
+      announce: (text) {
+        if (!mounted || _privacy.enabled || _isCurrentUserMuted || !_wsManager.isConnected) return;
+        _handleSubmitted(text, activity: true);
+      },
+      child: Scaffold(
       backgroundColor: palette.pageBg,
       body: ChatEffectStage(
         controller: _effectController,
@@ -1610,6 +1616,7 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
                   ),
                 ),
               ),
+              const CircleBar(),
               Expanded(
                 child: TopAlignedReversedList(
                   padding: const EdgeInsets.fromLTRB(4, 12, 4, 14),
@@ -1696,6 +1703,8 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
                                   _effectController.play(sticker, force: true),
                             ),
                           ),
+                        if (message.groupSystemEvent == null)
+                          CircleReaction(message),
                       ],
                     );
                   },
@@ -1726,7 +1735,7 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
         ),
         ),
       ),
-    );
+    ));
   }
 
   Widget _buildGroupHeaderTitle({
@@ -2096,12 +2105,12 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
     }
   }
 
-  void _handleSubmitted(String text) {
-    final quote = _pendingQuote;
-    final mentions = _pendingMentions.values
+  void _handleSubmitted(String text, {bool activity = false}) {
+    final quote = activity ? null : _pendingQuote;
+    final mentions = activity ? <MessageMention>[] : _pendingMentions.values
         .where((mention) => text.contains('@${mention.label}'))
         .toList(growable: false);
-    _textController.clear();
+    if (!activity) _textController.clear();
 
     // 获取当前时间和消息ID
     String time = _getTime();
@@ -2110,7 +2119,7 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
 
     final globalUtil = GlobalUtil();
 
-    setState(() {
+    if (!activity) setState(() {
       _isComposing = false;
       _pendingQuote = null;
     });
@@ -2165,7 +2174,7 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
       newMessage.status = MessageStatus.failed;
       setState(() {});
     }
-    _pendingMentions.clear();
+    if (!activity) _pendingMentions.clear();
   }
 
   // 发送WebSocket消息的通用方法
@@ -2781,6 +2790,8 @@ class GroupMessageBubble extends StatelessWidget {
   // 构建文本气泡
   Widget _buildTextBubble(BuildContext context) {
     final palette = JadeGlassPalette.of(context);
+    final activity = circleInvite(context, message);
+    if (activity != null) return activity;
     final pointsCard = PointMessageCard.parse(message, group: true);
     if (pointsCard != null) return pointsCard;
     if (isDriveCard(message.content)) return DriveCard(message.content);

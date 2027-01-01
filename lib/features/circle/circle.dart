@@ -1,0 +1,497 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart' show DateFormat;
+import '../../core/media/app_media_url.dart';
+import '../../model/messageModel.dart';
+import '../../shared/widgets/app_modal.dart';
+import '../../shared/widgets/jade_glass_scaffold.dart';
+import '../../utils/gloabl.dart';
+import '../../utils/http.dart';
+import '../star_shop/skin.dart';
+part 'desk.dart';
+part 'games.dart';
+part 'editor.dart';
+
+typedef Data = Map<String, dynamic>;
+@visibleForTesting
+Future<Data> Function(Data)? circleOverride;
+const _faces = ['👍', '❤️', '😂', '🎉', '👏', '🥹', '🔥', '🎮'];
+const _tools = {
+  'poll': ('群投票', Icons.poll_rounded),
+  'chain': ('群接龙', Icons.format_list_numbered_rounded),
+  'notice': ('公告板', Icons.campaign_rounded),
+  'search': ('消息搜索', Icons.manage_search_rounded),
+  'marks': ('置顶与精华', Icons.bookmarks_rounded),
+  'rank': ('签到与荣誉', Icons.workspace_premium_rounded),
+  'dice': ('掷骰子', Icons.casino_rounded),
+  'wheel': ('幸运转盘', Icons.donut_large_rounded),
+  'truth': ('真心话大冒险', Icons.style_rounded),
+  'draw': ('你画我猜', Icons.draw_rounded),
+};
+const _games = ['dice', 'wheel', 'truth', 'draw'];
+const _types = ['全部', '文字', '图片', '语音', '视频', '文件'];
+String _date(dynamic ms) => DateFormat(
+  'MM月dd日 HH:mm',
+).format(DateTime.fromMillisecondsSinceEpoch(ms as int));
+String _summary(Data m) =>
+    m['type'] == 1 ? m['body'] : '[${_types[m['type']]}]';
+List<Data> _rows(dynamic list) => (list as List? ?? []).cast<Data>();
+String get _me => GlobalUtil().userName ?? '';
+void _toast(BuildContext c, String msg) {
+  if (c.mounted) {
+    ScaffoldMessenger.maybeOf(c)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(msg)));
+  }
+}
+
+class _Api {
+  _Api(this.group, this.peer) : actor = _me;
+  final int? group;
+  final String? peer;
+  final String actor;
+  Future<Data> call(String op, [Data fields = const {}]) async {
+    if (actor.isEmpty || _me != actor) throw '请重新进入聊天';
+    final body = {
+      'op': op,
+      if (group != null) 'group': group else 'peer': peer,
+      ...fields,
+    };
+    late Data result;
+    try {
+      result = circleOverride != null
+          ? await circleOverride!(body)
+          : Data.from((await HttpUtil().post('/api/circle', data: body)).data);
+    } catch (_) {
+      throw '暂时无法连接群互动服务，请稍后重试';
+    }
+    if (actor != _me) throw '账号已切换';
+    if (result['code'] != 100) {
+      throw switch (result['code']) {
+        400 => '请检查内容长度、选项和重复项',
+        403 => '暂无操作权限，请检查成员或好友状态',
+        404 => '内容已失效，请刷新',
+        409 => '活动已结束或收藏数量已达上限',
+        413 => '内容过多，请精简',
+        429 => '操作太快，请稍后再试',
+        _ => '互动服务暂不可用，请稍后再试',
+      };
+    }
+    return result;
+  }
+}
+
+// One batched request per visible conversation, including only mounted messages.
+class CircleChat extends StatefulWidget {
+  const CircleChat({
+    super.key,
+    this.group,
+    this.peer,
+    required this.child,
+    this.announce,
+  });
+  final int? group;
+  final String? peer;
+  final Widget child;
+  final ValueChanged<String>? announce;
+  @override
+  State<CircleChat> createState() => _Chat();
+}
+
+class _Chat extends State<CircleChat> {
+  late final api = _Api(widget.group, widget.peer);
+  final visible = <int, int>{};
+  final data = ValueNotifier<Data>({});
+  Timer? periodic, debounce;
+  bool busy = false, again = false;
+  int generation = 0;
+  @override
+  void initState() {
+    super.initState();
+    schedule();
+    periodic = Timer.periodic(const Duration(seconds: 9), (_) => sync());
+  }
+
+  void schedule() {
+    debounce?.cancel();
+    debounce = Timer(const Duration(milliseconds: 380), sync);
+  }
+
+  @override
+  void dispose() {
+    periodic?.cancel();
+    debounce?.cancel();
+    data.dispose();
+    super.dispose();
+  }
+
+  Future<void> sync() async {
+    if (!mounted ||
+        _me != api.actor ||
+        _me.isEmpty ||
+        ModalRoute.of(context)?.isCurrent != true ||
+        (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) !=
+            AppLifecycleState.resumed) {
+      return;
+    }
+    if (api.group == null && ((api.peer ?? '').isEmpty || visible.isEmpty)) {
+      return;
+    }
+    if (busy) {
+      again = true;
+      return;
+    }
+    busy = true;
+    final seq = generation;
+    try {
+      final r = await api.call('sync', {
+        'ids': visible.keys.take(100).toList(),
+      });
+      if (mounted && seq == generation) data.value = r;
+    } catch (_) {
+      if (mounted && seq == generation) data.value = {};
+    } finally {
+      busy = false;
+      if (again && mounted) {
+        again = false;
+        schedule();
+      }
+    }
+  }
+
+  Future<void> open([Data? item]) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => _Desk(api, widget.announce, initial: item),
+      ),
+    );
+    if (mounted) sync();
+  }
+
+  @override
+  Widget build(BuildContext c) => widget.child;
+}
+
+class CircleBar extends StatelessWidget {
+  const CircleBar({super.key});
+  @override
+  Widget build(BuildContext c) {
+    final s = c.findAncestorStateOfType<_Chat>()!;
+    final p = JadeGlassPalette.of(c);
+    return ValueListenableBuilder<Data>(
+      valueListenable: s.data,
+      builder: (c, d, _) {
+        final pins = _rows(d['pin']);
+        final a = d['notice'] ?? d['last'];
+        return Material(
+          color: p.glassCardBg,
+          child: Row(
+            children: [
+              TextButton.icon(
+                onPressed: s.open,
+                icon: const Icon(Icons.dashboard_customize_rounded, size: 18),
+                label: const Text('群互动'),
+              ),
+              if (pins.isNotEmpty)
+                TextButton.icon(
+                  onPressed: () => s.open({'kind': 'marks'}),
+                  icon: const Icon(Icons.push_pin_rounded, size: 15),
+                  label: Text('${pins.length}'),
+                ),
+              Expanded(
+                child: InkWell(
+                  onTap: () => s.open(a),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Text(
+                      a != null
+                          ? '${d['notice'] != null ? (a['remind'] != null ? '提醒确认' : '待确认') : _tools[a['kind']]!.$1} · ${a['title']}'
+                          : pins.isNotEmpty
+                          ? _summary(pins.first)
+                          : '投票 · 接龙 · 小游戏',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: d['notice'] != null
+                            ? p.accentIcon
+                            : p.textSecondary,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: '搜索群消息',
+                icon: const Icon(Icons.search_rounded, size: 21),
+                onPressed: () => s.open({'kind': 'search'}),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class CircleReaction extends StatefulWidget {
+  const CircleReaction(this.message, {super.key});
+  final Message message;
+  @override
+  State<CircleReaction> createState() => _Reaction();
+}
+
+class _Reaction extends State<CircleReaction> {
+  late final _Chat chat;
+  int? registered;
+  bool working = false;
+  @override
+  void initState() {
+    super.initState();
+    chat = context.findAncestorStateOfType<_Chat>()!;
+    track();
+  }
+
+  @override
+  void didUpdateWidget(CircleReaction old) {
+    super.didUpdateWidget(old);
+    track();
+  }
+
+  void track() {
+    final m = widget.message;
+    final id =
+        m.isPrivacy ||
+            m.isFriendVerification ||
+            m.messageType == MessageType.system ||
+            m.status == MessageStatus.failed ||
+            m.status == MessageStatus.sending ||
+            m.msgId <= 0
+        ? null
+        : m.msgId;
+    if (id == registered) return;
+    release();
+    registered = id;
+    if (id != null) {
+      chat.visible.update(id, (i) => i + 1, ifAbsent: () => 1);
+      chat.schedule();
+    }
+  }
+
+  void release() {
+    final id = registered;
+    if (id != null) {
+      if (chat.visible[id] == 1) {
+        chat.visible.remove(id);
+      } else {
+        chat.visible[id] = chat.visible[id]! - 1;
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    release();
+    super.dispose();
+  }
+
+  String get ref =>
+      '$registered${chat.api.group != null
+          ? ""
+          : widget.message.isMe
+          ? "m"
+          : "p"}';
+  Future<void> respond(Data icons, [int? direct]) async {
+    if (working) return;
+    final id = registered, key = ref;
+    final state = chat.data.value;
+    final action =
+        direct?.toString() ??
+        await showAppMenu<String>(
+          context: context,
+          title: '消息互动',
+          items: (sheet) => [
+            Wrap(
+              spacing: 4,
+              children: [
+                for (int i = 0; i < _faces.length; i++)
+                  IconButton(
+                    tooltip: '回应 ${_faces[i]}',
+                    isSelected: icons['$i']?[_me] == true,
+                    style: IconButton.styleFrom(
+                      backgroundColor: icons['$i']?[_me] == true
+                          ? JadeGlassPalette.of(sheet).softChipBg
+                          : null,
+                    ),
+                    onPressed: () => Navigator.pop(sheet, '$i'),
+                    icon: Text(_faces[i], style: const TextStyle(fontSize: 24)),
+                  ),
+              ],
+            ),
+            for (final e in icons.entries)
+              ListTile(
+                leading: Text(_faces[int.parse(e.key)]),
+                title: Text((e.value as Map).keys.join('、')),
+              ),
+            if (state['admin'] == true)
+              for (final k in ['pin', 'star'])
+                ListTile(
+                  leading: Icon(_tools['marks']!.$2),
+                  title: Text(
+                    k == 'pin'
+                        ? (_rows(state['pin']).any((m) => m['id'] == id)
+                              ? '取消置顶'
+                              : '置顶消息')
+                        : '加入群精华',
+                  ),
+                  onTap: () => Navigator.pop(sheet, k),
+                ),
+          ],
+        );
+    if (!mounted || action == null || registered != id || working) return;
+    working = true;
+    try {
+      if (action == 'pin' || action == 'star') {
+        final on =
+            action == 'star' || !_rows(state['pin']).any((m) => m['id'] == id);
+        await chat.api.call('mark', {'id': id, 'kind': action, 'on': on});
+        if (mounted) {
+          _toast(
+            context,
+            on ? '已添加到${action == 'pin' ? '置顶' : '群精华'}' : '已取消置顶',
+          );
+        }
+      } else {
+        final result = await chat.api.call('react', {
+          'ids': [id],
+          'mine': widget.message.isMe,
+          'emoji': int.parse(action),
+          'on': icons[action]?[_me] != true,
+        });
+        if (!mounted) return;
+        chat.generation++;
+        chat.data.value = {
+          ...chat.data.value,
+          'reactions': {
+            ...?chat.data.value['reactions'] as Data?,
+            key: result['reactions'][key] ?? <String, dynamic>{},
+          },
+        };
+      }
+      if (mounted) chat.schedule();
+    } catch (e) {
+      if (mounted) _toast(context, '$e');
+    } finally {
+      working = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext c) {
+    if (registered == null) return const SizedBox.shrink();
+    final p = JadeGlassPalette.of(c);
+    return ValueListenableBuilder<Data>(
+      valueListenable: chat.data,
+      builder: (c, d, _) {
+        if (d['code'] != 100) return const SizedBox.shrink();
+        final Data icons = d['reactions']?[ref] ?? <String, dynamic>{};
+        return Align(
+          alignment: widget.message.isMe
+              ? Alignment.centerRight
+              : Alignment.centerLeft,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 46),
+            child: Wrap(
+              spacing: 4,
+              children: [
+                for (final e in icons.entries)
+                  ActionChip(
+                    visualDensity: VisualDensity.compact,
+                    backgroundColor: e.value[_me] == true
+                        ? p.emeraldTileBg
+                        : p.softChipBg,
+                    label: Text(
+                      '${_faces[int.parse(e.key)]} ${e.value.length}',
+                    ),
+                    onPressed: () => respond(icons, int.parse(e.key)),
+                  ),
+                IconButton(
+                  tooltip: '消息互动',
+                  icon: Icon(
+                    Icons.add_reaction_outlined,
+                    size: 17,
+                    color: p.textSecondary,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints(
+                    minHeight: 32,
+                    minWidth: 36,
+                  ),
+                  padding: EdgeInsets.zero,
+                  onPressed: () => respond(icons),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+Widget? circleInvite(BuildContext context, Message message) {
+  if (message.isPrivacy || !message.content.startsWith('【群互动 #')) return null;
+  final match = RegExp(
+    r'^【群互动 #([1-9][0-9]{0,14})】(.+)$',
+  ).firstMatch(message.content);
+  final chat = context.findAncestorStateOfType<_Chat>();
+  if (match == null || chat == null) return null;
+  final id = int.parse(match[1]!);
+  final p = JadeGlassPalette.of(context);
+  return Semantics(
+    button: true,
+    child: InkWell(
+      onTap: () => chat.open({'id': id}),
+      child: Container(
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.sizeOf(context).width * .65,
+        ),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(17),
+          gradient: LinearGradient(colors: [p.glassCardBg, p.emeraldTileBg]),
+          border: Border.all(color: p.softChipBorder),
+          boxShadow: [
+            BoxShadow(
+              color: p.glassShadow,
+              blurRadius: 9,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              match[2]!,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: p.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '查看群互动  ›',
+              style: TextStyle(color: p.accentIcon, fontSize: 13),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
