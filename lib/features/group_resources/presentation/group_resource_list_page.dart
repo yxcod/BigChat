@@ -27,6 +27,10 @@ import '../domain/group_resource.dart';
 
 enum GroupResourceUploadKind { photo, video, file }
 
+enum _AlbumFilter { all, photo, video }
+
+enum _FileCategory { all, document, spreadsheet, media, archiveOther }
+
 class GroupResourceUploadDraft {
   const GroupResourceUploadDraft({
     required this.path,
@@ -65,11 +69,17 @@ class GroupResourceListPage extends StatefulWidget {
 class _GroupResourceListPageState extends State<GroupResourceListPage> {
   late final GroupResourceRepository _repository =
       widget.repository ?? GroupResourceRepository();
+  final TextEditingController _searchCtrl = TextEditingController();
   List<GroupResource> _items = const [];
   final List<_PendingGroupResource> _pending = [];
   bool _loading = true;
   bool _uploading = false;
   double? _progress;
+
+  _AlbumFilter _albumFilter = _AlbumFilter.all;
+  _FileCategory _fileCategory = _FileCategory.all;
+  String? _selectedUploaderId;
+  String _query = '';
 
   bool get _isAlbum => widget.type == GroupResourceType.album;
 
@@ -81,6 +91,12 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
     _load();
   }
 
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _load() async {
     if (mounted && _items.isEmpty) setState(() => _loading = true);
     try {
@@ -88,6 +104,10 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
       if (mounted) {
         setState(() {
           _items = items;
+          if (_selectedUploaderId != null &&
+              !_items.any((e) => e.uploaderId == _selectedUploaderId)) {
+            _selectedUploaderId = null;
+          }
         });
       }
     } catch (error) {
@@ -96,6 +116,221 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
       if (mounted) setState(() => _loading = false);
     }
   }
+
+  // -------------------- Classification & Metadata Helpers --------------------
+
+  String _extOf(String fileName) {
+    final dot = fileName.lastIndexOf('.');
+    if (dot < 0 || dot == fileName.length - 1) return '';
+    return fileName.substring(dot + 1).trim().toLowerCase();
+  }
+
+  _FileCategory _classifyFile(GroupResource item) {
+    final ext = _extOf(item.originalName);
+    if (const {'xls', 'xlsx', 'csv', 'numbers', 'ods'}.contains(ext)) {
+      return _FileCategory.spreadsheet;
+    }
+    if (const {
+          'pdf',
+          'doc',
+          'docx',
+          'ppt',
+          'pptx',
+          'txt',
+          'md',
+          'rtf',
+          'pages',
+          'key',
+        }.contains(ext) ||
+        item.mimeType.contains('pdf') ||
+        item.mimeType.contains('word') ||
+        item.mimeType.contains('text/')) {
+      return _FileCategory.document;
+    }
+    if (item.isVideo ||
+        item.isImage ||
+        item.mimeType.startsWith('audio/') ||
+        const {
+          'mp4',
+          'mov',
+          'm4v',
+          'avi',
+          'mkv',
+          'mp3',
+          'wav',
+          'm4a',
+          'aac',
+          'flac',
+          'ogg',
+        }.contains(ext)) {
+      return _FileCategory.media;
+    }
+    return _FileCategory.archiveOther;
+  }
+
+  String _uploaderDisplayName(String uploaderId) {
+    final trimmed = uploaderId.trim();
+    if (trimmed.isEmpty) return '群成员';
+    final me = GlobalUtil().userName;
+    if (me != null && me.isNotEmpty && trimmed == me) {
+      final myNick = GlobalUtil().userInfoModel.nickName?.trim() ?? '';
+      return myNick.isNotEmpty ? myNick : '我';
+    }
+    final friends = GlobalUtil().userInfoModel.friendListData;
+    if (friends != null) {
+      for (final f in friends) {
+        if (f.userName == trimmed) {
+          final remark = f.remarks?.trim() ?? '';
+          if (remark.isNotEmpty) return remark;
+          final nick = f.nickName?.trim() ?? '';
+          if (nick.isNotEmpty) return nick;
+          break;
+        }
+      }
+    }
+    return trimmed;
+  }
+
+  Color _uploaderAvatarColor(String uploaderId) {
+    const palette = <Color>[
+      Color(0xFFEC4899),
+      Color(0xFF3B82F6),
+      Color(0xFF8B5CF6),
+      Color(0xFF10B981),
+      Color(0xFFF59E0B),
+      Color(0xFF06B6D4),
+      Color(0xFFE11D48),
+      Color(0xFF6366F1),
+    ];
+    final hash = uploaderId.codeUnits.fold<int>(0, (a, b) => a * 31 + b);
+    return palette[hash.abs() % palette.length];
+  }
+
+  String _dateHeaderLabel(DateTime dt) {
+    final local = dt.toLocal();
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final target = DateTime(local.year, local.month, local.day);
+    final diff = today.difference(target).inDays;
+    final md = DateFormat('MM月dd日').format(local);
+    if (diff == 0) return '今天 · $md';
+    if (diff == 1) return '昨天 · $md';
+    if (local.year == now.year) return md;
+    return DateFormat('yyyy年MM月dd日').format(local);
+  }
+
+  String _dateGroupKey(DateTime dt) {
+    final local = dt.toLocal();
+    return '${local.year}-${local.month.toString().padLeft(2, '0')}-${local.day.toString().padLeft(2, '0')}';
+  }
+
+  List<_ResourceDateGroup> _groupByDate(List<GroupResource> items) {
+    final sorted = List<GroupResource>.from(items)
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    final groups = <_ResourceDateGroup>[];
+    final indexMap = <String, int>{};
+    for (final item in sorted) {
+      final key = _dateGroupKey(item.createdAt);
+      final idx = indexMap[key];
+      if (idx == null) {
+        indexMap[key] = groups.length;
+        groups.add(
+          _ResourceDateGroup(
+            key: key,
+            label: _dateHeaderLabel(item.createdAt),
+            items: [item],
+          ),
+        );
+      } else {
+        groups[idx].items.add(item);
+      }
+    }
+    return groups;
+  }
+
+  List<GroupResource> get _filteredItems {
+    final q = _query.trim().toLowerCase();
+    return [
+      for (final item in _items)
+        if (_matchesFilters(item, q)) item,
+    ];
+  }
+
+  bool _matchesFilters(GroupResource item, String q) {
+    if (_selectedUploaderId != null && item.uploaderId != _selectedUploaderId) {
+      return false;
+    }
+    if (_isAlbum) {
+      if (_albumFilter == _AlbumFilter.photo && !item.isImage) return false;
+      if (_albumFilter == _AlbumFilter.video && !item.isVideo) return false;
+    } else {
+      if (_fileCategory != _FileCategory.all &&
+          _classifyFile(item) != _fileCategory) {
+        return false;
+      }
+      if (q.isNotEmpty) {
+        final nameMatch = item.originalName.toLowerCase().contains(q);
+        final uploaderMatch =
+            item.uploaderId.toLowerCase().contains(q) ||
+            _uploaderDisplayName(item.uploaderId).toLowerCase().contains(q);
+        if (!nameMatch && !uploaderMatch) return false;
+      }
+    }
+    return true;
+  }
+
+  Future<void> _pickUploaderFilter() async {
+    final counts = <String, int>{};
+    for (final item in _items) {
+      counts[item.uploaderId] = (counts[item.uploaderId] ?? 0) + 1;
+    }
+    final uploaders = counts.keys.toList()
+      ..sort((a, b) => (counts[b] ?? 0).compareTo(counts[a] ?? 0));
+
+    final picked = await showAppMenu<String>(
+      context: context,
+      title: '按上传人筛选',
+      items: (ctx) => [
+        ListTile(
+          key: const ValueKey('uploader_filter_all'),
+          leading: const Icon(Icons.groups_rounded),
+          title: Text('全部成员（${_items.length}）'),
+          trailing: _selectedUploaderId == null
+              ? const Icon(Icons.check_rounded)
+              : null,
+          onTap: () => Navigator.pop(ctx, '__all__'),
+        ),
+        for (final uid in uploaders)
+          ListTile(
+            key: ValueKey('uploader_filter_$uid'),
+            leading: CircleAvatar(
+              radius: 15,
+              backgroundColor: _uploaderAvatarColor(uid),
+              child: Text(
+                _uploaderDisplayName(uid).characters.first,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            title: Text(_uploaderDisplayName(uid)),
+            subtitle: Text('共上传 ${counts[uid]} 项'),
+            trailing: _selectedUploaderId == uid
+                ? const Icon(Icons.check_rounded)
+                : null,
+            onTap: () => Navigator.pop(ctx, uid),
+          ),
+      ],
+    );
+    if (!mounted || picked == null) return;
+    setState(() {
+      _selectedUploaderId = picked == '__all__' ? null : picked;
+    });
+  }
+
+  // -------------------- Upload & Resource Actions --------------------
 
   Future<void> _chooseAndUpload() async {
     if (!_isAlbum) {
@@ -150,9 +385,6 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
       );
     });
     try {
-      // Cover extraction is best-effort. Some iPhone HEVC/HDR assets can keep
-      // AVAssetImageGenerator busy for a long time; never let that prevent the
-      // actual video from being uploaded and downloaded.
       final coverPath = isVideo
           ? await VideoThumbnailCache.resolve(
               draft.path,
@@ -358,10 +590,31 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
   }
 
   Future<void> _showResourceActions(GroupResource item) async {
+    final uploader = _uploaderDisplayName(item.uploaderId);
+    final uploadedAt = DateFormat('yyyy-MM-dd HH:mm').format(
+      item.createdAt.toLocal(),
+    );
     final action = await showAppMenu<String>(
       context: context,
-      title: '资源操作',
+      title: item.originalName.isNotEmpty ? item.originalName : '资源操作',
       items: (context) => [
+        ListTile(
+          dense: true,
+          leading: CircleAvatar(
+            radius: 15,
+            backgroundColor: _uploaderAvatarColor(item.uploaderId),
+            child: Text(
+              uploader.characters.first,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          title: Text('上传人：$uploader'),
+          subtitle: Text('$uploadedAt · ${_size(item.fileSize)}'),
+        ),
         ListTile(
           key: ValueKey('save_group_resource_${item.id}'),
           leading: const Icon(Icons.download_rounded),
@@ -370,6 +623,7 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
         ),
         if (item.canDelete)
           ListTile(
+            key: ValueKey('delete_group_resource_${item.id}'),
             leading: const Icon(Icons.delete_outline, color: Colors.red),
             title: const Text('删除', style: TextStyle(color: Colors.red)),
             onTap: () => Navigator.pop(context, 'delete'),
@@ -386,190 +640,773 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
   );
   String _size(int bytes) => formatFileSize(bytes);
 
+  // -------------------- Scheme A UI Build --------------------
+
   @override
   Widget build(BuildContext context) {
     final palette = JadeGlassPalette.of(context);
+    final skin = ShopSkin.of(context);
+    final accent = skin.suite != 0
+        ? skin.spec.accent(palette.isDark)
+        : palette.accentIcon;
+    final accentEnd = skin.suite != 0
+        ? (palette.isDark ? skin.spec.accentEndDark : skin.spec.accentEndLight)
+        : const Color(0xFF10B981);
+    final filtered = _filteredItems;
+    final hasAnyData = _items.isNotEmpty || _pending.isNotEmpty;
+
     return JadeGlassPageScaffold(
       title: _isAlbum ? '群相册' : '群文件',
-      trailing: Tooltip(
-        message: _isAlbum ? '上传照片或视频' : '上传文件',
-        child: Container(
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(
-            color: palette.glassCardBg,
-            shape: BoxShape.circle,
-            border: Border.all(color: palette.glassCardBorder, width: 1),
-            boxShadow: [
-              BoxShadow(
-                color: palette.glassShadow,
-                blurRadius: 12,
-                offset: const Offset(0, 4),
+      trailing: _items.isNotEmpty
+          ? Material(
+              color: palette.glassCardBg,
+              shape: StadiumBorder(
+                side: BorderSide(
+                  color: _selectedUploaderId != null
+                      ? accent
+                      : palette.glassCardBorder,
+                ),
               ),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                key: const ValueKey('group_resource_uploader_filter'),
+                onTap: _pickUploaderFilter,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.person_outline_rounded,
+                        size: 14.5,
+                        color: accent,
+                      ),
+                      const SizedBox(width: 4),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 72),
+                        child: Text(
+                          _selectedUploaderId == null
+                              ? '上传人'
+                              : _uploaderDisplayName(_selectedUploaderId!),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: accent,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        Icons.arrow_drop_down_rounded,
+                        size: 16,
+                        color: accent,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            )
+          : null,
+      body: SafeArea(
+        top: false,
+        child: Column(
+          children: [
+            if (_progress != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: _progress,
+                    color: accent,
+                    backgroundColor: palette.softChipBg,
+                  ),
+                ),
+              ),
+
+            if (hasAnyData) ...[
+              if (!_isAlbum)
+                _buildFileSearchBar(palette, accent),
+              _buildCategoryBar(palette, accent, accentEnd),
             ],
+
+            Expanded(
+              child: _loading && _pending.isEmpty
+                  ? Center(child: CircularProgressIndicator(color: accent))
+                  : !hasAnyData
+                  ? _buildEmptyState(
+                      palette,
+                      accent,
+                      _isAlbum ? '暂无群照片或视频' : '暂无群文件',
+                      _isAlbum
+                          ? '上传照片或视频后，会自动按时间轴与类型整理'
+                          : '上传文档、表格或压缩包后，会自动归类并记录上传人',
+                    )
+                  : filtered.isEmpty && _pending.isEmpty
+                  ? _buildEmptyState(
+                      palette,
+                      accent,
+                      '当前筛选条件下暂无内容',
+                      '可切换分类或重置上传人筛选查看全部',
+                      showReset: true,
+                    )
+                  : RefreshIndicator(
+                      color: accent,
+                      onRefresh: _load,
+                      child: _isAlbum
+                          ? _buildAlbumTimeline(
+                              palette,
+                              accent,
+                              accentEnd,
+                              filtered,
+                            )
+                          : _buildFilesTimeline(
+                              palette,
+                              accent,
+                              accentEnd,
+                              filtered,
+                            ),
+                    ),
+            ),
+
+            // Single unified frosted bottom upload CTA dock
+            Container(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+              decoration: BoxDecoration(
+                color: palette.glassCardBg.withValues(
+                  alpha: palette.isDark ? 0.90 : 0.86,
+                ),
+                border: Border(top: BorderSide(color: palette.glassCardBorder)),
+              ),
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  key: const ValueKey('group_resource_upload_cta'),
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: _uploading ? null : _chooseAndUpload,
+                  child: Ink(
+                    height: 46,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(16),
+                      gradient: _uploading
+                          ? null
+                          : LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [accent, accentEnd],
+                            ),
+                      color: _uploading ? palette.softChipBg : null,
+                      boxShadow: _uploading
+                          ? null
+                          : [
+                              BoxShadow(
+                                color: accent.withValues(alpha: 0.28),
+                                blurRadius: 14,
+                                offset: const Offset(0, 5),
+                              ),
+                            ],
+                    ),
+                    child: Center(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _isAlbum
+                                ? Icons.add_to_photos_outlined
+                                : Icons.upload_file_rounded,
+                            size: 19,
+                            color: _uploading
+                                ? palette.textSecondary
+                                : Colors.white,
+                          ),
+                          const SizedBox(width: 7),
+                          Text(
+                            _uploading
+                                ? '正在上传…'
+                                : (_isAlbum ? '上传照片或视频' : '上传文件'),
+                            style: TextStyle(
+                              color: _uploading
+                                  ? palette.textSecondary
+                                  : Colors.white,
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFileSearchBar(JadeGlassPalette palette, Color accent) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
+      child: Container(
+        decoration: BoxDecoration(
+          color: palette.glassCardBg,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: palette.glassCardBorder),
+        ),
+        child: TextField(
+          key: const ValueKey('group_file_search'),
+          controller: _searchCtrl,
+          style: TextStyle(color: palette.textPrimary, fontSize: 13.5),
+          decoration: InputDecoration(
+            isDense: true,
+            prefixIcon: Icon(Icons.search_rounded, size: 19, color: accent),
+            suffixIcon: _query.isNotEmpty
+                ? IconButton(
+                    tooltip: '清空搜索',
+                    icon: Icon(
+                      Icons.close_rounded,
+                      size: 17,
+                      color: palette.textSecondary,
+                    ),
+                    onPressed: () {
+                      _searchCtrl.clear();
+                      setState(() => _query = '');
+                    },
+                  )
+                : null,
+            hintText: '搜索文件名或上传人',
+            hintStyle: TextStyle(color: palette.textSecondary, fontSize: 13),
+            border: InputBorder.none,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: 11,
+            ),
           ),
-          child: Material(
-            color: Colors.transparent,
-            shape: const CircleBorder(),
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              onTap: _uploading ? null : _chooseAndUpload,
-              child: Icon(
-                Icons.add_rounded,
-                size: 22,
-                color: _uploading ? palette.textSecondary : palette.accentIcon,
+          onChanged: (v) => setState(() => _query = v),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCategoryBar(
+    JadeGlassPalette palette,
+    Color accent,
+    Color accentEnd,
+  ) {
+    final baseItems = _selectedUploaderId == null
+        ? _items
+        : _items.where((e) => e.uploaderId == _selectedUploaderId).toList();
+
+    Widget pill({
+      required Key key,
+      required String label,
+      required bool active,
+      required VoidCallback onTap,
+    }) {
+      return Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: key,
+          borderRadius: BorderRadius.circular(999),
+          onTap: onTap,
+          child: Ink(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(999),
+              gradient: active
+                  ? LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [accent, accentEnd],
+                    )
+                  : null,
+              color: active ? null : palette.glassCardBg,
+              border: Border.all(
+                color: active ? Colors.transparent : palette.glassCardBorder,
+              ),
+              boxShadow: active
+                  ? [
+                      BoxShadow(
+                        color: accent.withValues(alpha: 0.24),
+                        blurRadius: 8,
+                        offset: const Offset(0, 3),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                color: active ? Colors.white : palette.textPrimary,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ),
         ),
-      ),
-      body: Stack(
+      );
+    }
+
+    if (_isAlbum) {
+      final photoCount = baseItems.where((e) => e.isImage).length;
+      final videoCount = baseItems.where((e) => e.isVideo).length;
+      return SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
+        child: Row(
+          children: [
+            pill(
+              key: const ValueKey('album_filter_all'),
+              label: '全部 ${baseItems.length}',
+              active: _albumFilter == _AlbumFilter.all,
+              onTap: () => setState(() => _albumFilter = _AlbumFilter.all),
+            ),
+            const SizedBox(width: 8),
+            pill(
+              key: const ValueKey('album_filter_photo'),
+              label: '照片 $photoCount',
+              active: _albumFilter == _AlbumFilter.photo,
+              onTap: () => setState(() => _albumFilter = _AlbumFilter.photo),
+            ),
+            const SizedBox(width: 8),
+            pill(
+              key: const ValueKey('album_filter_video'),
+              label: '视频 $videoCount',
+              active: _albumFilter == _AlbumFilter.video,
+              onTap: () => setState(() => _albumFilter = _AlbumFilter.video),
+            ),
+          ],
+        ),
+      );
+    }
+
+    int countCat(_FileCategory cat) =>
+        baseItems.where((e) => _classifyFile(e) == cat).length;
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+      child: Row(
         children: [
-          Column(
+          pill(
+            key: const ValueKey('file_cat_all'),
+            label: '全部 ${baseItems.length}',
+            active: _fileCategory == _FileCategory.all,
+            onTap: () => setState(() => _fileCategory = _FileCategory.all),
+          ),
+          const SizedBox(width: 8),
+          pill(
+            key: const ValueKey('file_cat_document'),
+            label: '文档 ${countCat(_FileCategory.document)}',
+            active: _fileCategory == _FileCategory.document,
+            onTap: () => setState(() => _fileCategory = _FileCategory.document),
+          ),
+          const SizedBox(width: 8),
+          pill(
+            key: const ValueKey('file_cat_spreadsheet'),
+            label: '表格 ${countCat(_FileCategory.spreadsheet)}',
+            active: _fileCategory == _FileCategory.spreadsheet,
+            onTap: () =>
+                setState(() => _fileCategory = _FileCategory.spreadsheet),
+          ),
+          const SizedBox(width: 8),
+          pill(
+            key: const ValueKey('file_cat_media'),
+            label: '音视频 ${countCat(_FileCategory.media)}',
+            active: _fileCategory == _FileCategory.media,
+            onTap: () => setState(() => _fileCategory = _FileCategory.media),
+          ),
+          const SizedBox(width: 8),
+          pill(
+            key: const ValueKey('file_cat_other'),
+            label: '压缩/其他 ${countCat(_FileCategory.archiveOther)}',
+            active: _fileCategory == _FileCategory.archiveOther,
+            onTap: () =>
+                setState(() => _fileCategory = _FileCategory.archiveOther),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyState(
+    JadeGlassPalette palette,
+    Color accent,
+    String title,
+    String subtitle, {
+    bool showReset = false,
+  }) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 28),
+        child: JadeGlassCard(
+          radius: 24,
+          padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              if (_progress != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: LinearProgressIndicator(
-                      value: _progress,
-                      color: palette.accentIcon,
-                      backgroundColor: palette.emeraldTileBg,
+              Container(
+                width: 62,
+                height: 62,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: palette.isDark ? 0.22 : 0.12),
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: Icon(
+                  _isAlbum
+                      ? Icons.photo_library_outlined
+                      : Icons.folder_open_rounded,
+                  size: 30,
+                  color: accent,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                subtitle,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: palette.textSecondary,
+                  fontSize: 12.5,
+                  height: 1.45,
+                ),
+              ),
+              if (showReset) ...[
+                const SizedBox(height: 12),
+                TextButton(
+                  onPressed: () {
+                    _searchCtrl.clear();
+                    setState(() {
+                      _query = '';
+                      _albumFilter = _AlbumFilter.all;
+                      _fileCategory = _FileCategory.all;
+                      _selectedUploaderId = null;
+                    });
+                  },
+                  child: Text(
+                    '重置筛选',
+                    style: TextStyle(
+                      color: accent,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDateHeader(
+    String label,
+    String countText,
+    JadeGlassPalette palette,
+    Color accent,
+    Color accentEnd,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(2, 6, 2, 8),
+      child: Row(
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: LinearGradient(colors: [accent, accentEnd]),
+            ),
+          ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+          Text(
+            countText,
+            style: TextStyle(
+              color: palette.textSecondary,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // -------------------- Album Scheme A Timeline --------------------
+
+  Widget _buildAlbumTimeline(
+    JadeGlassPalette palette,
+    Color accent,
+    Color accentEnd,
+    List<GroupResource> items,
+  ) {
+    final groups = _groupByDate(items);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 2, 14, 20),
+      children: [
+        if (_pending.isNotEmpty) ...[
+          _buildDateHeader(
+            '正在上传',
+            '${_pending.length} 项',
+            palette,
+            accent,
+            accentEnd,
+          ),
+          _buildTwoColumnGrid([
+            for (final pItem in _pending)
+              _buildPendingAlbumCard(pItem, palette),
+          ]),
+          const SizedBox(height: 10),
+        ],
+        for (final group in groups) ...[
+          _buildDateHeader(
+            group.label,
+            '${group.items.length} 项',
+            palette,
+            accent,
+            accentEnd,
+          ),
+          _buildTwoColumnGrid([
+            for (final item in group.items)
+              _buildAlbumMediaCard(item, palette),
+          ]),
+          const SizedBox(height: 10),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildTwoColumnGrid(List<Widget> children) {
+    final rows = <Widget>[];
+    for (int i = 0; i < children.length; i += 2) {
+      rows.add(
+        Padding(
+          padding: EdgeInsets.only(bottom: i + 2 < children.length ? 10 : 0),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: children[i]),
+              const SizedBox(width: 10),
               Expanded(
-                child: _loading && _pending.isEmpty
-                    ? Center(
-                        child: CircularProgressIndicator(
-                          color: palette.accentIcon,
-                        ),
-                      )
-                    : _items.isEmpty && _pending.isEmpty
-                    ? Center(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 28),
-                          child: JadeGlassCard(
-                            radius: 24,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 30,
-                              vertical: 30,
-                            ),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  width: 64,
-                                  height: 64,
-                                  decoration: BoxDecoration(
-                                    color: palette.emeraldTileBg,
-                                    shape: BoxShape.circle,
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: Icon(
-                                    _isAlbum
-                                        ? Icons.photo_library_outlined
-                                        : Icons.folder_open_rounded,
-                                    size: 32,
-                                    color: palette.accentIcon,
-                                  ),
-                                ),
-                                const SizedBox(height: 14),
-                                Text(
-                                  _isAlbum ? '暂无群照片或视频' : '暂无群文件',
-                                  style: TextStyle(
-                                    color: palette.textSecondary,
-                                    fontSize: 14.5,
-                                    fontWeight: FontWeight.w500,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      )
-                    : RefreshIndicator(
-                        color: palette.accentIcon,
-                        onRefresh: _load,
-                        child: _isAlbum
-                            ? _buildAlbum(palette)
-                            : _buildFiles(palette),
-                      ),
+                child: i + 1 < children.length
+                    ? children[i + 1]
+                    : const SizedBox.shrink(),
               ),
             ],
           ),
-          Positioned(
-            right: 16,
-            bottom: MediaQuery.paddingOf(context).bottom + 18,
-            child: Builder(
-              builder: (context) {
-                final skin = ShopSkin.of(context);
-                final fabGrad = skin.suite != 0
-                    ? [skin.spec.accentLight, skin.spec.accentEndLight]
-                    : const [Color(0xFF07C160), Color(0xFF10B981)];
-                return DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: _uploading
-                        ? null
-                        : LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: fabGrad,
-                          ),
-                    color: _uploading ? palette.slateTileBg : null,
-                    borderRadius: BorderRadius.circular(26),
-                    boxShadow: _uploading
-                        ? null
-                        : [
-                            BoxShadow(
-                              color: fabGrad.first.withValues(alpha: 0.28),
-                              blurRadius: 16,
-                              offset: const Offset(0, 6),
-                            ),
-                          ],
+        ),
+      );
+    }
+    return Column(children: rows);
+  }
+
+  Widget _buildAlbumMediaCard(GroupResource item, JadeGlassPalette palette) {
+    final url = _repository.downloadUrl(item.id);
+    final localPath = _validLocalPath(item);
+    final uploader = _uploaderDisplayName(item.uploaderId);
+    final timeStr = DateFormat('HH:mm').format(item.createdAt.toLocal());
+    final avColor = _uploaderAvatarColor(item.uploaderId);
+
+    return Container(
+      key: ValueKey('group_album_card_${item.id}'),
+      decoration: BoxDecoration(
+        color: palette.glassCardBg,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: palette.glassCardBorder),
+        boxShadow: [
+          BoxShadow(
+            color: palette.glassShadow,
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AspectRatio(
+            aspectRatio: 1.24,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (item.isVideo)
+                  LayoutBuilder(
+                    builder: (context, constraints) => AppVideoPreview(
+                      key: ValueKey('group_album_video_${item.id}'),
+                      source: localPath ?? url,
+                      isLocal: localPath != null,
+                      width: constraints.maxWidth,
+                      height: constraints.maxHeight,
+                      fileName: item.originalName,
+                      coverSource: _coverSource(item),
+                      coverIsLocal: _validCoverPath(item) != null,
+                      autoCacheRemote: localPath == null,
+                      onLongPress: () => _showResourceActions(item),
+                    ),
+                  )
+                else
+                  GestureDetector(
+                    onTap: () => showFullscreenImage(
+                      context,
+                      imageProvider: localPath == null
+                          ? AppImageCache.provider(url)
+                          : FileImage(File(localPath)),
+                      previewProvider: localPath == null
+                          ? AppImageCache.warmOriginal(url) ??
+                                AppImageCache.thumbnailProvider(url, side: 320)
+                          : null,
+                      onSave: () => _save(item),
+                    ),
+                    onLongPress: () => _showResourceActions(item),
+                    child: PhotoPreview(
+                      thumbnailSide: 320,
+                      maxDecodeSide: 512,
+                      image: localPath == null
+                          ? AppImageCache.provider(url)
+                          : FileImage(File(localPath)),
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => ColoredBox(
+                        color: palette.softChipBg,
+                        child: Icon(
+                          Icons.broken_image_outlined,
+                          color: palette.textSecondary,
+                        ),
+                      ),
+                    ),
                   ),
-                  child: Material(
-                    color: Colors.transparent,
-                    borderRadius: BorderRadius.circular(26),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(26),
-                      onTap: _uploading ? null : _chooseAndUpload,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 18,
-                          vertical: 13,
+                // Top-left media type tag
+                Positioned(
+                  top: 7,
+                  left: 7,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0x990F172A),
+                      borderRadius: BorderRadius.circular(999),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
-                          _isAlbum
-                              ? Icons.add_to_photos_outlined
-                              : Icons.upload_file_rounded,
-                          size: 20,
-                          color: _uploading
-                              ? palette.textSecondary
-                              : Colors.white,
+                          item.isVideo
+                              ? Icons.videocam_rounded
+                              : Icons.photo_rounded,
+                          size: 11,
+                          color: Colors.white,
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 3),
                         Text(
-                          _isAlbum ? '上传照片或视频' : '上传文件',
-                          style: TextStyle(
-                            color: _uploading
-                                ? palette.textSecondary
-                                : Colors.white,
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w600,
+                          item.isVideo ? '视频' : '照片',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ],
                     ),
                   ),
                 ),
-              ),
-            );
-              },
+                // Top-right clean overflow action pill (replaces bare trash icon)
+                Positioned(
+                  top: 6,
+                  right: 6,
+                  child: Material(
+                    color: const Color(0x8A0F172A),
+                    shape: const CircleBorder(),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      key: ValueKey('group_resource_actions_${item.id}'),
+                      onTap: () => _showResourceActions(item),
+                      child: const SizedBox(
+                        width: 26,
+                        height: 26,
+                        child: Icon(
+                          Icons.more_horiz_rounded,
+                          color: Colors.white,
+                          size: 16,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          // Frosted footer with uploader + exact upload time
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+            child: Row(
+              children: [
+                Container(
+                  width: 18,
+                  height: 18,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: avColor,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Text(
+                    uploader.characters.first,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    uploader,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  timeStr,
+                  style: TextStyle(
+                    color: palette.textSecondary,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -577,221 +1414,250 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
     );
   }
 
-  Widget _buildAlbum(JadeGlassPalette palette) => GridView.builder(
-    padding: EdgeInsets.fromLTRB(
-      12,
-      8,
-      12,
-      MediaQuery.paddingOf(context).bottom + 90,
-    ),
-    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-      crossAxisCount: 3,
-      crossAxisSpacing: 8,
-      mainAxisSpacing: 8,
-    ),
-    itemCount: _pending.length + _items.length,
-    itemBuilder: (context, index) {
-      if (index < _pending.length) {
-        return _buildPendingAlbumItem(_pending[index], palette);
-      }
-      final item = _items[index - _pending.length];
-      final url = _repository.downloadUrl(item.id);
-      final localPath = _validLocalPath(item);
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(14),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (item.isVideo)
-              LayoutBuilder(
-                builder: (context, constraints) => AppVideoPreview(
-                  key: ValueKey('group_album_video_${item.id}'),
-                  source: localPath ?? url,
-                  isLocal: localPath != null,
-                  width: constraints.maxWidth,
-                  height: constraints.maxHeight,
-                  fileName: item.originalName,
-                  coverSource: _coverSource(item),
-                  coverIsLocal: _validCoverPath(item) != null,
-                  autoCacheRemote: localPath == null,
-                  onLongPress: () => _showResourceActions(item),
+  Widget _buildPendingAlbumCard(
+    _PendingGroupResource item,
+    JadeGlassPalette palette,
+  ) {
+    final progress = item.progress.clamp(0.0, 1.0);
+    return Container(
+      decoration: BoxDecoration(
+        color: palette.glassCardBg,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: palette.glassCardBorder),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AspectRatio(
+            aspectRatio: 1.24,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (item.isVideo)
+                  AppVideoPreview(
+                    key: ValueKey('pending_group_video_${item.id}'),
+                    source: item.path,
+                    isLocal: true,
+                    fileName: item.name,
+                    coverSource: item.coverPath,
+                    coverIsLocal: item.coverPath != null,
+                    uploadProgress: item.failed || progress >= 1
+                        ? null
+                        : progress,
+                    uploadFailed: item.failed,
+                  )
+                else
+                  Image.file(
+                    File(item.path),
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => ColoredBox(
+                      color: palette.softChipBg,
+                      child: Icon(
+                        Icons.image_outlined,
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  ),
+                if (!item.isVideo && progress < 1)
+                  ColoredBox(
+                    color: const Color(0x55000000),
+                    child: Center(
+                      child: item.failed
+                          ? const Icon(
+                              Icons.error_outline,
+                              color: Colors.white,
+                              size: 32,
+                            )
+                          : _UploadProgressBadge(progress: progress),
+                    ),
+                  ),
+                if (item.failed)
+                  Positioned(
+                    right: 6,
+                    top: 6,
+                    child: IconButton.filled(
+                      key: ValueKey('remove_pending_group_resource_${item.id}'),
+                      onPressed: () => setState(() => _pending.remove(item)),
+                      style: IconButton.styleFrom(
+                        backgroundColor: const Color(0x990B1210),
+                        minimumSize: const Size(26, 26),
+                        padding: EdgeInsets.zero,
+                      ),
+                      icon: const Icon(
+                        Icons.close,
+                        size: 16,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+            child: Text(
+              item.failed ? '上传失败' : '上传中 ${(progress * 100).floor()}%',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: item.failed ? palette.dangerFg : palette.accentIcon,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // -------------------- Files Scheme A Timeline --------------------
+
+  Widget _buildFilesTimeline(
+    JadeGlassPalette palette,
+    Color accent,
+    Color accentEnd,
+    List<GroupResource> items,
+  ) {
+    final groups = _groupByDate(items);
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(14, 2, 14, 20),
+      children: [
+        if (_pending.isNotEmpty) ...[
+          _buildDateHeader(
+            '正在上传',
+            '${_pending.length} 个文件',
+            palette,
+            accent,
+            accentEnd,
+          ),
+          for (final pItem in _pending) ...[
+            _buildPendingFileItem(pItem, palette),
+            const SizedBox(height: 9),
+          ],
+        ],
+        for (final group in groups) ...[
+          _buildDateHeader(
+            group.label,
+            '${group.items.length} 个文件',
+            palette,
+            accent,
+            accentEnd,
+          ),
+          for (final item in group.items) ...[
+            _buildFileCard(item, palette, accent),
+            const SizedBox(height: 9),
+          ],
+          const SizedBox(height: 4),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildFileCard(
+    GroupResource item,
+    JadeGlassPalette palette,
+    Color accent,
+  ) {
+    final uploader = _uploaderDisplayName(item.uploaderId);
+    final timeStr = DateFormat('HH:mm').format(item.createdAt.toLocal());
+
+    return Material(
+      key: ValueKey('group_file_card_${item.id}'),
+      color: palette.glassCardBg,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: palette.glassCardBorder),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _openFile(item),
+        onLongPress: () => _showResourceActions(item),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+          child: Row(
+            children: [
+              _buildServerFilePreview(item, palette),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.originalName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: palette.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: accent.withValues(
+                              alpha: palette.isDark ? 0.22 : 0.11,
+                            ),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            uploader,
+                            style: TextStyle(
+                              color: accent,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '${_size(item.fileSize)} · $timeStr',
+                          style: TextStyle(
+                            color: palette.textSecondary,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-              )
-            else
-              GestureDetector(
-                onTap: () => showFullscreenImage(
-                  context,
-                  imageProvider: localPath == null
-                      ? AppImageCache.provider(url)
-                      : FileImage(File(localPath)),
-                  previewProvider: localPath == null
-                      ? AppImageCache.warmOriginal(url) ??
-                            AppImageCache.thumbnailProvider(url, side: 320)
-                      : null,
-                  onSave: () => _save(item),
-                ),
-                onLongPress: () => _showResourceActions(item),
-                child: PhotoPreview(
-                  thumbnailSide: 320,
-                  maxDecodeSide: 512,
-                  image: localPath == null
-                      ? AppImageCache.provider(url)
-                      : FileImage(File(localPath)),
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => ColoredBox(
-                    color: palette.glassCardBg,
+              ),
+              const SizedBox(width: 6),
+              Material(
+                color: palette.softChipBg,
+                shape: const CircleBorder(),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: ValueKey('group_resource_actions_${item.id}'),
+                  onTap: () => _showResourceActions(item),
+                  child: SizedBox(
+                    width: 30,
+                    height: 30,
                     child: Icon(
-                      Icons.broken_image_outlined,
+                      Icons.more_horiz_rounded,
+                      size: 18,
                       color: palette.textSecondary,
                     ),
                   ),
                 ),
               ),
-            if (item.canDelete)
-              Positioned(
-                top: 4,
-                right: 4,
-                child: IconButton.filled(
-                  onPressed: () => _delete(item),
-                  style: IconButton.styleFrom(
-                    backgroundColor: const Color(0x990B1210),
-                    minimumSize: const Size(28, 28),
-                    padding: EdgeInsets.zero,
-                  ),
-                  icon: const Icon(
-                    Icons.delete_outline,
-                    color: Colors.white,
-                    size: 16,
-                  ),
-                ),
-              ),
-          ],
+            ],
+          ),
         ),
-      );
-    },
-  );
-
-  Widget _buildPendingAlbumItem(
-    _PendingGroupResource item,
-    JadeGlassPalette palette,
-  ) {
-    final progress = item.progress.clamp(0.0, 1.0);
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(14),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          if (item.isVideo)
-            AppVideoPreview(
-              key: ValueKey('pending_group_video_${item.id}'),
-              source: item.path,
-              isLocal: true,
-              fileName: item.name,
-              coverSource: item.coverPath,
-              coverIsLocal: item.coverPath != null,
-              uploadProgress: item.failed || progress >= 1 ? null : progress,
-              uploadFailed: item.failed,
-            )
-          else
-            Image.file(
-              File(item.path),
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => ColoredBox(
-                color: palette.glassCardBg,
-                child: Icon(
-                  Icons.image_outlined,
-                  color: palette.textSecondary,
-                ),
-              ),
-            ),
-          if (!item.isVideo && progress < 1)
-            ColoredBox(
-              color: const Color(0x55000000),
-              child: Center(
-                child: item.failed
-                    ? const Icon(
-                        Icons.error_outline,
-                        color: Colors.white,
-                        size: 34,
-                      )
-                    : _UploadProgressBadge(progress: progress),
-              ),
-            ),
-          if (item.failed)
-            Positioned(
-              right: 4,
-              top: 4,
-              child: IconButton.filled(
-                key: ValueKey('remove_pending_group_resource_${item.id}'),
-                onPressed: () => setState(() => _pending.remove(item)),
-                style: IconButton.styleFrom(
-                  backgroundColor: const Color(0x990B1210),
-                  minimumSize: const Size(28, 28),
-                  padding: EdgeInsets.zero,
-                ),
-                icon: const Icon(Icons.close, size: 17, color: Colors.white),
-              ),
-            ),
-        ],
       ),
     );
   }
-
-  Widget _buildFiles(JadeGlassPalette palette) => ListView.separated(
-    padding: EdgeInsets.fromLTRB(
-      12,
-      8,
-      12,
-      MediaQuery.paddingOf(context).bottom + 94,
-    ),
-    itemCount: _pending.length + _items.length,
-    separatorBuilder: (_, _) => const SizedBox(height: 9),
-    itemBuilder: (context, index) {
-      if (index < _pending.length) {
-        return _buildPendingFileItem(_pending[index], palette);
-      }
-      final item = _items[index - _pending.length];
-      return JadeGlassCard(
-        radius: 18,
-        child: Material(
-          color: Colors.transparent,
-          child: ListTile(
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 6,
-            ),
-            leading: _buildServerFilePreview(item, palette),
-            title: Text(
-              item.originalName,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: palette.textPrimary,
-                fontSize: 15.5,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            subtitle: Padding(
-              padding: const EdgeInsets.only(top: 3),
-              child: Text(
-                '${_size(item.fileSize)} · ${item.uploaderId} · ${DateFormat('MM-dd HH:mm').format(item.createdAt)}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: palette.textSecondary, fontSize: 12.5),
-              ),
-            ),
-            trailing: IconButton(
-              key: ValueKey('group_resource_actions_${item.id}'),
-              onPressed: () => _showResourceActions(item),
-              icon: Icon(Icons.more_horiz_rounded, color: palette.textSecondary),
-            ),
-            onTap: () => _openFile(item),
-            onLongPress: () => _showResourceActions(item),
-          ),
-        ),
-      );
-    },
-  );
 
   Widget _buildPendingFileItem(
     _PendingGroupResource item,
@@ -815,8 +1681,8 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: palette.textPrimary,
-              fontSize: 15.5,
-              fontWeight: FontWeight.w600,
+              fontSize: 14.5,
+              fontWeight: FontWeight.w700,
             ),
           ),
           subtitle: Padding(
@@ -827,7 +1693,7 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
                   : '${_size(item.size)} · 上传中 ${(progress * 100).floor()}%',
               style: TextStyle(
                 color: item.failed ? palette.dangerFg : palette.accentIcon,
-                fontSize: 12.5,
+                fontSize: 12,
               ),
             ),
           ),
@@ -836,7 +1702,7 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
                   onPressed: () => setState(() => _pending.remove(item)),
                   icon: Icon(Icons.close_rounded, color: palette.textSecondary),
                 )
-              : _UploadProgressBadge(progress: progress, size: 40),
+              : _UploadProgressBadge(progress: progress, size: 38),
         ),
       ),
     );
@@ -848,13 +1714,13 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
   ) {
     if (item.isImage) {
       return ClipRRect(
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: BorderRadius.circular(12),
         child: Image.file(
           File(item.path),
-          width: 48,
-          height: 48,
+          width: 44,
+          height: 44,
           fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => _fileIcon(item.isVideo, palette),
+          errorBuilder: (_, _, _) => _styledFileBadge(item.name, palette),
         ),
       );
     }
@@ -862,8 +1728,8 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
       return AppVideoPreview(
         source: item.path,
         isLocal: true,
-        width: 48,
-        height: 48,
+        width: 44,
+        height: 44,
         fileName: item.name,
         coverSource: item.coverPath,
         coverIsLocal: item.coverPath != null,
@@ -873,7 +1739,7 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
         uploadFailed: item.failed,
       );
     }
-    return _fileIcon(false, palette);
+    return _styledFileBadge(item.name, palette);
   }
 
   Widget _buildServerFilePreview(
@@ -884,17 +1750,18 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
     final localPath = _validLocalPath(item);
     if (item.isImage) {
       return ClipRRect(
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: BorderRadius.circular(12),
         child: PhotoPreview(
           thumbnailSide: 128,
           maxDecodeSide: 192,
           image: localPath == null
               ? AppImageCache.provider(url)
               : FileImage(File(localPath)),
-          width: 48,
-          height: 48,
+          width: 44,
+          height: 44,
           fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => _fileIcon(false, palette),
+          errorBuilder: (_, _, _) =>
+              _styledFileBadge(item.originalName, palette),
         ),
       );
     }
@@ -902,8 +1769,8 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
       return AppVideoPreview(
         source: localPath ?? url,
         isLocal: localPath != null,
-        width: 48,
-        height: 48,
+        width: 44,
+        height: 44,
         fileName: item.originalName,
         coverSource: _coverSource(item),
         coverIsLocal: _validCoverPath(item) != null,
@@ -911,7 +1778,81 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
         onLongPress: () => _showResourceActions(item),
       );
     }
-    return _fileIcon(false, palette);
+    return _styledFileBadge(item.originalName, palette);
+  }
+
+  Widget _styledFileBadge(String fileName, JadeGlassPalette palette) {
+    final ext = _extOf(fileName);
+    final (String tag, List<Color> grad, IconData? icon) = switch (ext) {
+      'pdf' => ('PDF', [const Color(0xFFF43F5E), const Color(0xFFE11D48)], null),
+      'doc' || 'docx' => (
+        'DOC',
+        [const Color(0xFF3B82F6), const Color(0xFF1D4ED8)],
+        null,
+      ),
+      'xls' || 'xlsx' || 'csv' => (
+        'XLS',
+        [const Color(0xFF10B981), const Color(0xFF047857)],
+        null,
+      ),
+      'ppt' || 'pptx' => (
+        'PPT',
+        [const Color(0xFFF97316), const Color(0xFFEA580C)],
+        null,
+      ),
+      'zip' || 'rar' || '7z' || 'tar' || 'gz' => (
+        'ZIP',
+        [const Color(0xFFF59E0B), const Color(0xFFD97706)],
+        null,
+      ),
+      'mp3' || 'wav' || 'm4a' || 'aac' || 'flac' => (
+        'MP3',
+        [const Color(0xFF8B5CF6), const Color(0xFF6D28D9)],
+        null,
+      ),
+      'txt' || 'md' => (
+        'TXT',
+        [const Color(0xFF06B6D4), const Color(0xFF0E7490)],
+        null,
+      ),
+      _ => (
+        ext.isNotEmpty && ext.length <= 4 ? ext.toUpperCase() : '',
+        [const Color(0xFF64748B), const Color(0xFF475569)],
+        ext.isEmpty || ext.length > 4 ? Icons.insert_drive_file_rounded : null,
+      ),
+    };
+
+    return Container(
+      width: 44,
+      height: 44,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: grad,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: grad.first.withValues(alpha: 0.28),
+            blurRadius: 8,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: icon != null
+          ? Icon(icon, color: Colors.white, size: 22)
+          : Text(
+              tag,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 0.4,
+              ),
+            ),
+    );
   }
 
   String? _validLocalPath(GroupResource item) {
@@ -929,23 +1870,22 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
   }
 
   String? _coverSource(GroupResource item) {
-    final localPath = _validCoverPath(item);
-    if (localPath != null) return localPath;
+    final coverLocal = _validCoverPath(item);
+    if (coverLocal != null) return coverLocal;
     return item.hasCover ? _repository.coverUrl(item.id) : null;
   }
+}
 
-  Widget _fileIcon(bool video, JadeGlassPalette palette) => JadeGlassIconBox(
-    icon: video ? Icons.play_circle_outline : Icons.insert_drive_file_outlined,
-    background: video
-        ? palette.tealTileBg
-        : (palette.isDark ? const Color(0x33F59E0B) : const Color(0xFFFFF4DE)),
-    color: video
-        ? palette.tealIcon
-        : (palette.isDark ? const Color(0xFFFBBF24) : const Color(0xFFD97706)),
-    size: 48,
-    iconSize: 24,
-    radius: 12,
-  );
+class _ResourceDateGroup {
+  _ResourceDateGroup({
+    required this.key,
+    required this.label,
+    required this.items,
+  });
+
+  final String key;
+  final String label;
+  final List<GroupResource> items;
 }
 
 class _UploadProgressBadge extends StatelessWidget {
