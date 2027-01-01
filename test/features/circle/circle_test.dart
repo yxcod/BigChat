@@ -401,4 +401,53 @@ void main() {
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());
   });
+
+  testWidgets('群聊消息展示成员群等级段位徽章并可点击进入签到与荣誉', (t) async {
+    circleOverride = (b) async {
+      final op = b['op'];
+      if (op == 'rank') {
+        return {
+          'code': 100,
+          'xp': 2600,
+          'sign': {'done': true, 'streak': 5},
+          'users': [
+            {'account': 'tom', 'name': '叶翔', 'xp': 37},
+            {'account': 'alice', 'name': '林然', 'xp': 640},
+            {'account': 'king', 'name': '群主', 'xp': 2100},
+          ],
+        };
+      }
+      return {'code': 100, 'admin': false, 'pin': []};
+    };
+
+    await t.pumpWidget(
+      MaterialApp(
+        theme: ShopSkin(List.filled(5, 7)).apply(AppTheme.light),
+        home: const Scaffold(
+          body: CircleChat(
+            group: 1,
+            child: Column(
+              children: [
+                CircleMemberLevelBadge(account: 'tom'),
+                CircleMemberLevelBadge(account: 'alice'),
+                CircleMemberLevelBadge(account: 'king'),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.pump(const Duration(seconds: 1));
+    await t.pumpAndSettle();
+
+    expect(find.text('Lv.1 初见'), findsOneWidget);
+    expect(find.text('Lv.7 星耀'), findsOneWidget);
+    expect(find.text('Lv.22 传说'), findsOneWidget);
+
+    await t.tap(find.byKey(const ValueKey('circle_level_badge_alice')));
+    await t.pumpAndSettle();
+    expect(find.text('签到与荣誉'), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
 }

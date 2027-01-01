@@ -2598,17 +2598,36 @@ class GroupMessageBubble extends StatelessWidget {
             ? CrossAxisAlignment.end
             : CrossAxisAlignment.start,
         children: [
-          // 消息发送者昵称
+          // 消息发送者昵称与群等级徽章
           if (!message.isMe) ...[
             Padding(
-              padding: const EdgeInsets.only(left: 48, bottom: 4),
-              child: Text(
-                _getSenderName(),
-                style: TextStyle(
-                  fontSize: 11.5,
-                  color: context.appTextSecondary,
-                ),
+              padding: const EdgeInsets.only(left: 48, bottom: 4, right: 16),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (!message.isPrivacy)
+                    CircleMemberLevelBadge(
+                      account: message.senderId,
+                      margin: const EdgeInsets.only(right: 5),
+                    ),
+                  Flexible(
+                    child: Text(
+                      _getSenderName(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: context.appTextSecondary,
+                      ),
+                    ),
+                  ),
+                ],
               ),
+            ),
+          ] else if (!message.isPrivacy) ...[
+            Padding(
+              padding: const EdgeInsets.only(right: 48, bottom: 4, left: 16),
+              child: CircleMemberLevelBadge(account: globalUtil.userName),
             ),
           ],
           // 消息内容
