@@ -111,18 +111,20 @@ class _GroupChatListPageState extends State<GroupChatListPage> {
     });
   }
 
+  int _fetchVersion = 0;
+
   Future<void> _fetchGroups() async {
     if (globalUtil.userName == null) {
       return;
     }
 
+    final version = ++_fetchVersion;
     try {
       List<GroupInfoModel> groupInfoModels = await getGroups(
         globalUtil.userName!,
       );
+      if (!mounted || version != _fetchVersion) return;
       final newGroups = _mapGroups(groupInfoModels);
-
-      if (!mounted) return;
       _groupChats = newGroups;
       _filterGroupChats(_searchController.text);
     } catch (e) {
@@ -289,8 +291,9 @@ class _GroupChatListPageState extends State<GroupChatListPage> {
       .where((group) => group.creatorId != _currentUserName)
       .toList();
 
-  void _openGroupCreator() {
-    Navigator.pushNamed(context, '/groupCreatePage');
+  Future<void> _openGroupCreator() async {
+    final created = await Navigator.pushNamed(context, '/groupCreatePage');
+    if (mounted && created == true) await _fetchGroups();
   }
 
   void _openGroup(GroupChat group) {

@@ -29,7 +29,9 @@ class GroupInfoModel {
       groupName: JsonValueParser.stringValue(json['groupName']),
       groupAvatar: JsonValueParser.stringValue(json['groupAvatar']),
       creatorId: JsonValueParser.stringValue(json['creatorId']),
-      description: JsonValueParser.stringValue(json['description']),
+      description: json['description'] == 'This is a new group'
+          ? '欢迎加入群聊'
+          : JsonValueParser.stringValue(json['description']),
       maxMembers: JsonValueParser.intValue(json['maxMembers'], fallback: 200),
       isActive: JsonValueParser.intValue(json['isActive'], fallback: 1),
       createdAt: JsonValueParser.timestampMillis(json['createdAt']),

@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'package:geolocator/geolocator.dart';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -35,6 +37,81 @@ Future<void> allowIO(WidgetTester t) async {
 }
 
 void main() {
+  test('面对面跳过过期及低精度定位，超时不创建错误大厅', () async {
+    Position fix(double accuracy, int age) => Position(
+      latitude: 31,
+      longitude: 121,
+      accuracy: accuracy,
+      timestamp: DateTime.now().subtract(Duration(seconds: age)),
+      altitude: 0,
+      altitudeAccuracy: 0,
+      heading: 0,
+      headingAccuracy: 0,
+      speed: 0,
+      speedAccuracy: 0,
+    );
+    final fresh = fix(20, 0);
+    expect(
+      await selectLobbyFix(
+        Stream.fromIterable([fix(10, 60), fix(150, 0), fresh]),
+      ),
+      same(fresh),
+    );
+    expect(
+      await selectLobbyFix(Stream.fromIterable([fix(51, 0), fix(0, 0)])),
+      isNull,
+    );
+  });
+  test('超时或离开页面后停止定位', () async {
+    for (final cancel in [null, Future<void>.value()]) {
+      final fixes = StreamController<Position>();
+      expect(
+        await selectLobbyFix(
+          fixes.stream,
+          cancel: cancel,
+          limit: const Duration(milliseconds: 10),
+        ),
+        isNull,
+      );
+      expect(fixes.hasListener, isFalse);
+      await fixes.close();
+    }
+  });
+  testWidgets('普通群创建成功后跨两层路由返回刷新标志', (t) async {
+    bool? result;
+    await t.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: Scaffold(
+          body: Builder(
+            builder: (c) => TextButton(
+              onPressed: () async {
+                result = await Navigator.push<bool>(
+                  c,
+                  MaterialPageRoute<bool>(
+                    builder: (_) => FlashCreatePage(
+                      normal: (ctx) => Scaffold(
+                        body: TextButton(
+                          onPressed: () => Navigator.pop(ctx, true),
+                          child: const Text('完成'),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+              child: const Text('创建'),
+            ),
+          ),
+        ),
+      ),
+    );
+    for (final label in ['创建', '普通群聊', '完成']) {
+      await t.tap(find.text(label));
+      await t.pumpAndSettle();
+    }
+    expect(result, isTrue);
+  });
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
@@ -297,7 +374,9 @@ void main() {
       MaterialApp(
         theme: ShopSkin(List.filled(5, 3)).apply(AppTheme.light),
         builder: (c, w) => MediaQuery(
-          data: MediaQuery.of(c).copyWith(textScaler: const TextScaler.linear(1.3)),
+          data: MediaQuery.of(
+            c,
+          ).copyWith(textScaler: const TextScaler.linear(1.3)),
           child: w!,
         ),
         home: const FlashCreatePage(),
@@ -318,7 +397,10 @@ void main() {
     await t.pumpAndSettle();
 
     // 输入群名，查看内嵌字数计数
-    await t.enterText(find.byKey(const ValueKey('flash_group_name_input')), '周末开黑');
+    await t.enterText(
+      find.byKey(const ValueKey('flash_group_name_input')),
+      '周末开黑',
+    );
     await t.pumpAndSettle();
     expect(find.text('4/18'), findsOneWidget);
 
@@ -329,13 +411,22 @@ void main() {
     await t.tap(card1);
     await t.pumpAndSettle();
     expect(find.text('已选 1 人'), findsOneWidget);
-    expect(find.byKey(const ValueKey('flash_selected_chip_18856617422')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('flash_selected_chip_18856617422')),
+      findsOneWidget,
+    );
 
     // 搜索过滤仅剩备注匹配的好友
     await t.enterText(find.byKey(const ValueKey('flash_friend_search')), '老铁');
     await t.pumpAndSettle();
-    expect(find.byKey(const ValueKey('flash_friend_card_13120501137')), findsOneWidget);
-    expect(find.byKey(const ValueKey('flash_friend_card_18856617422')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('flash_friend_card_13120501137')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('flash_friend_card_18856617422')),
+      findsNothing,
+    );
 
     // 点击勾选第二个好友，按钮文案显示（2）
     final card2 = find.byKey(const ValueKey('flash_friend_card_13120501137'));

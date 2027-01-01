@@ -896,12 +896,30 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             child: AppDialog(
               title: Text(disconnected ? '连接已断开' : '连接已恢复'),
               content: Text(
-                disconnected ? '当前无法连接网络或后端服务器，应用正在自动重连。' : '网络和服务器连接已恢复。',
+                disconnected ? '正在自动重连。你可以重新检测线路，或切换网络后重试。' : '网络和服务器连接已恢复。',
               ),
               actions: [
+                if (disconnected)
+                  AppModalAction(
+                    secondary: true,
+                    onPressed: _dismissConnectionNotice,
+                    child: const Text('稍后'),
+                  ),
                 AppModalAction(
-                  onPressed: _dismissConnectionNotice,
-                  child: const Text('知道了'),
+                  onPressed: disconnected
+                      ? () async {
+                          _dismissConnectionNotice();
+                          if (AppConfig.autoRoute) {
+                            await AppConfig.routes.refresh(manual: true);
+                          }
+                          if (!mounted || !_connectionMonitor.isAppActive) {
+                            return;
+                          }
+                          WebSocketManager().reconnectNow();
+                          await _connectionMonitor.checkNow();
+                        }
+                      : _dismissConnectionNotice,
+                  child: Text(disconnected ? '重新连接' : '知道了'),
                 ),
               ],
             ),

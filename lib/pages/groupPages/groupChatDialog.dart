@@ -1600,7 +1600,9 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
                                         'groupName': _currentGroupName,
                                       },
                                     );
-                                    if (deleted == true && mounted) {
+                                    if (!mounted) return;
+                                    unawaited(_checkGroupMembership());
+                                    if (deleted == true) {
                                       await _handleGroupHistoryDeleted({
                                         'groupId': widget.groupId,
                                         'message': '群聊记录已删除',

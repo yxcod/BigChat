@@ -727,6 +727,7 @@ class _Board extends StatefulWidget {
 class _BoardState extends State<_Board> {
   int count = 0;
   List<int>? active;
+  int? pointer;
   void point(Offset p, Size size, {bool start = false}) {
     final lines = widget.lines;
     if (start) {
@@ -788,11 +789,35 @@ class _BoardState extends State<_Board> {
             ),
           );
           if (widget.color == null) return paint;
-          return GestureDetector(
-            onPanStart: (e) => point(e.localPosition, b.biggest, start: true),
-            onPanUpdate: (e) => point(e.localPosition, b.biggest),
-            onTapUp: (e) => point(e.localPosition, b.biggest, start: true),
-            child: paint,
+          // The outer editor scrolls vertically. Claim only touches starting on paper.
+          return RawGestureDetector(
+            gestures: {
+              EagerGestureRecognizer:
+                  GestureRecognizerFactoryWithHandlers<EagerGestureRecognizer>(
+                    EagerGestureRecognizer.new,
+                    (_) {},
+                  ),
+            },
+            child: Listener(
+              behavior: HitTestBehavior.opaque,
+              onPointerDown: (e) {
+                if (pointer != null) return;
+                pointer = e.pointer;
+                point(e.localPosition, b.biggest, start: true);
+              },
+              onPointerMove: (e) {
+                if (pointer == e.pointer) point(e.localPosition, b.biggest);
+              },
+              onPointerUp: (e) {
+                if (pointer != e.pointer) return;
+                point(e.localPosition, b.biggest);
+                pointer = null;
+              },
+              onPointerCancel: (e) {
+                if (pointer == e.pointer) pointer = null;
+              },
+              child: paint,
+            ),
           );
         },
       ),

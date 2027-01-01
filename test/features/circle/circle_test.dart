@@ -388,6 +388,8 @@ void main() {
         final board = find.byType(AspectRatio).last;
         await t.ensureVisible(board);
         await t.drag(board, const Offset(55, 25));
+        await t.drag(board, const Offset(0, 68));
+        await t.drag(board, const Offset(-33, 55));
         await t.pump();
       }
       if (i == 4 || i == 6) {
@@ -400,6 +402,16 @@ void main() {
         _ => '发布到群互动',
       });
       expect(calls.any((b) => b['op'] == 'create'), isTrue);
+      if (i == 3) {
+        final lines = saved['lines'] as List;
+        expect(lines, hasLength(3));
+        expect(lines[1].last, greaterThan(lines[1][2]));
+        expect(lines[2].last, greaterThan(lines[2][2]));
+      }
+      if ([0, 1, 2, 7].contains(i)) {
+        expect(find.text('已完成'), findsWidgets);
+        expect(find.text('进行中'), findsNothing);
+      }
       if (i == 1) expect(saved['mode'], '大冒险');
       if (i == 0 || i == 1 || i == 7) {
         expect(saved['options'], ['第一项', '第二项', '第三项']);
@@ -588,7 +600,12 @@ void main() {
       find.byKey(const ValueKey('wheel_edit_dialog_input')),
       '日式烤肉',
     );
+    t.view.viewInsets = const FakeViewPadding(bottom: 260);
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
     await tap(t, '保存');
+    t.view.resetViewInsets();
+    await t.pumpAndSettle();
     expect(find.text('日式烤肉'), findsOneWidget);
     expect(find.text('烧烤'), findsNothing);
 
@@ -666,7 +683,12 @@ void main() {
       find.byKey(const ValueKey('truth_edit_dialog_input')),
       '用播音腔夸群主一句',
     );
+    t.view.viewInsets = const FakeViewPadding(bottom: 260);
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
     await tap(t, '保存');
+    t.view.resetViewInsets();
+    await t.pumpAndSettle();
     expect(find.text('用播音腔夸群主一句'), findsOneWidget);
     expect(find.text('发个语音表情'), findsNothing);
 

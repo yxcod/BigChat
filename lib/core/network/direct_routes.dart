@@ -101,6 +101,26 @@ class DirectRoutes extends ChangeNotifier {
     notifyListeners();
   }
 
+  DateTime? _lastGatewayProbe;
+
+  // A gateway error (including Cloudflare 530) doesn't prove the API is up.
+  // Revalidate alternate routes once per burst, never replay the failed write.
+  Future<void> gatewayFailed(Uri uri) async {
+    if (uri.scheme != 'https') return;
+    if (uri.authority != 'app.quanxinapp.com') {
+      failed(uri);
+      return;
+    }
+    final now = DateTime.now();
+    if (checking ||
+        (_lastGatewayProbe != null &&
+            now.difference(_lastGatewayProbe!) < const Duration(seconds: 8))) {
+      return;
+    }
+    _lastGatewayProbe = now;
+    await refresh(manual: true);
+  }
+
   void failed(Uri uri) {
     if (!{'https', 'wss'}.contains(uri.scheme)) return;
     for (final route in DirectRoute.values) {

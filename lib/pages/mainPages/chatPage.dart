@@ -231,6 +231,7 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
   }
 
   String _messageSenderLabel(Chat chat, Message message) {
+    if (message.groupSystemEvent != null) return '';
     final senderId = message.senderId?.trim() ?? '';
     if (senderId.isEmpty) return chat.lastSenderName ?? '';
     if (senderId == globalUtil.userName) return '我';
