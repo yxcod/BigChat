@@ -26,10 +26,49 @@ void main() {
     calls = [];
     saved = {};
     bool reacted = false;
+    int nextTplId = 100;
+    final serverTemplates = <Data>[];
     circleOverride = (b) async {
       calls.add(b);
       final op = b['op'];
       if (op == 'react') reacted = b['on'];
+      if (op == 'tpl_list') {
+        final kind = b['kind'];
+        final modeFilter = b['mode'];
+        return {
+          'code': 100,
+          'admin': true,
+          'templates': [
+            for (final tpl in serverTemplates)
+              if (tpl['kind'] == kind &&
+                  (modeFilter == null || tpl['mode'] == modeFilter))
+                tpl,
+          ],
+        };
+      }
+      if (op == 'tpl_save') {
+        final id = b['id'] as int?;
+        final entry = <String, dynamic>{
+          'id': id ?? ++nextTplId,
+          'kind': b['kind'],
+          if (b['mode'] != null) 'mode': b['mode'],
+          'name': b['name'],
+          'options': List<String>.from(b['options']),
+          'owner': 'tom',
+          'ownerName': '我',
+          'mine': true,
+          'canDelete': true,
+          'at': 1800000000000,
+        };
+        serverTemplates.removeWhere((e) => e['id'] == entry['id']);
+        serverTemplates.insert(0, entry);
+        return {'code': 100, 'admin': true, 'template': entry};
+      }
+      if (op == 'tpl_del') {
+        final id = b['id'];
+        serverTemplates.removeWhere((e) => e['id'] == id);
+        return {'code': 100, 'admin': true, 'deleted': id};
+      }
       if (op == 'create') {
         saved = {
           ...b,
@@ -305,9 +344,42 @@ void main() {
             ? '发布图文公告'
             : '发起$game',
       );
-      if (i == 1) await tap(t, '大冒险');
-      if (i == 0 || i == 1 || i == 7) {
-        await t.enterText(find.byType(TextField).first, '第一项\n第二项\n第三项');
+      if (i == 1) {
+        final dareBtn = find.byKey(const ValueKey('truth_mode_大冒险'));
+        await t.ensureVisible(dareBtn);
+        await t.pumpAndSettle();
+        await t.tap(dareBtn);
+        await t.pumpAndSettle();
+        final clearBtn = find.byKey(const ValueKey('truth_clear_all'));
+        await t.ensureVisible(clearBtn);
+        await t.pumpAndSettle();
+        await t.tap(clearBtn);
+        await t.pumpAndSettle();
+        final input = find.byKey(const ValueKey('truth_option_input'));
+        final addBtn = find.byKey(const ValueKey('truth_add_button'));
+        await t.ensureVisible(input);
+        await t.pumpAndSettle();
+        for (final item in const ['第一项', '第二项', '第三项']) {
+          await t.enterText(input, item);
+          await t.tap(addBtn);
+          await t.pumpAndSettle();
+        }
+      }
+      if (i == 0 || i == 7) {
+        final clearBtn = find.byKey(const ValueKey('wheel_clear_all'));
+        await t.ensureVisible(clearBtn);
+        await t.pumpAndSettle();
+        await t.tap(clearBtn);
+        await t.pumpAndSettle();
+        final input = find.byKey(const ValueKey('wheel_option_input'));
+        final addBtn = find.byKey(const ValueKey('wheel_add_button'));
+        await t.ensureVisible(input);
+        await t.pumpAndSettle();
+        for (final item in const ['第一项', '第二项', '第三项']) {
+          await t.enterText(input, item);
+          await t.tap(addBtn);
+          await t.pumpAndSettle();
+        }
       }
       if (i >= 3 && i <= 6) {
         await t.enterText(find.byType(TextField).first, '测试');
@@ -322,8 +394,8 @@ void main() {
         await t.enterText(find.byType(TextField).last, '周六\n周日');
       }
       await tap(t, switch (i) {
-        0 || 7 => '转一下',
-        1 => '抽一张',
+        0 || 7 => '开始转动转盘',
+        1 => '抽一张大冒险',
         2 => '掷骰子',
         _ => '发布到群互动',
       });
@@ -452,6 +524,269 @@ void main() {
     await t.tap(find.byKey(const ValueKey('circle_level_badge_alice')));
     await t.pumpAndSettle();
     expect(find.text('签到与荣誉'), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('幸运转盘方案A：场景模板、单行添加、防重校验、删除与胶囊编辑', (t) async {
+    await host(t, 1);
+    await tap(t, '群互动');
+    await tap(t, '幸运转盘');
+    await tap(t, '发起幸运转盘');
+
+    // 默认模板 6 项
+    expect(find.text('6 / 12 项'), findsOneWidget);
+    expect(find.text('火锅'), findsOneWidget);
+
+    // 切换场景模板「周末去哪玩」
+    await tap(t, '周末去哪玩');
+    expect(find.text('看电影'), findsOneWidget);
+    expect(find.text('火锅'), findsNothing);
+
+    // 删除第一项胶囊
+    final removeFirst = find.byKey(const ValueKey('wheel_chip_remove_0'));
+    await t.scrollUntilVisible(
+      removeFirst,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.tap(removeFirst);
+    await t.pumpAndSettle();
+    expect(find.text('5 / 12 项'), findsOneWidget);
+    expect(find.text('看电影'), findsNothing);
+
+    // 清空全部后提交被拦截
+    await tap(t, '清空全部');
+    expect(find.text('0 / 12 项'), findsOneWidget);
+    await tap(t, '开始转动转盘');
+    expect(calls.any((b) => b['op'] == 'create'), isFalse);
+
+    // 单行输入添加 + 防重
+    final input = find.byKey(const ValueKey('wheel_option_input'));
+    final addBtn = find.byKey(const ValueKey('wheel_add_button'));
+    await t.scrollUntilVisible(
+      input,
+      -200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.enterText(input, '海底捞');
+    await t.tap(addBtn);
+    await t.pumpAndSettle();
+    await t.enterText(input, '海底捞');
+    await t.tap(addBtn);
+    await t.pumpAndSettle();
+    expect(find.text('1 / 12 项'), findsOneWidget);
+
+    await t.enterText(input, '烧烤');
+    await t.tap(addBtn);
+    await t.pumpAndSettle();
+    expect(find.text('2 / 12 项'), findsOneWidget);
+
+    // 点击胶囊编辑文字
+    await tap(t, '烧烤');
+    await t.enterText(
+      find.byKey(const ValueKey('wheel_edit_dialog_input')),
+      '日式烤肉',
+    );
+    await tap(t, '保存');
+    expect(find.text('日式烤肉'), findsOneWidget);
+    expect(find.text('烧烤'), findsNothing);
+
+    // 开始转动提交
+    await tap(t, '开始转动转盘');
+    expect(calls.any((b) => b['op'] == 'create' && b['kind'] == 'wheel'), isTrue);
+    expect(saved['options'], ['海底捞', '日式烤肉']);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('真心话大冒险方案A：模式独立题池、主题题包、单行添题、删除与题卡编辑', (t) async {
+    await host(t, 0);
+    await tap(t, '群互动');
+    await tap(t, '真心话大冒险');
+    await tap(t, '发起真心话大冒险');
+
+    // 默认真心话 4 张
+    expect(find.text('4 / 12 张'), findsOneWidget);
+    expect(find.text('最近一次笑到停不下来是因为什么？'), findsOneWidget);
+
+    // 切换主题题包「走心八卦」
+    await tap(t, '走心八卦');
+    expect(find.text('手机里最舍不得删的一张照片是什么？'), findsOneWidget);
+    expect(find.text('最近一次笑到停不下来是因为什么？'), findsNothing);
+
+    // 删除第 1 张牌
+    final removeFirst = find.byKey(const ValueKey('truth_card_remove_0'));
+    await t.ensureVisible(removeFirst);
+    await t.pumpAndSettle();
+    await t.tap(removeFirst);
+    await t.pumpAndSettle();
+    expect(find.text('3 / 12 张'), findsOneWidget);
+
+    // 切换大冒险（独立保留 4 张），再切回真心话仍为 3 张
+    final dareTab = find.byKey(const ValueKey('truth_mode_大冒险'));
+    await t.ensureVisible(dareTab);
+    await t.pumpAndSettle();
+    await t.tap(dareTab);
+    await t.pumpAndSettle();
+    expect(find.text('4 / 12 张'), findsOneWidget);
+    expect(find.text('真心话 · 3张'), findsOneWidget);
+    expect(find.text('大冒险 · 4张'), findsOneWidget);
+
+    // 清空大冒险并拦截提交
+    final clearBtn = find.byKey(const ValueKey('truth_clear_all'));
+    await t.ensureVisible(clearBtn);
+    await t.pumpAndSettle();
+    await t.tap(clearBtn);
+    await t.pumpAndSettle();
+    expect(find.text('0 / 12 张'), findsOneWidget);
+    await tap(t, '抽一张大冒险');
+    expect(calls.any((b) => b['op'] == 'create'), isFalse);
+
+    // 单行添题 + 防重 + 点击编辑题卡
+    final input = find.byKey(const ValueKey('truth_option_input'));
+    final addBtn = find.byKey(const ValueKey('truth_add_button'));
+    await t.ensureVisible(input);
+    await t.pumpAndSettle();
+    await t.enterText(input, '清唱五秒钟');
+    await t.tap(addBtn);
+    await t.pumpAndSettle();
+    await t.enterText(input, '清唱五秒钟');
+    await t.tap(addBtn);
+    await t.pumpAndSettle();
+    expect(find.text('1 / 12 张'), findsOneWidget);
+
+    await t.enterText(input, '发个语音表情');
+    await t.tap(addBtn);
+    await t.pumpAndSettle();
+    expect(find.text('2 / 12 张'), findsOneWidget);
+
+    await tap(t, '发个语音表情');
+    await t.enterText(
+      find.byKey(const ValueKey('truth_edit_dialog_input')),
+      '用播音腔夸群主一句',
+    );
+    await tap(t, '保存');
+    expect(find.text('用播音腔夸群主一句'), findsOneWidget);
+    expect(find.text('发个语音表情'), findsNothing);
+
+    await tap(t, '抽一张大冒险');
+    expect(calls.any((b) => b['op'] == 'create' && b['kind'] == 'truth'), isTrue);
+    expect(saved['mode'], '大冒险');
+    expect(saved['options'], ['清唱五秒钟', '用播音腔夸群主一句']);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('幸运转盘与真心话大冒险服务器模板：保存、下次复用与删除', (t) async {
+    await host(t, 1);
+    await tap(t, '群互动');
+    await tap(t, '幸运转盘');
+    await tap(t, '发起幸运转盘');
+
+    // 清空并输入自定义选项，保存为服务器模板
+    final clearBtn = find.byKey(const ValueKey('wheel_clear_all'));
+    await t.ensureVisible(clearBtn);
+    await t.pumpAndSettle();
+    await t.tap(clearBtn);
+    await t.pumpAndSettle();
+
+    final input = find.byKey(const ValueKey('wheel_option_input'));
+    final addBtn = find.byKey(const ValueKey('wheel_add_button'));
+    await t.ensureVisible(input);
+    await t.pumpAndSettle();
+    for (final item in const ['酸菜鱼', '湘菜馆', '兰州拉面']) {
+      await t.enterText(input, item);
+      await t.tap(addBtn);
+      await t.pumpAndSettle();
+    }
+
+    final saveBtn = find.byKey(const ValueKey('save_server_tpl'));
+    await t.ensureVisible(saveBtn);
+    await t.pumpAndSettle();
+    await t.tap(saveBtn);
+    await t.pumpAndSettle();
+
+    await t.enterText(find.byKey(const ValueKey('tpl_name_input')), '公司午饭');
+    await t.tap(find.byKey(const ValueKey('tpl_save_confirm_btn')));
+    await t.pumpAndSettle();
+
+    expect(
+      calls.any(
+        (b) =>
+            b['op'] == 'tpl_save' &&
+            b['kind'] == 'wheel' &&
+            b['name'] == '公司午饭',
+      ),
+      isTrue,
+    );
+    expect(find.text('公司午饭'), findsOneWidget);
+
+    // 退出编辑页并重新进入，验证从服务器自动拉取并一键复用
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    await tap(t, '发起幸运转盘');
+
+    expect(find.text('公司午饭'), findsOneWidget);
+    await tap(t, '公司午饭');
+    expect(find.text('酸菜鱼'), findsOneWidget);
+    expect(find.text('湘菜馆'), findsOneWidget);
+    expect(find.text('兰州拉面'), findsOneWidget);
+
+    // 打开管理模板并删除
+    await tap(t, '管理模板');
+    final delBtn = find.byKey(const ValueKey('delete_server_tpl_101'));
+    await t.tap(delBtn);
+    await t.pumpAndSettle();
+    expect(calls.any((b) => b['op'] == 'tpl_del' && b['id'] == 101), isTrue);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    expect(find.text('公司午饭'), findsNothing);
+
+    // 切换到真心话大冒险，验证按模式保存与复用
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    await tap(t, '真心话大冒险');
+    await tap(t, '发起真心话大冒险');
+
+    final truthClear = find.byKey(const ValueKey('truth_clear_all'));
+    await t.ensureVisible(truthClear);
+    await t.pumpAndSettle();
+    await t.tap(truthClear);
+    await t.pumpAndSettle();
+
+    final truthInput = find.byKey(const ValueKey('truth_option_input'));
+    final truthAdd = find.byKey(const ValueKey('truth_add_button'));
+    await t.ensureVisible(truthInput);
+    await t.pumpAndSettle();
+    for (final q in const ['最近看的一部好电影？', '最想去的旅行城市？']) {
+      await t.enterText(truthInput, q);
+      await t.tap(truthAdd);
+      await t.pumpAndSettle();
+    }
+
+    final saveTruthBtn = find.byKey(const ValueKey('save_server_tpl'));
+    await t.ensureVisible(saveTruthBtn);
+    await t.pumpAndSettle();
+    await t.tap(saveTruthBtn);
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('tpl_name_input')), '老友聚会题');
+    await t.tap(find.byKey(const ValueKey('tpl_save_confirm_btn')));
+    await t.pumpAndSettle();
+
+    expect(
+      calls.any(
+        (b) =>
+            b['op'] == 'tpl_save' &&
+            b['kind'] == 'truth' &&
+            b['mode'] == '真心话' &&
+            b['name'] == '老友聚会题',
+      ),
+      isTrue,
+    );
+    expect(find.text('老友聚会题'), findsOneWidget);
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());
   });
