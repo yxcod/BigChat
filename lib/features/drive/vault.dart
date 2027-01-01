@@ -999,7 +999,15 @@ class _VaultState extends State<_VaultPage> with WidgetsBindingObserver {
           : b.created.compareTo(a.created),
     );
     final p = JadeGlassPalette.of(context);
-    final accent = ShopSkin.of(context).spec.accent(p.isDark);
+    final skin = ShopSkin.of(context);
+    final spec = skin.spec;
+    final dark = p.isDark;
+    final accent = spec.accent(dark);
+    final accentEnd = dark ? spec.accentEndDark : spec.accentEndLight;
+    final onAccent =
+        ThemeData.estimateBrightnessForColor(accent) == Brightness.dark
+        ? Colors.white
+        : Colors.black;
     return JadeGlassPageScaffold(
       title: trash ? '保险箱回收站' : '隐私保险箱',
       trailing: root == null
@@ -1012,78 +1020,295 @@ class _VaultState extends State<_VaultPage> with WidgetsBindingObserver {
           ? const Center(child: Icon(Icons.lock_outline, size: 56))
           : SafeArea(
               child: ListView(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
                 children: [
-                  if (busy) const LinearProgressIndicator(),
+                  if (busy)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: LinearProgressIndicator(color: accent),
+                      ),
+                    ),
                   if (moving)
-                    TextButton(
-                      onPressed: () => pauseRequested = true,
-                      child: const Text('暂停移动'),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: () => pauseRequested = true,
+                        child: const Text('暂停移动'),
+                      ),
                     ),
                   if (message.isNotEmpty)
                     Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Text(
-                        message,
-                        style: TextStyle(color: p.textPrimary),
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: p.softChipBg,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: p.softChipBorder),
+                        ),
+                        child: Text(
+                          message,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: p.textPrimary,
+                            fontSize: 13,
+                            height: 1.4,
+                          ),
+                        ),
                       ),
                     ),
                   if (root == null)
-                    JadeGlassCard(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          children: [
-                            gap,
-                            Icon(
-                              Icons.lock_person_rounded,
-                              size: 58,
-                              color: accent,
-                            ),
-                            gap,
-                            Text(
-                              recovery == '' ? '创建隐私保险箱' : '仅限授权设备访问',
-                              style: Theme.of(context).textTheme.titleLarge
-                                  ?.copyWith(
-                                    color: p.textPrimary,
-                                    fontWeight: FontWeight.w700,
+                    Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 440),
+                        child: JadeGlassCard(
+                          padding: const EdgeInsets.fromLTRB(22, 28, 22, 24),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Center(
+                                child: Container(
+                                  width: 82,
+                                  height: 82,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: accent.withValues(
+                                      alpha: dark ? 0.14 : 0.08,
+                                    ),
                                   ),
-                            ),
-                            gap,
-                            Text(
-                              '直接上传时在手机加密。保险箱和普通云盘共享容量，文件移出后才能分享。',
-                              style: TextStyle(
-                                color: p.textSecondary,
-                                height: 1.55,
+                                  alignment: Alignment.center,
+                                  child: Container(
+                                    width: 64,
+                                    height: 64,
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(22),
+                                      gradient: LinearGradient(
+                                        begin: Alignment.topLeft,
+                                        end: Alignment.bottomRight,
+                                        colors: [
+                                          accent,
+                                          accentEnd,
+                                        ],
+                                      ),
+                                      border: Border.all(
+                                        color: Colors.white.withValues(
+                                          alpha: dark ? 0.28 : 0.55,
+                                        ),
+                                        width: 1.2,
+                                      ),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: accent.withValues(
+                                            alpha: dark ? 0.36 : 0.26,
+                                          ),
+                                          blurRadius: 18,
+                                          offset: const Offset(0, 7),
+                                        ),
+                                      ],
+                                    ),
+                                    child: Icon(
+                                      recovery == ''
+                                          ? Icons.verified_user_rounded
+                                          : Icons.lock_person_rounded,
+                                      size: 32,
+                                      color: onAccent,
+                                    ),
+                                  ),
+                                ),
                               ),
-                            ),
-                            gap,
-                            if (recovery == null && !busy)
-                              TextButton(
-                                onPressed: () => run(() async {
-                                  await status();
-                                }),
-                                child: const Text('重试'),
+                              const SizedBox(height: 18),
+                              Text(
+                                recovery == '' ? '创建隐私保险箱' : '仅限授权设备访问',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: p.textPrimary,
+                                  fontSize: 21,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.2,
+                                ),
                               ),
-                            if (recovery != null)
-                              FilledButton(
-                                onPressed: busy
-                                    ? null
-                                    : () => run(
-                                        () => unlock(
-                                          recovery == '' ? 'create' : 'open',
+                              const SizedBox(height: 8),
+                              Text(
+                                '直接上传时在手机加密。保险箱和普通云盘共享容量，文件移出后才能分享。',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: p.textSecondary,
+                                  fontSize: 13.5,
+                                  height: 1.55,
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              Wrap(
+                                alignment: WrapAlignment.center,
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  for (final (icon, label) in const [
+                                    (Icons.enhanced_encryption_outlined, '端侧加密'),
+                                    (Icons.cloud_done_outlined, '共享容量'),
+                                    (Icons.shield_outlined, '移出可分享'),
+                                  ])
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: accent.withValues(
+                                          alpha: dark ? 0.14 : 0.08,
+                                        ),
+                                        borderRadius: BorderRadius.circular(
+                                          999,
+                                        ),
+                                        border: Border.all(
+                                          color: accent.withValues(
+                                            alpha: dark ? 0.28 : 0.18,
+                                          ),
+                                          width: 0.9,
                                         ),
                                       ),
-                                child: Text(recovery == '' ? '立即创建' : '解锁保险箱'),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(icon, size: 13.5, color: accent),
+                                          const SizedBox(width: 4.5),
+                                          Text(
+                                            label,
+                                            style: TextStyle(
+                                              color: p.textPrimary,
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                ],
                               ),
-                            if (recovery?.isNotEmpty == true)
-                              TextButton(
-                                onPressed: busy
-                                    ? null
-                                    : () => run(() => unlock('recover')),
-                                child: const Text('使用恢复密钥'),
-                              ),
-                          ],
+                              const SizedBox(height: 24),
+                              if (recovery == null && !busy)
+                                OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    minimumSize: const Size.fromHeight(48),
+                                    foregroundColor: accent,
+                                    side: BorderSide(
+                                      color: accent.withValues(alpha: 0.45),
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(16),
+                                    ),
+                                    textStyle: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  onPressed: () => run(() async {
+                                    await status();
+                                  }),
+                                  icon: const Icon(
+                                    Icons.refresh_rounded,
+                                    size: 18,
+                                  ),
+                                  label: const Text('重试'),
+                                ),
+                              if (recovery != null)
+                                DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(16),
+                                    gradient: LinearGradient(
+                                      begin: Alignment.centerLeft,
+                                      end: Alignment.centerRight,
+                                      colors: busy
+                                          ? [
+                                              accent.withValues(alpha: 0.45),
+                                              accentEnd.withValues(alpha: 0.45),
+                                            ]
+                                          : [accent, accentEnd],
+                                    ),
+                                    boxShadow: busy
+                                        ? null
+                                        : [
+                                            BoxShadow(
+                                              color: accent.withValues(
+                                                alpha: dark ? 0.34 : 0.26,
+                                              ),
+                                              blurRadius: 14,
+                                              offset: const Offset(0, 5),
+                                            ),
+                                          ],
+                                  ),
+                                  child: FilledButton.icon(
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: Colors.transparent,
+                                      disabledBackgroundColor:
+                                          Colors.transparent,
+                                      shadowColor: Colors.transparent,
+                                      foregroundColor: onAccent,
+                                      minimumSize: const Size.fromHeight(50),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(16),
+                                      ),
+                                      textStyle: const TextStyle(
+                                        fontSize: 15.5,
+                                        fontWeight: FontWeight.w600,
+                                        letterSpacing: 0.3,
+                                      ),
+                                    ),
+                                    onPressed: busy
+                                        ? null
+                                        : () => run(
+                                            () => unlock(
+                                              recovery == ''
+                                                  ? 'create'
+                                                  : 'open',
+                                            ),
+                                          ),
+                                    icon: Icon(
+                                      recovery == ''
+                                          ? Icons.add_moderator_outlined
+                                          : Icons.lock_open_rounded,
+                                      size: 19,
+                                    ),
+                                    label: Text(
+                                      recovery == '' ? '立即创建' : '解锁保险箱',
+                                    ),
+                                  ),
+                                ),
+                              if (recovery?.isNotEmpty == true) ...[
+                                const SizedBox(height: 10),
+                                OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    minimumSize: const Size.fromHeight(48),
+                                    backgroundColor: p.softChipBg,
+                                    foregroundColor: accent,
+                                    side: BorderSide(
+                                      color: accent.withValues(
+                                        alpha: dark ? 0.40 : 0.28,
+                                      ),
+                                      width: 1.0,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(16),
+                                    ),
+                                    textStyle: const TextStyle(
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  onPressed: busy
+                                      ? null
+                                      : () => run(() => unlock('recover')),
+                                  icon: const Icon(Icons.key_rounded, size: 18),
+                                  label: const Text('使用恢复密钥'),
+                                ),
+                              ],
+                            ],
+                          ),
                         ),
                       ),
                     )

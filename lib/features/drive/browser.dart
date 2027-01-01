@@ -811,119 +811,493 @@ class _DriveBrowserState extends State<_DriveBrowser> {
     );
   }
 
+  IconData _transferFileIcon(String name) => switch (driveType(name)) {
+    '照片' => Icons.image_outlined,
+    '视频' => Icons.smart_display_outlined,
+    '文档' => Icons.description_outlined,
+    _ => Icons.insert_drive_file_outlined,
+  };
+
+  Widget _transferActionChip({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onTap,
+    bool danger = false,
+  }) {
+    final color = danger ? p.dangerFg : p.accentIcon;
+    final bg = danger
+        ? p.dangerFg.withValues(alpha: p.isDark ? 0.16 : 0.10)
+        : p.softChipBg;
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: bg,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: danger
+                    ? p.dangerFg.withValues(alpha: 0.25)
+                    : p.softChipBorder,
+                width: 0.9,
+              ),
+            ),
+            alignment: Alignment.center,
+            child: Icon(icon, size: 17, color: color),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget task(DriveTask t) {
     final int total = t.data['size'] ?? 0;
+    final double? progress = total > 0
+        ? (t.bytes / total).clamp(0.0, 1.0)
+        : t.token == null
+        ? 0
+        : null;
+    final int percent = total > 0 ? ((t.bytes * 100) / total).floor().clamp(0, 100) : 0;
+    final bool hasErr = t.error != null || t.state.contains('失败');
+    final Color statusFg = hasErr
+        ? p.dangerFg
+        : t.done || t.token != null
+        ? p.accentIcon
+        : p.textSecondary;
+    final Color statusBg = hasErr
+        ? p.dangerFg.withValues(alpha: p.isDark ? 0.16 : 0.10)
+        : t.done || t.token != null
+        ? p.accentIcon.withValues(alpha: p.isDark ? 0.18 : 0.11)
+        : p.softChipBg;
+
+    final String sizeSummary = total > 0
+        ? (t.done
+              ? sizeText(total)
+              : '${sizeText(t.bytes)} / ${sizeText(total)}')
+        : (t.bytes > 0 ? sizeText(t.bytes) : '等待计算');
+    final String speedEta = t.token != null && t.speed > 0 && total > 0
+        ? '${sizeText(t.speed)}/s · 剩余 ${max(0, (total - t.bytes) ~/ t.speed)} 秒'
+        : t.token != null
+        ? '正在传输...'
+        : '点击右侧继续';
+
     return Padding(
-      padding: const EdgeInsets.only(bottom: 9),
+      padding: const EdgeInsets.only(bottom: 10),
       child: JadeGlassCard(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              t.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-            gap,
-            if (!t.done)
-              LinearProgressIndicator(
-                value: total > 0
-                    ? t.bytes / total
-                    : t.token == null
-                    ? 0
-                    : null,
-                color: p.accentIcon,
-              ),
             Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
+                _driveIconBadge(
+                  context,
+                  _transferFileIcon(t.name),
+                  size: 40,
+                  iconSize: 20,
+                ),
+                const SizedBox(width: 12),
                 Expanded(
-                  child: Text(
-                    '${t.upload ? '上传' : '离线'} · ${t.state}${t.done || total == 0 ? '' : ' ${(t.bytes * 100 / total).floor()}%'}${t.token != null && t.speed > 0 ? ' · ${sizeText(t.speed)}/s · 剩余 ${max(0, (total - t.bytes) ~/ t.speed)} 秒' : ''}',
-                    style: TextStyle(fontSize: 12, color: p.textSecondary),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        t.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: p.textPrimary,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w600,
+                          height: 1.25,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        '${t.upload ? '上传' : '离线'} · $sizeSummary',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: p.textSecondary,
+                          fontSize: 12,
+                          height: 1.25,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                if (!t.done)
-                  IconButton(
-                    onPressed: () {
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8.5,
+                    vertical: 3.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: statusBg,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    t.state,
+                    style: TextStyle(
+                      color: statusFg,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      height: 1.15,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (!t.done) ...[
+              const SizedBox(height: 12),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: LinearProgressIndicator(
+                  minHeight: 5,
+                  value: progress,
+                  color: hasErr ? p.dangerFg : p.accentIcon,
+                  backgroundColor: p.softChipBg,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      speedEta,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: p.textSecondary,
+                        fontSize: 12,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                  if (total > 0) ...[
+                    const SizedBox(width: 8),
+                    Text(
+                      '$percent%',
+                      style: TextStyle(
+                        color: p.accentIcon,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(width: 10),
+                  _transferActionChip(
+                    icon: t.token != null
+                        ? Icons.pause_rounded
+                        : Icons.play_arrow_rounded,
+                    tooltip: t.token != null ? '暂停传输' : '继续传输',
+                    onTap: () {
                       if (t.token != null) {
                         q.pause(t);
                       } else {
                         q.run(t);
                       }
                     },
-                    icon: Icon(
-                      t.token != null ? Icons.pause : Icons.play_arrow,
+                  ),
+                  if (t.token == null) ...[
+                    const SizedBox(width: 6),
+                    _transferActionChip(
+                      icon: Icons.close_rounded,
+                      tooltip: '移除任务',
+                      danger: true,
+                      onTap: () => guard(() async {
+                        if (await confirm(
+                          context,
+                          '取消传输？',
+                          '将移除此任务和上传预留。',
+                        )) {
+                          await q.remove(t);
+                        }
+                      }),
                     ),
-                  ),
-                if (t.done && !t.upload)
-                  IconButton(
-                    tooltip: '导出到设备',
-                    onPressed: () =>
-                        guard(() => export(DriveItem(t.data['item']))),
-                    icon: const Icon(Icons.save_alt),
-                  ),
-                if (t.token == null)
-                  IconButton(
-                    tooltip: '移除任务',
-                    onPressed: () => guard(() async {
-                      if (t.done ||
-                          await confirm(context, '取消传输？', '将移除此任务和上传预留。')) {
-                        await q.remove(t);
-                      }
-                    }),
-                    icon: const Icon(Icons.close),
-                  ),
-              ],
-            ),
-            if (t.error != null)
-              Text(t.error!, style: TextStyle(color: p.dangerFg)),
+                  ],
+                ],
+              ),
+            ] else ...[
+              const SizedBox(height: 10),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  if (!t.upload)
+                    _transferActionChip(
+                      icon: Icons.save_alt_rounded,
+                      tooltip: '导出到设备',
+                      onTap: () =>
+                          guard(() => export(DriveItem(t.data['item']))),
+                    ),
+                  if (t.token == null) ...[
+                    if (!t.upload) const SizedBox(width: 6),
+                    _transferActionChip(
+                      icon: Icons.close_rounded,
+                      tooltip: '移除任务',
+                      onTap: () => guard(() => q.remove(t)),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+            if (t.error != null) ...[
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: p.dangerFg.withValues(alpha: p.isDark ? 0.16 : 0.10),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.error_outline_rounded,
+                      size: 15,
+                      color: p.dangerFg,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        t.error!,
+                        style: TextStyle(
+                          color: p.dangerFg,
+                          fontSize: 12,
+                          height: 1.35,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ],
         ),
       ),
     );
   }
 
-  List<Widget> transfers() => [
-    line(
-      '传输任务',
-      _drivePill(
-        context,
-        '上传文件',
-        () => guard(add),
-        icon: Icons.cloud_upload_outlined,
-        selected: true,
-      ),
-    ),
-    SwitchListTile(
-      title: const Text('仅用 Wi-Fi 上传'),
-      subtitle: const Text('网络切换时暂停，重新连接后可手动继续'),
-      value: q.wifiOnly,
-      onChanged: q.setWifiOnly,
-    ),
-    if (q.jobs.isEmpty) const Text('暂无传输任务'),
-    ...q.jobs.map(task),
-    for (final f in items.where(
-      (e) =>
-          e.state == 'pending' &&
-          !q.jobs.any((j) => j.data['reserved'] == e.id),
-    ))
-      JadeGlassCard(
-        child: ListTile(
-          title: Text(f.name),
-          subtitle: Text('其他预留 · ${sizeText(f.bytes)}'),
-          trailing: TextButton(
-            onPressed: () => guard(() async {
-              if (await confirm(context, '取消预留？', '其他设备上的该上传也会停止。')) {
-                await batch('cancel', [f]);
-              }
-            }),
-            child: const Text('取消'),
-          ),
+  List<Widget> transfers() {
+    final reserved = items
+        .where(
+          (e) =>
+              e.state == 'pending' &&
+              !q.jobs.any((j) => j.data['reserved'] == e.id),
+        )
+        .toList();
+    final activeCount = q.jobs.where((j) => !j.done).length;
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(2, 2, 2, 12),
+        child: Row(
+          children: [
+            Text(
+              '传输任务',
+              style: TextStyle(
+                color: p.textPrimary,
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            if (q.jobs.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: p.softChipBg,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: p.softChipBorder, width: 0.8),
+                ),
+                child: Text(
+                  activeCount > 0 ? '进行中 $activeCount' : '共 ${q.jobs.length} 项',
+                  style: TextStyle(
+                    color: p.textSecondary,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ],
+            const Spacer(),
+            _drivePill(
+              context,
+              '上传文件',
+              () => guard(add),
+              icon: Icons.cloud_upload_outlined,
+              selected: true,
+            ),
+          ],
         ),
       ),
-  ];
+      JadeGlassCard(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        child: Row(
+          children: [
+            _driveIconBadge(
+              context,
+              Icons.wifi_rounded,
+              size: 36,
+              iconSize: 18,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '仅用 Wi-Fi 上传',
+                    style: TextStyle(
+                      color: p.textPrimary,
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
+                      height: 1.25,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    '网络切换时自动暂停，重连后手动继续',
+                    style: TextStyle(
+                      color: p.textSecondary,
+                      fontSize: 12,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Switch.adaptive(
+              value: q.wifiOnly,
+              onChanged: q.setWifiOnly,
+              activeTrackColor: p.accentIcon,
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 12),
+      if (q.jobs.isEmpty && reserved.isEmpty)
+        JadeGlassCard(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
+          child: Column(
+            children: [
+              _driveIconBadge(
+                context,
+                Icons.swap_vert_rounded,
+                size: 52,
+                iconSize: 26,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                '暂无传输任务',
+                style: TextStyle(
+                  color: p.textPrimary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '上传或离线保存的文件进度会显示在这里',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: p.textSecondary,
+                  fontSize: 12.5,
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ...q.jobs.map(task),
+      if (reserved.isNotEmpty) ...[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 6, 4, 8),
+          child: Text(
+            '其他设备预留',
+            style: TextStyle(
+              color: p.textSecondary,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        for (final f in reserved)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: JadeGlassCard(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  _driveIconBadge(
+                    context,
+                    _transferFileIcon(f.name),
+                    size: 38,
+                    iconSize: 19,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          f.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: p.textPrimary,
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
+                            height: 1.25,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '其他预留 · ${sizeText(f.bytes)}',
+                          style: TextStyle(
+                            color: p.textSecondary,
+                            fontSize: 12,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _drivePill(
+                    context,
+                    '取消',
+                    () => guard(() async {
+                      if (await confirm(
+                        context,
+                        '取消预留？',
+                        '其他设备上的该上传也会停止。',
+                      )) {
+                        await batch('cancel', [f]);
+                      }
+                    }),
+                    danger: true,
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    ];
+  }
   bool get inner =>
       tab == 1 &&
       (folder.isNotEmpty || searching || filter != '全部' || selected.isNotEmpty);

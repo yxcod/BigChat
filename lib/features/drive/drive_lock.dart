@@ -252,6 +252,11 @@ class _DriveGateState extends State<_DriveGate> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     if (phase == _Phase.open && current) return const _DriveBrowser();
     final p = JadeGlassPalette.of(context);
+    final skin = ShopSkin.of(context);
+    final spec = skin.spec;
+    final dark = p.isDark;
+    final accent = spec.accent(dark);
+    final accentEnd = dark ? spec.accentEndDark : spec.accentEndLight;
     final drawing = {
       _Phase.unlock,
       _Phase.draw,
@@ -278,15 +283,22 @@ class _DriveGateState extends State<_DriveGate> with WidgetsBindingObserver {
     Widget action(String label, VoidCallback onTap, {bool danger = false}) =>
         FilledButton(
           style: FilledButton.styleFrom(
-            backgroundColor: danger ? p.dangerFg : p.accentIcon,
+            backgroundColor: danger ? p.dangerFg : accent,
             foregroundColor:
                 ThemeData.estimateBrightnessForColor(
-                      danger ? p.dangerFg : p.accentIcon,
+                      danger ? p.dangerFg : accent,
                     ) ==
                     Brightness.dark
                 ? Colors.white
                 : Colors.black,
             minimumSize: const Size.fromHeight(48),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(15),
+            ),
+            textStyle: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+            ),
           ),
           onPressed: busy ? null : onTap,
           child: Text(label),
@@ -295,46 +307,81 @@ class _DriveGateState extends State<_DriveGate> with WidgetsBindingObserver {
       title: widget.settings ? '云盘手势密码' : '私人云盘',
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(18, 18, 18, 32),
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 32),
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 440),
               child: JadeGlassCard(
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.fromLTRB(20, 22, 20, 18),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Center(
-                      child: JadeGlassIconBox(
-                        icon: enabled
-                            ? Icons.lock_rounded
-                            : Icons.pattern_rounded,
-                        background: p.emeraldTileBg,
-                        color: p.accentIcon,
-                        size: 54,
-                        iconSize: 29,
-                        radius: 18,
+                      child: Container(
+                        width: 62,
+                        height: 62,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(20),
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              accent.withValues(alpha: dark ? 0.34 : 0.18),
+                              accentEnd.withValues(alpha: dark ? 0.22 : 0.10),
+                            ],
+                          ),
+                          border: Border.all(
+                            color: accent.withValues(alpha: dark ? 0.50 : 0.30),
+                            width: 1.2,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: accent.withValues(
+                                alpha: dark ? 0.28 : 0.16,
+                              ),
+                              blurRadius: 18,
+                              offset: const Offset(0, 6),
+                            ),
+                          ],
+                        ),
+                        child: Icon(
+                          enabled
+                              ? Icons.lock_rounded
+                              : Icons.pattern_rounded,
+                          color: dark
+                              ? Color.lerp(accent, Colors.white, 0.25)
+                              : accent,
+                          size: 30,
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 14),
                     Text(
                       title,
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         color: p.textPrimary,
-                        fontWeight: FontWeight.bold,
+                        fontWeight: FontWeight.w700,
                         fontSize: 20,
+                        letterSpacing: 0.2,
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 7),
                     Text(
                       hint,
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: p.textSecondary, height: 1.5),
+                      style: TextStyle(
+                        color: p.textSecondary,
+                        fontSize: 13.5,
+                        height: 1.5,
+                      ),
                     ),
                     const SizedBox(height: 16),
                     if (phase == _Phase.loading || busy)
-                      LinearProgressIndicator(color: p.accentIcon),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: LinearProgressIndicator(color: accent),
+                      ),
                     if (phase == _Phase.failed)
                       action('重新检查', () {
                         setState(() => phase = _Phase.loading);
@@ -343,7 +390,10 @@ class _DriveGateState extends State<_DriveGate> with WidgetsBindingObserver {
                     if (drawing)
                       IgnorePointer(
                         ignoring: busy,
-                        child: _PatternPad(onDraw: drawn),
+                        child: _PatternPad(
+                          onDraw: drawn,
+                          hasError: message.isNotEmpty,
+                        ),
                       ),
                     if (phase == _Phase.password) ...[
                       TextField(
@@ -381,10 +431,26 @@ class _DriveGateState extends State<_DriveGate> with WidgetsBindingObserver {
                     if (message.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 10),
-                        child: Text(
-                          message,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: p.dangerFg),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: p.dangerFg.withValues(
+                              alpha: dark ? 0.16 : 0.10,
+                            ),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            message,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: p.dangerFg,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
                         ),
                       ),
                     if (phase == _Phase.settings) ...[
@@ -410,7 +476,7 @@ class _DriveGateState extends State<_DriveGate> with WidgetsBindingObserver {
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             color: remaining < 5 ? p.dangerFg : p.textSecondary,
-                            fontSize: 13,
+                            fontSize: 12.5,
                           ),
                         ),
                       ),
@@ -447,9 +513,36 @@ class _DriveGateState extends State<_DriveGate> with WidgetsBindingObserver {
   }
 }
 
+class _PatternSpark {
+  _PatternSpark({
+    required this.x,
+    required this.y,
+    required this.vx,
+    required this.vy,
+    required this.born,
+    required this.life,
+    required this.size,
+    required this.angle,
+    required this.spin,
+    required this.seed,
+  });
+
+  final double x;
+  final double y;
+  final double vx;
+  final double vy;
+  final double born;
+  final double life;
+  final double size;
+  final double angle;
+  final double spin;
+  final int seed;
+}
+
 class _PatternPad extends StatefulWidget {
-  const _PatternPad({required this.onDraw});
+  const _PatternPad({required this.onDraw, this.hasError = false});
   final ValueChanged<String> onDraw;
+  final bool hasError;
   @override
   State<_PatternPad> createState() => _PatternPadState();
 }
@@ -457,10 +550,117 @@ class _PatternPad extends StatefulWidget {
 Offset _point(int index, double side) =>
     Offset((index % 3 + .5) * side / 3, (index ~/ 3 + .5) * side / 3);
 
-class _PatternPadState extends State<_PatternPad> {
+class _PatternPadState extends State<_PatternPad>
+    with SingleTickerProviderStateMixin {
   final points = <int>[];
+  final Map<int, double> _hitTimes = {};
+  final List<_PatternSpark> _sparks = [];
+  final Random _rng = Random();
+  late final AnimationController _ticker;
   int? pointer;
   Offset? tip;
+  Offset? _lastTrailEmit;
+  double _elapsed = 0;
+  double _lastTickVal = 0;
+
+  bool get _isFlutterTest => Platform.environment['FLUTTER_TEST'] == 'true';
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 6),
+    )..addListener(_onTick);
+    AppEffectsController.instance.addListener(_syncTicker);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncTicker();
+  }
+
+  void _syncTicker() {
+    if (!mounted) return;
+    final allow =
+        !_isFlutterTest &&
+        AppEffectsController.instance.enabled &&
+        !MediaQuery.disableAnimationsOf(context);
+    if (allow && !_ticker.isAnimating) {
+      _ticker.repeat();
+    } else if (!allow && _ticker.isAnimating) {
+      _ticker.stop();
+    }
+  }
+
+  void _onTick() {
+    final v = _ticker.value;
+    var delta = v - _lastTickVal;
+    if (delta < 0) delta += 1.0;
+    _lastTickVal = v;
+    _elapsed += delta * 6.0;
+    if (_sparks.isNotEmpty) {
+      _sparks.removeWhere((s) => _elapsed - s.born > s.life);
+    }
+  }
+
+  @override
+  void dispose() {
+    AppEffectsController.instance.removeListener(_syncTicker);
+    _ticker.dispose();
+    super.dispose();
+  }
+
+  void _spawnBurst(Offset center, double side, {int count = 8}) {
+    if (_isFlutterTest || !AppEffectsController.instance.enabled) return;
+    for (int k = 0; k < count; k++) {
+      final a = (k / count) * pi * 2 + (_rng.nextDouble() - 0.5) * 0.45;
+      final speed = side * (0.14 + _rng.nextDouble() * 0.16);
+      _sparks.add(
+        _PatternSpark(
+          x: center.dx,
+          y: center.dy,
+          vx: cos(a) * speed,
+          vy: sin(a) * speed,
+          born: _elapsed,
+          life: 0.48 + _rng.nextDouble() * 0.34,
+          size: 3.4 + _rng.nextDouble() * 3.8,
+          angle: _rng.nextDouble() * pi * 2,
+          spin: (_rng.nextDouble() - 0.5) * 4.2,
+          seed: _rng.nextInt(1000),
+        ),
+      );
+    }
+    if (_sparks.length > 64) {
+      _sparks.removeRange(0, _sparks.length - 64);
+    }
+  }
+
+  void _spawnTrail(Offset pos, double side) {
+    if (_isFlutterTest || !AppEffectsController.instance.enabled) return;
+    if (_lastTrailEmit != null && (pos - _lastTrailEmit!).distance < 15) return;
+    _lastTrailEmit = pos;
+    final a = _rng.nextDouble() * pi * 2;
+    final speed = side * (0.04 + _rng.nextDouble() * 0.06);
+    _sparks.add(
+      _PatternSpark(
+        x: pos.dx + (_rng.nextDouble() - 0.5) * 6,
+        y: pos.dy + (_rng.nextDouble() - 0.5) * 6,
+        vx: cos(a) * speed,
+        vy: sin(a) * speed - 8,
+        born: _elapsed,
+        life: 0.38 + _rng.nextDouble() * 0.24,
+        size: 2.6 + _rng.nextDouble() * 2.8,
+        angle: _rng.nextDouble() * pi * 2,
+        spin: (_rng.nextDouble() - 0.5) * 3.6,
+        seed: _rng.nextInt(1000),
+      ),
+    );
+    if (_sparks.length > 64) {
+      _sparks.removeRange(0, _sparks.length - 64);
+    }
+  }
 
   void move(Offset pos, double side) {
     final start = tip ?? pos;
@@ -479,11 +679,18 @@ class _PatternPadState extends State<_PatternPad> {
               (prev % 3 + i % 3).isEven &&
               !points.contains(mid)) {
             points.add(mid);
+            _hitTimes[mid] = _elapsed;
+            _spawnBurst(_point(mid, side), side, count: 6);
           }
         }
         points.add(i);
+        _hitTimes[i] = _elapsed;
+        _spawnBurst(_point(i, side), side, count: 9);
         HapticFeedback.selectionClick();
       }
+    }
+    if (points.isNotEmpty) {
+      _spawnTrail(pos, side);
     }
     setState(() => tip = pos);
   }
@@ -492,8 +699,10 @@ class _PatternPadState extends State<_PatternPad> {
     final value = points.join();
     setState(() {
       points.clear();
+      _hitTimes.clear();
       pointer = null;
       tip = null;
+      _lastTrailEmit = null;
     });
     if (submit && value.isNotEmpty) widget.onDraw(value);
   }
@@ -501,6 +710,13 @@ class _PatternPadState extends State<_PatternPad> {
   @override
   Widget build(BuildContext context) {
     final p = JadeGlassPalette.of(context);
+    final skin = ShopSkin.of(context);
+    final spec = skin.spec;
+    final dark = p.isDark;
+    final accent = spec.accent(dark);
+    final accentEnd = dark ? spec.accentEndDark : spec.accentEndLight;
+    final padBg = _padBackdropColors(p, spec, dark);
+
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 300),
@@ -540,21 +756,45 @@ class _PatternPadState extends State<_PatternPad> {
                       if (pointer == e.pointer) finish(false);
                     },
                     child: ClipRRect(
-                      borderRadius: BorderRadius.circular(24),
+                      borderRadius: BorderRadius.circular(26),
                       child: DecoratedBox(
                         decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(26),
                           gradient: LinearGradient(
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
-                            colors: [
-                              p.emeraldTileBg,
-                              p.softChipBg,
-                              p.tealTileBg,
-                            ],
+                            colors: padBg,
                           ),
+                          border: Border.all(
+                            color: accent.withValues(alpha: dark ? 0.34 : 0.22),
+                            width: 1.15,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: accentEnd.withValues(
+                                alpha: dark ? 0.16 : 0.10,
+                              ),
+                              blurRadius: 18,
+                              spreadRadius: -4,
+                              offset: const Offset(0, 6),
+                            ),
+                          ],
                         ),
-                        child: CustomPaint(
-                          painter: _PatternPainter(p, List.of(points), tip),
+                        child: AnimatedBuilder(
+                          animation: _ticker,
+                          builder: (_, _) => CustomPaint(
+                            painter: _PatternPainter(
+                              p: p,
+                              spec: spec,
+                              motif: spec.ambientMotif,
+                              points: List.of(points),
+                              tip: tip,
+                              hitTimes: Map.of(_hitTimes),
+                              sparks: List.of(_sparks),
+                              elapsed: _isFlutterTest ? 0.45 : _elapsed,
+                              hasError: widget.hasError,
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -567,53 +807,613 @@ class _PatternPadState extends State<_PatternPad> {
       ),
     );
   }
+
+  List<Color> _padBackdropColors(
+    JadeGlassPalette p,
+    ShopSuiteSpec spec,
+    bool dark,
+  ) {
+    final accent = spec.accent(dark);
+    final end = dark ? spec.accentEndDark : spec.accentEndLight;
+    if (dark) {
+      return [
+        Color.alphaBlend(accent.withValues(alpha: 0.16), spec.darkBg),
+        Color.alphaBlend(spec.deep.withValues(alpha: 0.38), spec.darkBg),
+        Color.alphaBlend(end.withValues(alpha: 0.14), spec.darkBg),
+      ];
+    }
+    return [
+      Color.alphaBlend(accent.withValues(alpha: 0.10), Colors.white),
+      Color.alphaBlend(spec.lightBg.withValues(alpha: 0.72), Colors.white),
+      Color.alphaBlend(end.withValues(alpha: 0.11), Colors.white),
+    ];
+  }
 }
 
 class _PatternPainter extends CustomPainter {
-  _PatternPainter(this.p, this.points, this.tip);
+  _PatternPainter({
+    required this.p,
+    required this.spec,
+    required this.motif,
+    required this.points,
+    required this.tip,
+    required this.hitTimes,
+    required this.sparks,
+    required this.elapsed,
+    required this.hasError,
+  });
+
   final JadeGlassPalette p;
+  final ShopSuiteSpec spec;
+  final ShopAmbientMotif motif;
   final List<int> points;
   final Offset? tip;
+  final Map<int, double> hitTimes;
+  final List<_PatternSpark> sparks;
+  final double elapsed;
+  final bool hasError;
+
   @override
   void paint(Canvas canvas, Size size) {
     final side = size.width;
-    final color = p.accentIcon;
+    final dark = p.isDark;
+    final accent = spec.accent(dark);
+    final accentEnd = dark ? spec.accentEndDark : spec.accentEndLight;
+    final highlight = spec.highlight;
+    final primary = hasError && points.isEmpty ? p.dangerFg : accent;
+
+    // Layer 1: Theme-tailored atmospheric backdrop texture.
+    _paintThemeBackdrop(canvas, size, primary, accentEnd, highlight, dark);
+
+    // Layer 2: Multi-layered glowing gesture beam & flowing energy pulses.
     if (points.isNotEmpty) {
-      final path = Path()
-        ..addPolygon([
-          for (final i in points) _point(i, side),
-          if (tip != null) tip!,
-        ], false);
-      final stroke = Paint()
+      _paintGestureBeam(canvas, size, side, primary, accentEnd, highlight, dark);
+    }
+
+    // Layer 3: Expanding node-hit shockwaves & theme-specific particle bursts.
+    _paintHitShockwaves(canvas, side, primary, accentEnd, highlight, dark);
+    _paintSparks(canvas, primary, accentEnd, highlight, dark);
+
+    // Layer 4: Sculpted multi-layer 9 nodes with theme emblems.
+    _paintNodes(canvas, side, primary, accentEnd, highlight, dark);
+  }
+
+  void _paintThemeBackdrop(
+    Canvas canvas,
+    Size size,
+    Color accent,
+    Color accentEnd,
+    Color highlight,
+    bool dark,
+  ) {
+    final rect = Offset.zero & size;
+    final side = size.width;
+    final breathe = 0.5 + 0.5 * sin(elapsed * 1.4);
+
+    // Soft central radial mist
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = RadialGradient(
+          center: Alignment(
+            0.25 * cos(elapsed * 0.6),
+            0.25 * sin(elapsed * 0.6),
+          ),
+          radius: 0.92,
+          colors: [
+            highlight.withValues(alpha: dark ? 0.14 : 0.16),
+            accent.withValues(alpha: dark ? 0.06 : 0.05),
+            Colors.transparent,
+          ],
+        ).createShader(rect),
+    );
+
+    switch (motif) {
+      case ShopAmbientMotif.quantumOrbit:
+        // Holographic cyber micro-grid & glowing corner brackets
+        final gridPaint = Paint()
+          ..color = accent.withValues(alpha: dark ? 0.11 : 0.08)
+          ..strokeWidth = 0.8;
+        final step = side / 6;
+        for (int k = 1; k < 6; k++) {
+          canvas.drawLine(Offset(step * k, 12), Offset(step * k, side - 12), gridPaint);
+          canvas.drawLine(Offset(12, step * k), Offset(side - 12, step * k), gridPaint);
+        }
+        final bracket = Paint()
+          ..color = accent.withValues(alpha: dark ? 0.55 : 0.36)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.8
+          ..strokeCap = StrokeCap.square;
+        const m = 13.0;
+        const len = 14.0;
+        for (final (dx, dy) in [
+          (1.0, 1.0),
+          (-1.0, 1.0),
+          (1.0, -1.0),
+          (-1.0, -1.0),
+        ]) {
+          final cx = dx > 0 ? m : side - m;
+          final cy = dy > 0 ? m : side - m;
+          canvas.drawLine(Offset(cx, cy), Offset(cx + dx * len, cy), bracket);
+          canvas.drawLine(Offset(cx, cy), Offset(cx, cy + dy * len), bracket);
+        }
+      case ShopAmbientMotif.cosmicStars:
+        // Subtle twinkling constellation specks
+        const starCoords = [
+          Offset(0.14, 0.16),
+          Offset(0.84, 0.14),
+          Offset(0.50, 0.09),
+          Offset(0.11, 0.52),
+          Offset(0.89, 0.48),
+          Offset(0.18, 0.86),
+          Offset(0.82, 0.88),
+          Offset(0.52, 0.92),
+        ];
+        for (int k = 0; k < starCoords.length; k++) {
+          final twinkle = 0.35 + 0.65 * (0.5 + 0.5 * sin(elapsed * 2.4 + k * 1.3));
+          final c = Offset(starCoords[k].dx * side, starCoords[k].dy * side);
+          _drawStar4(
+            canvas,
+            c,
+            3.2 + (k % 2) * 1.4,
+            highlight.withValues(alpha: (dark ? 0.65 : 0.45) * twinkle),
+          );
+        }
+      case ShopAmbientMotif.oceanBubbles:
+        // Soft caustic wave bands
+        final wavePaint = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.1
+          ..color = accent.withValues(alpha: dark ? 0.16 : 0.13);
+        for (int w = 0; w < 2; w++) {
+          final path = Path();
+          final baseY = side * (0.34 + w * 0.34);
+          for (double x = 0; x <= side; x += 12) {
+            final y =
+                baseY + sin(x / side * pi * 2.5 + elapsed * 1.6 + w * 1.8) * 7;
+            if (x == 0) {
+              path.moveTo(x, y);
+            } else {
+              path.lineTo(x, y);
+            }
+          }
+          canvas.drawPath(path, wavePaint);
+        }
+      case ShopAmbientMotif.sakuraPetals:
+        // Delicate floating background petal silhouettes
+        for (int k = 0; k < 4; k++) {
+          final px = side * (0.15 + k * 0.23) + sin(elapsed + k) * 6;
+          final py = side * (0.14 + (k % 2) * 0.72) + cos(elapsed * 0.9 + k) * 5;
+          _drawPetal(
+            canvas,
+            Offset(px, py),
+            5.5,
+            elapsed * 0.5 + k * 1.2,
+            accent.withValues(alpha: dark ? 0.20 : 0.14),
+          );
+        }
+      case ShopAmbientMotif.silverAurora:
+        // Diagonal frosted aurora sheen band
+        canvas.save();
+        canvas.translate(side * 0.5, side * 0.5);
+        canvas.rotate(-0.55);
+        final bandRect = Rect.fromCenter(
+          center: Offset(sin(elapsed * 0.7) * 18, 0),
+          width: side * 1.4,
+          height: side * 0.28,
+        );
+        canvas.drawRect(
+          bandRect,
+          Paint()
+            ..shader = LinearGradient(
+              colors: [
+                Colors.transparent,
+                highlight.withValues(alpha: dark ? 0.13 : 0.18),
+                Colors.transparent,
+              ],
+            ).createShader(bandRect),
+        );
+        canvas.restore();
+      case ShopAmbientMotif.summerForest:
+        // Warm dappled sunlit bokeh orbs
+        for (final (ox, oy, r) in [
+          (0.18, 0.20, 22.0),
+          (0.84, 0.26, 18.0),
+          (0.78, 0.80, 26.0),
+        ]) {
+          canvas.drawCircle(
+            Offset(side * ox, side * oy),
+            r + breathe * 3,
+            Paint()
+              ..color = highlight.withValues(alpha: dark ? 0.08 : 0.12)
+              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12),
+          );
+        }
+      case ShopAmbientMotif.youthfulPrism:
+        // Dreamy pastel corner sparkles
+        for (final (ox, oy, k) in [
+          (0.14, 0.14, 0),
+          (0.86, 0.18, 1),
+          (0.16, 0.86, 2),
+          (0.85, 0.84, 3),
+        ]) {
+          final tw = 0.4 + 0.6 * (0.5 + 0.5 * sin(elapsed * 2.2 + k * 1.5));
+          _drawStar4(
+            canvas,
+            Offset(side * ox, side * oy),
+            4.6,
+            (k.isEven ? accent : accentEnd).withValues(alpha: 0.42 * tw),
+          );
+        }
+      case ShopAmbientMotif.none:
+        // Subtle serene jade concentric ripple watermark
+        canvas.drawCircle(
+          Offset(side / 2, side / 2),
+          side * (0.38 + breathe * 0.015),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.0
+            ..color = accent.withValues(alpha: dark ? 0.12 : 0.09),
+        );
+    }
+  }
+
+  void _paintGestureBeam(
+    Canvas canvas,
+    Size size,
+    double side,
+    Color accent,
+    Color accentEnd,
+    Color highlight,
+    bool dark,
+  ) {
+    final pts = <Offset>[
+      for (final i in points) _point(i, side),
+      if (tip != null) tip!,
+    ];
+    if (pts.length < 2) return;
+
+    final path = Path()..addPolygon(pts, false);
+    final rect = Offset.zero & size;
+    final beamColors = switch (motif) {
+      ShopAmbientMotif.youthfulPrism => [
+        accent,
+        highlight,
+        accentEnd,
+        const Color(0xFF7DD3FC),
+      ],
+      ShopAmbientMotif.quantumOrbit => [
+        const Color(0xFF22D3EE),
+        accent,
+        accentEnd,
+      ],
+      ShopAmbientMotif.cosmicStars => [
+        accent,
+        highlight,
+        accentEnd,
+      ],
+      _ => [accent, accentEnd, highlight],
+    };
+    final beamShader = LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: beamColors,
+    ).createShader(rect);
+
+    // 1. Wide luminous outer halo
+    canvas.drawPath(
+      path,
+      Paint()
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round;
-      canvas.drawPath(
-        path,
-        stroke
-          ..strokeWidth = 12
-          ..color = color.withValues(alpha: .16),
+        ..strokeJoin = StrokeJoin.round
+        ..strokeWidth = motif == ShopAmbientMotif.quantumOrbit ? 16 : 14
+        ..color = accent.withValues(alpha: dark ? 0.30 : 0.22)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
+    );
+
+    // 2. Main gradient energy ribbon
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..strokeWidth = 5.4
+        ..shader = beamShader,
+    );
+
+    // 3. Specular inner core
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..strokeWidth = 2.0
+        ..color = Colors.white.withValues(alpha: dark ? 0.85 : 0.72),
+    );
+
+    // 4. Flowing energy beads along each segment
+    final pulseSpeed = motif == ShopAmbientMotif.quantumOrbit ? 2.2 : 1.35;
+    for (int s = 0; s < pts.length - 1; s++) {
+      final a = pts[s];
+      final b = pts[s + 1];
+      if ((b - a).distance < 12) continue;
+      final t = (elapsed * pulseSpeed + s * 0.27) % 1.0;
+      final bead = Offset.lerp(a, b, t)!;
+      canvas.drawCircle(
+        bead,
+        motif == ShopAmbientMotif.quantumOrbit ? 4.2 : 3.6,
+        Paint()
+          ..color = highlight.withValues(alpha: 0.9)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
       );
-      canvas.drawPath(
-        path,
-        stroke
-          ..strokeWidth = 5
-          ..color = color,
+      canvas.drawCircle(
+        bead,
+        1.8,
+        Paint()..color = Colors.white,
       );
     }
+
+    // 5. Glowing fingertip cursor while dragging
+    if (tip != null) {
+      canvas.drawCircle(
+        tip!,
+        11,
+        Paint()
+          ..color = accent.withValues(alpha: 0.24)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6),
+      );
+      canvas.drawCircle(
+        tip!,
+        4.2,
+        Paint()..color = Colors.white.withValues(alpha: 0.92),
+      );
+    }
+  }
+
+  void _paintHitShockwaves(
+    Canvas canvas,
+    double side,
+    Color accent,
+    Color accentEnd,
+    Color highlight,
+    bool dark,
+  ) {
+    for (final entry in hitTimes.entries) {
+      final age = elapsed - entry.value;
+      if (age < 0 || age > 0.75) continue;
+      final t = (age / 0.75).clamp(0.0, 1.0);
+      final ease = Curves.easeOutCubic.transform(t);
+      final fade = (1.0 - t).clamp(0.0, 1.0);
+      final center = _point(entry.key, side);
+      final r = side * (0.075 + ease * 0.105);
+
+      if (motif == ShopAmbientMotif.quantumOrbit) {
+        // Rotating holographic hexagon lock-on ring
+        _drawHexagon(
+          canvas,
+          center,
+          r,
+          elapsed * 2.2 + entry.key,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.0 * fade + 0.5
+            ..color = accent.withValues(alpha: 0.75 * fade),
+        );
+      } else if (motif == ShopAmbientMotif.silverAurora) {
+        // Rotating diamond crystal flare
+        _drawDiamond(
+          canvas,
+          center,
+          r * 0.95,
+          elapsed * 1.4,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.8 * fade + 0.5
+            ..color = highlight.withValues(alpha: 0.80 * fade),
+        );
+      } else {
+        // Concentric glowing ripple wave
+        canvas.drawCircle(
+          center,
+          r,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.4 * fade + 0.6
+            ..color = Color.lerp(accent, highlight, ease)!.withValues(
+              alpha: 0.68 * fade,
+            ),
+        );
+        if (motif == ShopAmbientMotif.none ||
+            motif == ShopAmbientMotif.oceanBubbles) {
+          canvas.drawCircle(
+            center,
+            r * 0.72,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.2 * fade
+              ..color = accentEnd.withValues(alpha: 0.45 * fade),
+          );
+        }
+      }
+    }
+  }
+
+  void _paintSparks(
+    Canvas canvas,
+    Color accent,
+    Color accentEnd,
+    Color highlight,
+    bool dark,
+  ) {
+    for (final s in sparks) {
+      final age = elapsed - s.born;
+      if (age < 0 || age > s.life) continue;
+      final t = (age / s.life).clamp(0.0, 1.0);
+      final fade = (1.0 - t * t).clamp(0.0, 1.0);
+      final drag = 1.0 - 0.35 * t;
+      final pos = Offset(s.x + s.vx * age * drag, s.y + s.vy * age * drag);
+      final rot = s.angle + s.spin * age;
+      final sz = s.size * (0.65 + 0.55 * (1 - t));
+      final tone = s.seed.isEven ? accent : accentEnd;
+
+      switch (motif) {
+        case ShopAmbientMotif.oceanBubbles:
+          // Glossy rising bubble with crescent specular rim
+          canvas.drawCircle(
+            pos,
+            sz,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.2
+              ..color = Color.lerp(tone, Colors.white, 0.45)!.withValues(
+                alpha: 0.85 * fade,
+              ),
+          );
+          canvas.drawCircle(
+            pos + Offset(-sz * 0.32, -sz * 0.32),
+            sz * 0.28,
+            Paint()..color = Colors.white.withValues(alpha: 0.85 * fade),
+          );
+        case ShopAmbientMotif.cosmicStars:
+          _drawStar4(
+            canvas,
+            pos,
+            sz * 1.3,
+            Color.lerp(highlight, Colors.white, 0.35)!.withValues(
+              alpha: 0.92 * fade,
+            ),
+            rotation: rot,
+          );
+        case ShopAmbientMotif.sakuraPetals:
+          _drawPetal(
+            canvas,
+            pos,
+            sz * 1.35,
+            rot,
+            Color.lerp(tone, Colors.white, 0.28)!.withValues(
+              alpha: 0.88 * fade,
+            ),
+          );
+        case ShopAmbientMotif.quantumOrbit:
+          _drawDiamond(
+            canvas,
+            pos,
+            sz * 1.1,
+            rot,
+            Paint()
+              ..color = Color.lerp(
+                const Color(0xFF22D3EE),
+                tone,
+                0.4,
+              )!.withValues(alpha: 0.9 * fade),
+          );
+        case ShopAmbientMotif.silverAurora:
+          _drawStar4(
+            canvas,
+            pos,
+            sz * 1.2,
+            Color.lerp(highlight, Colors.white, 0.55)!.withValues(
+              alpha: 0.9 * fade,
+            ),
+            rotation: rot,
+          );
+        case ShopAmbientMotif.summerForest:
+          // Warm glowing firefly orb
+          canvas.drawCircle(
+            pos,
+            sz * 1.45,
+            Paint()
+              ..color = highlight.withValues(alpha: 0.42 * fade)
+              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+          );
+          canvas.drawCircle(
+            pos,
+            sz * 0.55,
+            Paint()..color = Colors.white.withValues(alpha: 0.95 * fade),
+          );
+        case ShopAmbientMotif.youthfulPrism:
+          if (s.seed % 3 == 0) {
+            _drawButterfly(
+              canvas,
+              pos,
+              sz * 1.3,
+              rot * 0.4,
+              Color.lerp(tone, highlight, 0.35)!.withValues(alpha: 0.9 * fade),
+            );
+          } else {
+            _drawStar4(
+              canvas,
+              pos,
+              sz * 1.15,
+              Color.lerp(tone, Colors.white, 0.3)!.withValues(
+                alpha: 0.88 * fade,
+              ),
+              rotation: rot,
+            );
+          }
+        case ShopAmbientMotif.none:
+          // Translucent jade dewdrop spark
+          canvas.drawCircle(
+            pos,
+            sz * 0.85,
+            Paint()
+              ..color = Color.lerp(accent, highlight, 0.4)!.withValues(
+                alpha: 0.78 * fade,
+              ),
+          );
+          canvas.drawCircle(
+            pos + Offset(-sz * 0.25, -sz * 0.25),
+            sz * 0.26,
+            Paint()..color = Colors.white.withValues(alpha: 0.85 * fade),
+          );
+      }
+    }
+  }
+
+  void _paintNodes(
+    Canvas canvas,
+    double side,
+    Color accent,
+    Color accentEnd,
+    Color highlight,
+    bool dark,
+  ) {
+    final breathe = 0.5 + 0.5 * sin(elapsed * 2.1);
     for (int i = 0; i < 9; i++) {
       final center = _point(i, side);
       final selected = points.contains(i);
-      final radius = side * (selected ? .077 : .063);
+      final hitAge = hitTimes.containsKey(i) ? (elapsed - hitTimes[i]!) : 9.0;
+      final pop = selected && hitAge >= 0 && hitAge < 0.26
+          ? 1.0 + sin((hitAge / 0.26) * pi) * 0.14
+          : 1.0;
+      final radius = side * (selected ? 0.080 : 0.064) * pop;
       final rect = Rect.fromCircle(center: center, radius: radius);
-      final base = selected ? color : p.glassCardBg;
+
+      // 1. Ambient glow halo on selected nodes
+      if (selected) {
+        canvas.drawCircle(
+          center,
+          radius * (1.32 + breathe * 0.08),
+          Paint()
+            ..color = accent.withValues(alpha: dark ? 0.30 : 0.20)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7),
+        );
+      }
+
+      // 2. Soft drop shadow
       canvas.drawCircle(
-        center + const Offset(0, 2),
+        center + const Offset(0, 2.5),
         radius + 1,
         Paint()
           ..color = p.glassShadow
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
       );
+
+      // 3. Sculpted dome body
+      final base = selected ? accent : p.glassCardBg;
       canvas.drawCircle(
         center,
         radius,
@@ -621,27 +1421,198 @@ class _PatternPainter extends CustomPainter {
           ..shader = LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [
-              Color.lerp(base, Colors.white, .26)!,
-              base,
-              Color.lerp(base, color, .24)!,
-            ],
+            colors: selected
+                ? [
+                    Color.lerp(accent, Colors.white, 0.28)!,
+                    accent,
+                    accentEnd,
+                  ]
+                : [
+                    Color.lerp(base, Colors.white, dark ? 0.14 : 0.45)!,
+                    base,
+                    Color.lerp(base, accent, dark ? 0.20 : 0.14)!,
+                  ],
           ).createShader(rect),
       );
+
+      // 4. Top-left glass specular crescent
       canvas.drawCircle(
-        center,
-        radius,
+        center + Offset(-radius * 0.26, -radius * 0.26),
+        radius * 0.44,
         Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5
-          ..color = selected ? color : p.softChipBorder,
+          ..shader = RadialGradient(
+            colors: [
+              Colors.white.withValues(alpha: selected ? 0.42 : (dark ? 0.18 : 0.55)),
+              Colors.transparent,
+            ],
+          ).createShader(
+            Rect.fromCircle(
+              center: center + Offset(-radius * 0.26, -radius * 0.26),
+              radius: radius * 0.44,
+            ),
+          ),
       );
-      canvas.drawCircle(
-        center,
-        radius * .38,
-        Paint()..color = selected ? Colors.white : color,
-      );
+
+      // 5. Crisp outer rim (theme-tailored ring on selected)
+      if (selected && motif == ShopAmbientMotif.quantumOrbit) {
+        _drawHexagon(
+          canvas,
+          center,
+          radius * 1.12,
+          elapsed * 1.5 + i,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.6
+            ..color = highlight.withValues(alpha: 0.9),
+        );
+      } else {
+        canvas.drawCircle(
+          center,
+          radius,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = selected ? 1.8 : 1.35
+            ..color = selected
+                ? Color.lerp(accent, Colors.white, 0.35)!
+                : accent.withValues(alpha: dark ? 0.30 : 0.22),
+        );
+      }
+
+      // 6. Theme-styled inner gem / core
+      final coreColor = selected ? Colors.white : accent;
+      final coreR = radius * (selected ? 0.42 : 0.36);
+      if (selected &&
+          (motif == ShopAmbientMotif.cosmicStars ||
+              motif == ShopAmbientMotif.youthfulPrism)) {
+        _drawStar4(canvas, center, coreR * 1.25, coreColor);
+      } else if (selected && motif == ShopAmbientMotif.silverAurora) {
+        _drawDiamond(
+          canvas,
+          center,
+          coreR * 1.1,
+          0,
+          Paint()..color = coreColor,
+        );
+      } else if (selected && motif == ShopAmbientMotif.quantumOrbit) {
+        _drawHexagon(
+          canvas,
+          center,
+          coreR,
+          0,
+          Paint()..color = coreColor,
+        );
+      } else {
+        canvas.drawCircle(center, coreR, Paint()..color = coreColor);
+      }
     }
+  }
+
+  void _drawStar4(
+    Canvas canvas,
+    Offset c,
+    double r,
+    Color color, {
+    double rotation = 0,
+  }) {
+    canvas.save();
+    canvas.translate(c.dx, c.dy);
+    if (rotation != 0) canvas.rotate(rotation);
+    final inner = r * 0.30;
+    final path = Path()
+      ..moveTo(0, -r)
+      ..quadraticBezierTo(inner * 0.4, -inner * 0.4, r, 0)
+      ..quadraticBezierTo(inner * 0.4, inner * 0.4, 0, r)
+      ..quadraticBezierTo(-inner * 0.4, inner * 0.4, -r, 0)
+      ..quadraticBezierTo(-inner * 0.4, -inner * 0.4, 0, -r)
+      ..close();
+    canvas.drawPath(path, Paint()..color = color);
+    canvas.restore();
+  }
+
+  void _drawPetal(
+    Canvas canvas,
+    Offset c,
+    double r,
+    double rotation,
+    Color color,
+  ) {
+    canvas.save();
+    canvas.translate(c.dx, c.dy);
+    canvas.rotate(rotation);
+    final path = Path()
+      ..moveTo(0, -r)
+      ..cubicTo(r * 0.72, -r * 0.45, r * 0.65, r * 0.55, 0, r)
+      ..cubicTo(-r * 0.65, r * 0.55, -r * 0.72, -r * 0.45, 0, -r)
+      ..close();
+    canvas.drawPath(path, Paint()..color = color);
+    canvas.restore();
+  }
+
+  void _drawButterfly(
+    Canvas canvas,
+    Offset c,
+    double r,
+    double rotation,
+    Color color,
+  ) {
+    canvas.save();
+    canvas.translate(c.dx, c.dy);
+    canvas.rotate(rotation);
+    final paint = Paint()..color = color;
+    final leftWing = Path()
+      ..moveTo(0, 0)
+      ..cubicTo(-r * 1.1, -r * 0.9, -r * 1.15, r * 0.2, 0, r * 0.15)
+      ..cubicTo(-r * 0.85, r * 0.35, -r * 0.7, r * 0.95, 0, r * 0.35)
+      ..close();
+    final rightWing = Path()
+      ..moveTo(0, 0)
+      ..cubicTo(r * 1.1, -r * 0.9, r * 1.15, r * 0.2, 0, r * 0.15)
+      ..cubicTo(r * 0.85, r * 0.35, r * 0.7, r * 0.95, 0, r * 0.35)
+      ..close();
+    canvas.drawPath(leftWing, paint);
+    canvas.drawPath(rightWing, paint);
+    canvas.restore();
+  }
+
+  void _drawHexagon(
+    Canvas canvas,
+    Offset c,
+    double r,
+    double rotation,
+    Paint paint,
+  ) {
+    final path = Path();
+    for (int k = 0; k < 6; k++) {
+      final a = rotation + k * pi / 3;
+      final pt = Offset(c.dx + cos(a) * r, c.dy + sin(a) * r);
+      if (k == 0) {
+        path.moveTo(pt.dx, pt.dy);
+      } else {
+        path.lineTo(pt.dx, pt.dy);
+      }
+    }
+    path.close();
+    canvas.drawPath(path, paint);
+  }
+
+  void _drawDiamond(
+    Canvas canvas,
+    Offset c,
+    double r,
+    double rotation,
+    Paint paint,
+  ) {
+    canvas.save();
+    canvas.translate(c.dx, c.dy);
+    if (rotation != 0) canvas.rotate(rotation);
+    final path = Path()
+      ..moveTo(0, -r)
+      ..lineTo(r * 0.76, 0)
+      ..lineTo(0, r)
+      ..lineTo(-r * 0.76, 0)
+      ..close();
+    canvas.drawPath(path, paint);
+    canvas.restore();
   }
 
   @override

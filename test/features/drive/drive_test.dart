@@ -244,4 +244,56 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
+
+  testWidgets('隐私保险箱锁定页主次按钮等宽居中且无溢出', (t) async {
+    driveOverride = (r) async => {
+      'code': 100,
+      'enabled': false,
+      'items': [],
+      'used': 0,
+      'recovery': 'encrypted-recovery-blob',
+    };
+    await host(t, 7, scale: 1.2);
+    await t.pumpAndSettle();
+    await tap(t, '隐私保险箱');
+    expect(find.text('仅限授权设备访问'), findsOneWidget);
+    expect(find.text('端侧加密'), findsOneWidget);
+    expect(find.text('解锁保险箱'), findsOneWidget);
+    expect(find.text('使用恢复密钥'), findsOneWidget);
+    final unlockBtn = find.ancestor(
+      of: find.text('解锁保险箱'),
+      matching: find.byType(FilledButton),
+    );
+    final recoverBtn = find.ancestor(
+      of: find.text('使用恢复密钥'),
+      matching: find.byType(OutlinedButton),
+    );
+    final unlockRect = t.getRect(unlockBtn);
+    final recoverRect = t.getRect(recoverBtn);
+    expect(unlockRect.width, closeTo(recoverRect.width, 1.0));
+    expect(unlockRect.left, closeTo(recoverRect.left, 1.0));
+    expect(recoverRect.top, greaterThan(unlockRect.bottom));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('传输记录页面展示空状态与任务卡片无溢出', (t) async {
+    final q = DriveQueue.forOwner('alice');
+    final sampleTask = DriveTask({
+      'upload': true,
+      'name': '设计方案终稿.pdf',
+      'size': 2097152,
+      'state': '已暂停',
+    })..bytes = 1048576;
+    q.jobs.add(sampleTask);
+    addTearDown(() => q.jobs.remove(sampleTask));
+    await host(t, 2, scale: 1.2);
+    await t.pumpAndSettle();
+    await tap(t, '传输');
+    expect(find.text('传输任务'), findsOneWidget);
+    expect(find.text('仅用 Wi-Fi 上传'), findsOneWidget);
+    expect(find.text('设计方案终稿.pdf'), findsOneWidget);
+    expect(find.text('已暂停'), findsOneWidget);
+    expect(find.text('50%'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
 }

@@ -37,6 +37,7 @@ import '../documents/reader.dart';
 import '../games/invite_picker.dart';
 import '../plans/plans.dart' show pickDriveAudience;
 import '../privacy/application/privacy_settings_service.dart';
+import '../../app/theme/app_effects_controller.dart';
 import '../star_shop/skin.dart';
 import '../star_shop/themed_icons.dart';
 import '../../utils/GlobalNavigatorKey.dart';

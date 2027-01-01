@@ -97,23 +97,21 @@ class ChatMoreActionsSheet extends StatelessWidget {
             primary: false,
             child: SafeArea(
               top: false,
-              minimum: const EdgeInsets.fromLTRB(12, 16, 12, 20),
+              minimum: const EdgeInsets.fromLTRB(14, 18, 14, 22),
               child: Center(
                 heightFactor: 1,
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 480),
                   child: LayoutBuilder(
                     builder: (context, constraints) {
-                      final columns = actions.length == 4 ? 2 : 3;
+                      final columns = constraints.maxWidth < 260 ? 3 : 4;
+                      final cellWidth = constraints.maxWidth / columns;
                       return Wrap(
-                        alignment: WrapAlignment.center,
-                        runSpacing: 8,
+                        alignment: WrapAlignment.start,
+                        runSpacing: 14,
                         children: [
                           for (final action in actions)
-                            SizedBox(
-                              width: constraints.maxWidth / columns,
-                              child: action,
-                            ),
+                            SizedBox(width: cellWidth, child: action),
                         ],
                       );
                     },
@@ -156,17 +154,17 @@ class _GlassAction extends StatelessWidget {
         color: Colors.transparent,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(20),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 3),
+            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
-                  width: 57,
-                  height: 57,
+                  width: 56,
+                  height: 56,
                   decoration: BoxDecoration(
-                    shape: BoxShape.circle,
+                    borderRadius: BorderRadius.circular(18),
                     border: Border.all(
                       color: skin.suite != 0
                           ? spec.highlight.withValues(alpha: dark ? 0.36 : 0.65)
@@ -199,30 +197,34 @@ class _GlassAction extends StatelessWidget {
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: palette.glassShadow,
+                        color: skin.suite != 0
+                            ? spec
+                                  .accent(dark)
+                                  .withValues(alpha: dark ? 0.20 : 0.12)
+                            : palette.glassShadow,
                         blurRadius: 12,
                         offset: const Offset(0, 4),
                       ),
                     ],
                   ),
                   child: icon == null
-                      ? const Center(child: StarShell(size: 36, animate: true))
+                      ? const Center(child: StarShell(size: 34, animate: true))
                       : themedIcon != null
                       ? Center(
                           child: ShopThemedIcon(
                             kind: themedIcon!,
                             fallback: icon!,
-                            size: 27,
+                            size: 26,
                             color: palette.accentIcon,
                           ),
                         )
                       : Icon(
                           icon,
-                          size: 28,
+                          size: 26,
                           color: palette.accentIcon,
                         ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 7),
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(
@@ -230,8 +232,8 @@ class _GlassAction extends StatelessWidget {
                     maxLines: 1,
                     style: TextStyle(
                       color: context.appTextPrimary,
-                      fontSize: 13,
-                      height: 1.4,
+                      fontSize: 12.5,
+                      height: 1.35,
                       fontWeight: FontWeight.w500,
                     ),
                   ),

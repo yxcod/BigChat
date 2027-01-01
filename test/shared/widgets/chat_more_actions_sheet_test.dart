@@ -73,7 +73,7 @@ void main() {
     expect(find.text('照片/视频'), findsOneWidget);
   });
 
-  testWidgets('私聊六个入口对齐，星贝和快传各自回调', (tester) async {
+  testWidgets('私聊六个入口按四列左对齐，星贝和快传各自回调', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -91,10 +91,15 @@ void main() {
       ),
     );
     Offset center(String label) => tester.getCenter(find.text(label));
-    expect(center('赠送星贝').dx, center('拍摄').dx);
-    expect(center('快速传输').dx, center('位置').dx);
-    expect(center('赠送星贝').dy, center('文件').dy);
-    expect(center('快速传输').dy, center('文件').dy);
+    // Row 1 has 4 aligned columns: 照片/视频, 拍摄, 位置, 文件
+    expect(center('拍摄').dy, center('照片/视频').dy);
+    expect(center('位置').dy, center('照片/视频').dy);
+    expect(center('文件').dy, center('照片/视频').dy);
+    // Row 2 aligns cleanly under column 1 and column 2
+    expect(center('赠送星贝').dx, closeTo(center('照片/视频').dx, 0.5));
+    expect(center('快速传输').dx, closeTo(center('拍摄').dx, 0.5));
+    expect(center('快速传输').dy, center('赠送星贝').dy);
+    expect(center('赠送星贝').dy, greaterThan(center('照片/视频').dy));
     expect(find.byType(ListTile), findsNothing);
     await tester.tap(find.text('赠送星贝'));
     expect(result, ChatMoreActionType.points);
@@ -102,7 +107,10 @@ void main() {
     expect(transfers, 1);
   });
 
-  testWidgets('群聊第二行居中且没有快传入口', (tester) async {
+  testWidgets('群聊五个入口按四列左对齐且没有快传入口', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData.dark(),
@@ -112,10 +120,10 @@ void main() {
       ),
     );
     expect(find.text('快速传输'), findsNothing);
-    expect(
-      tester.getCenter(find.text('星贝福袋')).dx +
-          tester.getCenter(find.text('文件')).dx,
-      800,
-    );
+    Offset center(String label) => tester.getCenter(find.text(label));
+    // Row 1 holds 4 items cleanly aligned; 星贝福袋 sits directly under col 1
+    expect(center('文件').dy, center('照片/视频').dy);
+    expect(center('星贝福袋').dx, closeTo(center('照片/视频').dx, 0.5));
+    expect(center('星贝福袋').dy, greaterThan(center('照片/视频').dy));
   });
 }

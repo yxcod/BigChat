@@ -1520,91 +1520,89 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
                     height: 56,
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: Row(
+                      child: Stack(
+                        alignment: Alignment.center,
                         children: [
-                          _buildGlassCircleAction(
-                            palette: palette,
-                            tooltip: backTooltip,
-                            icon: Icons.arrow_back_ios_new_rounded,
-                            iconSize: 16,
-                            onTap: () => Navigator.pop(context),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: _buildGlassCircleAction(
+                              palette: palette,
+                              tooltip: backTooltip,
+                              icon: Icons.arrow_back_ios_new_rounded,
+                              iconSize: 16,
+                              onTap: () => Navigator.pop(context),
+                            ),
                           ),
-                          const SizedBox(width: 10),
-                          Expanded(
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 94),
                             child: Center(
-                              child: Text.rich(
-                                TextSpan(
-                                  text: _currentGroupName,
-                                  children: [
-                                    if (_currentMemberCount != null)
-                                      TextSpan(
-                                        text: ' (${_currentMemberCount!})',
-                                        style: TextStyle(
-                                          color: palette.accentIcon,
-                                          fontSize: 14.5,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: palette.textPrimary,
-                                  fontSize: 16.5,
-                                  fontWeight: FontWeight.w600,
-                                  letterSpacing: 0.2,
-                                ),
+                              child: _buildGroupHeaderTitle(
+                                palette: palette,
+                                skin: ShopSkin.of(context),
                               ),
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          _buildGlassCircleAction(
-                            key: const ValueKey('group_video_call_button'),
-                            palette: palette,
-                            tooltip: '群视频通话',
-                            icon: Icons.videocam_outlined,
-                            themedIcon: ShopThemedIconKind.videoCall,
-                            iconSize: 21,
-                            onTap: () async {
-                              final started = await CallCoordinator.instance
-                                  .startGroupCall(
-                                    groupId: widget.groupId,
-                                    groupName: _currentGroupName,
-                                  );
-                              if (!started && context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('当前无法发起群视频，请检查网络或结束现有通话'),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _buildGlassCircleAction(
+                                  key: const ValueKey(
+                                    'group_video_call_button',
                                   ),
-                                );
-                              }
-                            },
-                          ),
-                          const SizedBox(width: 8),
-                          _buildGlassCircleAction(
-                            key: const ValueKey('group_settings_button'),
-                            palette: palette,
-                            tooltip: '群聊设置',
-                            icon: Icons.more_horiz_rounded,
-                            themedIcon: ShopThemedIconKind.groupMenu,
-                            iconSize: 21,
-                            onTap: () async {
-                              final deleted = await Navigator.pushNamed(
-                                context,
-                                '/groupChatSettings',
-                                arguments: {
-                                  'groupId': widget.groupId.toString(),
-                                  'groupName': _currentGroupName,
-                                },
-                              );
-                              if (deleted == true && mounted) {
-                                await _handleGroupHistoryDeleted({
-                                  'groupId': widget.groupId,
-                                  'message': '群聊记录已删除',
-                                });
-                              }
-                            },
+                                  palette: palette,
+                                  tooltip: '群视频通话',
+                                  icon: Icons.videocam_outlined,
+                                  themedIcon: ShopThemedIconKind.videoCall,
+                                  iconSize: 21,
+                                  onTap: () async {
+                                    final started = await CallCoordinator
+                                        .instance
+                                        .startGroupCall(
+                                          groupId: widget.groupId,
+                                          groupName: _currentGroupName,
+                                        );
+                                    if (!started && context.mounted) {
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
+                                        const SnackBar(
+                                          content: Text(
+                                            '当前无法发起群视频，请检查网络或结束现有通话',
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                  },
+                                ),
+                                const SizedBox(width: 8),
+                                _buildGlassCircleAction(
+                                  key: const ValueKey('group_settings_button'),
+                                  palette: palette,
+                                  tooltip: '群聊设置',
+                                  icon: Icons.more_horiz_rounded,
+                                  themedIcon: ShopThemedIconKind.groupMenu,
+                                  iconSize: 21,
+                                  onTap: () async {
+                                    final deleted = await Navigator.pushNamed(
+                                      context,
+                                      '/groupChatSettings',
+                                      arguments: {
+                                        'groupId': widget.groupId.toString(),
+                                        'groupName': _currentGroupName,
+                                      },
+                                    );
+                                    if (deleted == true && mounted) {
+                                      await _handleGroupHistoryDeleted({
+                                        'groupId': widget.groupId,
+                                        'message': '群聊记录已删除',
+                                      });
+                                    }
+                                  },
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ),
@@ -1728,6 +1726,147 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
         ),
         ),
       ),
+    );
+  }
+
+  Widget _buildGroupHeaderTitle({
+    required JadeGlassPalette palette,
+    required ShopSkin skin,
+  }) {
+    final spec = skin.spec;
+    final dark = palette.isDark;
+    final motif = spec.ambientMotif;
+    final accent = spec.accent(dark);
+    final accentEnd = dark ? spec.accentEndDark : spec.accentEndLight;
+
+    final double letterSpacing = switch (motif) {
+      ShopAmbientMotif.quantumOrbit => 0.7,
+      ShopAmbientMotif.silverAurora => 0.55,
+      ShopAmbientMotif.cosmicStars => 0.45,
+      ShopAmbientMotif.sakuraPetals || ShopAmbientMotif.youthfulPrism => 0.35,
+      _ => 0.2,
+    };
+    final FontWeight titleWeight = switch (motif) {
+      ShopAmbientMotif.quantumOrbit ||
+      ShopAmbientMotif.cosmicStars => FontWeight.w700,
+      ShopAmbientMotif.sakuraPetals ||
+      ShopAmbientMotif.summerForest => FontWeight.w600,
+      _ => FontWeight.w700,
+    };
+
+    // High-contrast theme-adapted gradient stops for the group name.
+    final List<Color>? titleGradient = skin.suite == 0
+        ? null
+        : dark
+        ? [
+            Color.lerp(Colors.white, spec.highlight, 0.38)!,
+            Color.lerp(accent, Colors.white, 0.22)!,
+            Color.lerp(accentEnd, Colors.white, 0.16)!,
+          ]
+        : [
+            Color.lerp(palette.textPrimary, spec.deep, 0.46)!,
+            Color.lerp(accent, palette.textPrimary, 0.34)!,
+            Color.lerp(accentEnd, palette.textPrimary, 0.30)!,
+          ];
+
+    final List<Shadow>? titleShadows = switch (motif) {
+      ShopAmbientMotif.quantumOrbit || ShopAmbientMotif.cosmicStars => [
+        Shadow(
+          color: accent.withValues(alpha: dark ? 0.48 : 0.20),
+          blurRadius: 8,
+        ),
+      ],
+      ShopAmbientMotif.youthfulPrism || ShopAmbientMotif.sakuraPetals => [
+        Shadow(
+          color: spec.highlight.withValues(alpha: dark ? 0.38 : 0.28),
+          blurRadius: 6,
+          offset: const Offset(0, 1),
+        ),
+      ],
+      ShopAmbientMotif.silverAurora => [
+        Shadow(
+          color: spec.highlight.withValues(alpha: dark ? 0.34 : 0.22),
+          blurRadius: 5,
+        ),
+      ],
+      _ => null,
+    };
+
+    final baseStyle = TextStyle(
+      color: titleGradient != null ? Colors.white : palette.textPrimary,
+      fontSize: 16.5,
+      fontWeight: titleWeight,
+      letterSpacing: letterSpacing,
+      height: 1.2,
+      shadows: titleShadows,
+    );
+
+    Widget titleWidget = Text(
+      _currentGroupName,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      textAlign: TextAlign.center,
+      style: baseStyle,
+    );
+
+    if (titleGradient != null) {
+      titleWidget = ShaderMask(
+        blendMode: BlendMode.srcIn,
+        shaderCallback: (bounds) => LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: titleGradient,
+        ).createShader(bounds),
+        child: titleWidget,
+      );
+    }
+
+    final countRadius = motif == ShopAmbientMotif.quantumOrbit
+        ? 6.0
+        : motif == ShopAmbientMotif.silverAurora
+        ? 8.0
+        : 999.0;
+
+    return Row(
+      key: const ValueKey('group_chat_header_title'),
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Flexible(child: titleWidget),
+        if (_currentMemberCount != null) ...[
+          const SizedBox(width: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 2),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(countRadius),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  accent.withValues(alpha: dark ? 0.24 : 0.14),
+                  accentEnd.withValues(alpha: dark ? 0.16 : 0.08),
+                ],
+              ),
+              border: Border.all(
+                color: accent.withValues(alpha: dark ? 0.42 : 0.26),
+                width: 0.9,
+              ),
+            ),
+            child: Text(
+              '(${_currentMemberCount!})',
+              style: TextStyle(
+                color: dark
+                    ? Color.lerp(accent, Colors.white, 0.28)
+                    : Color.lerp(accent, palette.textPrimary, 0.22),
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                height: 1.15,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 
