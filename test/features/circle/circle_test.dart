@@ -301,8 +301,24 @@ void main() {
             : '发起$game',
       );
       if (i == 1) await tap(t, '大冒险');
-      if (i == 0 || i == 1 || i == 7) {
+      if (i == 1) {
         await t.enterText(find.byType(TextField).first, '第一项\n第二项\n第三项');
+      }
+      if (i == 0 || i == 7) {
+        final clearBtn = find.byKey(const ValueKey('wheel_clear_all'));
+        await t.ensureVisible(clearBtn);
+        await t.pumpAndSettle();
+        await t.tap(clearBtn);
+        await t.pumpAndSettle();
+        final input = find.byKey(const ValueKey('wheel_option_input'));
+        final addBtn = find.byKey(const ValueKey('wheel_add_button'));
+        await t.ensureVisible(input);
+        await t.pumpAndSettle();
+        for (final item in const ['第一项', '第二项', '第三项']) {
+          await t.enterText(input, item);
+          await t.tap(addBtn);
+          await t.pumpAndSettle();
+        }
       }
       if (i >= 3 && i <= 6) {
         await t.enterText(find.byType(TextField).first, '测试');
@@ -317,7 +333,7 @@ void main() {
         await t.enterText(find.byType(TextField).last, '周六\n周日');
       }
       await tap(t, switch (i) {
-        0 || 7 => '转一下',
+        0 || 7 => '开始转动转盘',
         1 => '抽一张',
         2 => '掷骰子',
         _ => '发布到群互动',
@@ -398,6 +414,75 @@ void main() {
     await t.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('circle_notice_banner')), findsNothing);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('幸运转盘方案A：场景模板、单行添加、防重校验、删除与胶囊编辑', (t) async {
+    await host(t, 1);
+    await tap(t, '群互动');
+    await tap(t, '幸运转盘');
+    await tap(t, '发起幸运转盘');
+
+    // 默认模板 6 项
+    expect(find.text('6 / 12 项'), findsOneWidget);
+    expect(find.text('火锅'), findsOneWidget);
+
+    // 切换场景模板「周末去哪玩」
+    await tap(t, '周末去哪玩');
+    expect(find.text('看电影'), findsOneWidget);
+    expect(find.text('火锅'), findsNothing);
+
+    // 删除第一项胶囊
+    final removeFirst = find.byKey(const ValueKey('wheel_chip_remove_0'));
+    await t.scrollUntilVisible(
+      removeFirst,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.tap(removeFirst);
+    await t.pumpAndSettle();
+    expect(find.text('5 / 12 项'), findsOneWidget);
+    expect(find.text('看电影'), findsNothing);
+
+    // 清空全部后提交被拦截
+    await tap(t, '清空全部');
+    expect(find.text('0 / 12 项'), findsOneWidget);
+    await tap(t, '开始转动转盘');
+    expect(calls.any((b) => b['op'] == 'create'), isFalse);
+
+    // 单行输入添加 + 防重
+    final input = find.byKey(const ValueKey('wheel_option_input'));
+    final addBtn = find.byKey(const ValueKey('wheel_add_button'));
+    await t.scrollUntilVisible(
+      input,
+      -200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.enterText(input, '海底捞');
+    await t.tap(addBtn);
+    await t.pumpAndSettle();
+    await t.enterText(input, '海底捞');
+    await t.tap(addBtn);
+    await t.pumpAndSettle();
+    expect(find.text('1 / 12 项'), findsOneWidget);
+
+    await t.enterText(input, '烧烤');
+    await t.tap(addBtn);
+    await t.pumpAndSettle();
+    expect(find.text('2 / 12 项'), findsOneWidget);
+
+    // 点击胶囊编辑文字
+    await tap(t, '烧烤');
+    await t.enterText(find.byKey(const ValueKey('wheel_edit_dialog_input')), '日式烤肉');
+    await tap(t, '保存');
+    expect(find.text('日式烤肉'), findsOneWidget);
+    expect(find.text('烧烤'), findsNothing);
+
+    // 开始转动提交
+    await tap(t, '开始转动转盘');
+    expect(calls.any((b) => b['op'] == 'create' && b['kind'] == 'wheel'), isTrue);
+    expect(saved['options'], ['海底捞', '日式烤肉']);
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());
   });
