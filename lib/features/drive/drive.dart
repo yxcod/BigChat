@@ -212,6 +212,7 @@ String errorText(Object e) => e is _DriveLocked
     : '操作未完成，请检查网络或稍后重试';
 @visibleForTesting
 Future<Data> Function(Data)? driveOverride;
+bool get hasDriveRequestOverride => driveOverride != null;
 Future<Data> _requestDrive(String owner, String op, [Data data = const {}]) async {
   if (owner.isEmpty || owner != _me) throw const TransferFailure('请重新登录');
   final hook = driveOverride;
@@ -238,6 +239,39 @@ Future<Data> callDrive(String owner, String op, [Data data = const {}]) async {
       400 => '请检查文件名及填写内容',
       _ => '云盘服务暂不可用，请稍后重试',
     });
+  }
+  return r;
+}
+
+/// Loads on-shelf cloud drive capacity expansion packs for Star Shell Mall.
+/// Uses `mallCapacityShop` (no private-drive gesture lock required) and falls
+/// back to legacy `capacityShop` on older servers returning `400`.
+Future<Data> loadMallDriveCapacity(String owner) async {
+  var r = await _requestDrive(owner, 'mallCapacityShop');
+  if (r['code'] == 400) {
+    r = await _requestDrive(owner, 'capacityShop');
+  }
+  return r;
+}
+
+/// Purchases a cloud drive capacity expansion pack directly from Star Shell Mall.
+/// Preserves optimistic concurrency (`beforeGB`, `revision`) and idempotency (`request`).
+Future<Data> buyMallDriveCapacity(
+  String owner, {
+  required int sku,
+  required int revision,
+  required int beforeGB,
+  String? request,
+}) async {
+  final payload = <String, dynamic>{
+    'sku': sku,
+    'revision': revision,
+    'beforeGB': beforeGB,
+    'request': request ?? DriveQueue.requestId(),
+  };
+  var r = await _requestDrive(owner, 'mallCapacityBuy', payload);
+  if (r['code'] == 400) {
+    r = await _requestDrive(owner, 'capacityBuy', payload);
   }
   return r;
 }

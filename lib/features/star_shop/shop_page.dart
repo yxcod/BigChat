@@ -15,13 +15,19 @@ import '../../utils/gloabl.dart';
 import '../chat_effects/data/effect_pack_manager.dart';
 import '../chat_effects/domain/chat_effect_sticker.dart';
 import '../chat_effects/presentation/chat_effect_overlay.dart';
+import '../drive/drive.dart'
+    show
+        buyMallDriveCapacity,
+        hasDriveRequestOverride,
+        loadMallDriveCapacity,
+        sizeText;
 import '../points/points_api.dart';
 import 'purchase_history_page.dart';
 import 'shop.dart';
 import 'skin.dart';
 import 'themed_icons.dart';
 
-enum StarShopChannel { featured, suites, singles, effects, props, games }
+enum StarShopChannel { featured, suites, singles, effects, storage, props, games }
 
 Future<void> openStarShop(
   BuildContext context, {
@@ -257,10 +263,16 @@ class StarShopPage extends StatefulWidget {
     this.settings = false,
     this.initialChannel = StarShopChannel.featured,
     this.api = requestPoints,
+    this.driveApi,
   });
   final bool settings;
   final StarShopChannel initialChannel;
   final PointRequest api;
+  final Future<Map<String, dynamic>> Function(
+    String op,
+    Map<String, dynamic> data,
+  )?
+  driveApi;
   @override
   State<StarShopPage> createState() => _ShopState();
 }
@@ -283,12 +295,27 @@ class _ShopState extends State<StarShopPage> {
   int _singleSlot = 2; // Default to chat bubbles for single items.
   bool busy = false;
   String? error;
+  Map<String, dynamic>? _driveShop;
+  bool _driveLoading = false;
+  String? _driveError;
   List<int> draft = emptyLook;
   List<int>? saved;
   String get storageKey => 'qx.star.outfit.draft.v1.$owner';
   final keys = <String, String>{};
   bool get live => mounted && owner == (GlobalUtil().userName ?? '');
   int get suite => draft.every((s) => s == draft.first) ? draft.first : -1;
+
+  List<Map<String, dynamic>> get _driveProducts {
+    final raw = _driveShop?['products'];
+    if (raw is! List) return const [];
+    return [
+      for (final item in raw)
+        if (item is Map && item['listed'] != false)
+          Map<String, dynamic>.from(item),
+    ];
+  }
+
+  bool get _hasListedDrivePacks => _driveProducts.isNotEmpty;
 
   String? _notice;
   Timer? _toast;
@@ -342,12 +369,166 @@ class _ShopState extends State<StarShopPage> {
     return state;
   }
 
+  Future<void> _loadDriveCapacity() async {
+    if (!live || owner.isEmpty) return;
+    // Skip real HTTP requests during unit/widget tests that mock `api` without
+    // configuring a drive hook.
+    if (widget.driveApi == null &&
+        !hasDriveRequestOverride &&
+        widget.api != requestPoints) {
+      return;
+    }
+    if (_driveLoading) return;
+    setState(() {
+      _driveLoading = true;
+      _driveError = null;
+    });
+    try {
+      final result = widget.driveApi != null
+          ? await widget.driveApi!('mallCapacityShop', const {})
+          : await loadMallDriveCapacity(owner);
+      if (!live) return;
+      if (result['code'] == 100) {
+        setState(() {
+          _driveShop = result;
+          _driveError = null;
+        });
+      } else {
+        setState(() {
+          _driveShop = null;
+          if (_channel == _MallChannel.storage) {
+            _driveError = switch (result['code']) {
+              423 => '请先前往私人云盘完成解锁，或升级服务端后再在商城购买',
+              401 => '登录状态已过期，请重新登录',
+              _ => '暂时无法加载云盘扩容商品，请稍后重试',
+            };
+          }
+        });
+      }
+    } catch (_) {
+      if (live) {
+        setState(() {
+          if (_channel == _MallChannel.storage) {
+            _driveError = '暂时无法加载云盘扩容商品，请检查网络后重试';
+          }
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _driveLoading = false);
+    }
+  }
+
+  Future<void> _buyDriveCapacity(Map<String, dynamic> product) async {
+    final state = shop;
+    final driveState = _driveShop;
+    if (!live || busy || state == null || driveState == null) return;
+    final sku = (product['sku'] as num?)?.toInt() ?? 0;
+    final revision = (product['revision'] as num?)?.toInt() ?? 0;
+    final gb = (product['gb'] as num?)?.toInt() ?? 0;
+    final price = (product['price'] as num?)?.toInt() ?? 0;
+    final name = (product['name'] ?? '云盘扩容包').toString();
+    final extraGB = (driveState['extraGB'] as num?)?.toInt() ?? 0;
+    final maxExtraGB = (driveState['maxExtraGB'] as num?)?.toInt() ?? 200;
+    final quota = (driveState['quota'] as num?)?.toInt() ?? 5 * 1024 * 1024 * 1024;
+    final balance = state.balance;
+    if (sku <= 0 || gb <= 0 || price <= 0) return;
+    if (extraGB + gb > maxExtraGB) {
+      info('已达到云盘扩容上限（最多可累计扩容 $maxExtraGB GB）');
+      return;
+    }
+    final afterQuota = quota + gb * 1024 * 1024 * 1024;
+    final enough = balance >= price;
+    final ok = await confirm(
+      enough ? '确认购买云盘扩容' : '星贝不足',
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '$name · 永久增加 $gb GB',
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 4),
+          Text('容量变化：${sizeText(quota)} → ${sizeText(afterQuota)}'),
+          const SizedBox(height: 4),
+          const Text('购买后立即生效，容量随账号同步。可重复购买，每次确认都会扣款。'),
+          const SizedBox(height: 14),
+          Text(
+            '本次支付 $price 枚星贝',
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+          ),
+          Text(
+            '当前可用 ${pointsText(balance)} 枚，${enough ? "购买后剩余" : "还差"} ${pointsText((balance - price).abs())} 枚',
+          ),
+        ],
+      ),
+      '确认支付 $price 枚',
+      allowed: enough,
+    );
+    if (!ok || !live || busy || _driveShop != driveState) return;
+    setState(() => busy = true);
+    try {
+      final result = widget.driveApi != null
+          ? await widget.driveApi!('mallCapacityBuy', {
+              'sku': sku,
+              'revision': revision,
+              'beforeGB': extraGB,
+            })
+          : await buyMallDriveCapacity(
+              owner,
+              sku: sku,
+              revision: revision,
+              beforeGB: extraGB,
+            );
+      if (!live) return;
+      if (result['code'] == 100) {
+        ShopSnapshot? refreshedShop;
+        try {
+          refreshedShop = await send({'op': 'shop'});
+        } catch (_) {}
+        if (!live) return;
+        setState(() {
+          _driveShop = result;
+          _driveError = null;
+          if (refreshedShop != null) shop = refreshedShop;
+        });
+        final nextQuota = (result['quota'] as num?)?.toInt() ?? afterQuota;
+        info('扩容成功，当前云盘总容量 ${sizeText(nextQuota)}');
+      } else {
+        final msg = switch (result['code']) {
+          409 => '商品价格或当前容量已变化，已为你刷新最新信息',
+          422 => '可用星贝不足，请核对余额',
+          423 => '请先前往私人云盘解锁，或更新服务端后重试',
+          454 => '已达到云盘扩容上限',
+          401 => '登录状态已变更，请重新登录',
+          _ => '未能确认扩容订单，请刷新容量并核对星贝流水，避免重复购买',
+        };
+        info(msg);
+        unawaited(_loadDriveCapacity());
+        try {
+          final next = await send({'op': 'shop'});
+          if (live) setState(() => shop = next);
+        } catch (_) {}
+      }
+    } catch (_) {
+      if (!live) return;
+      info('未能确认扩容订单，请刷新容量并核对星贝流水，避免重复购买');
+      unawaited(_loadDriveCapacity());
+      try {
+        final next = await send({'op': 'shop'});
+        if (live) setState(() => shop = next);
+      } catch (_) {}
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> load() async {
     if (busy) return;
     setState(() {
       busy = true;
       error = null;
     });
+    final driveFuture = _loadDriveCapacity();
     try {
       final next = await send({'op': 'shop'});
       if (live) {
@@ -363,6 +544,7 @@ class _ShopState extends State<StarShopPage> {
         );
       }
     } finally {
+      await driveFuture;
       if (mounted) setState(() => busy = false);
     }
   }
@@ -859,11 +1041,13 @@ class _ShopState extends State<StarShopPage> {
 
   Widget _buildChannelTabs(JadeGlassPalette palette) {
     final spec = ShopSkin.of(context).spec;
-    final channels = const [
+    final channels = [
       (_MallChannel.featured, '精选'),
       (_MallChannel.suites, '主题套装'),
       (_MallChannel.singles, '单件装扮'),
       (_MallChannel.effects, '特效表情'),
+      if (_hasListedDrivePacks || _channel == _MallChannel.storage)
+        (_MallChannel.storage, '云盘扩容'),
       (_MallChannel.props, '趣味道具'),
       (_MallChannel.games, '游戏特权'),
     ];
@@ -879,6 +1063,7 @@ class _ShopState extends State<StarShopPage> {
                 return Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: Material(
+                    key: ValueKey('mall_tab_${ch.name}'),
                     color: Colors.transparent,
                     borderRadius: BorderRadius.circular(20),
                     child: InkWell(
@@ -1204,14 +1389,24 @@ class _ShopState extends State<StarShopPage> {
         const Color(0xFFDB2777),
         '上新',
       ),
-      (
-        _MallChannel.props,
-        Icons.card_giftcard_rounded,
-        '趣味道具',
-        const Color(0x22F59E0B),
-        const Color(0xFFD97706),
-        '',
-      ),
+      if (_hasListedDrivePacks)
+        (
+          _MallChannel.storage,
+          Icons.cloud_upload_rounded,
+          '云盘扩容',
+          const Color(0x220EA5E9),
+          const Color(0xFF0284C7),
+          '在售',
+        )
+      else
+        (
+          _MallChannel.props,
+          Icons.card_giftcard_rounded,
+          '趣味道具',
+          const Color(0x22F59E0B),
+          const Color(0xFFD97706),
+          '',
+        ),
     ];
     return JadeGlassCard(
       radius: 20,
@@ -1312,6 +1507,10 @@ class _ShopState extends State<StarShopPage> {
         const SizedBox(height: 12),
         // 四宫格综合品类金刚区
         _buildQuickCategoryGrid(palette),
+        if (_hasListedDrivePacks) ...[
+          const SizedBox(height: 16),
+          _buildFeaturedStorageSection(state, palette),
+        ],
         const SizedBox(height: 16),
         // 楼层一：人气主题套装（自动展示所有在售新老套装）
         _SectionHeader(
@@ -2306,6 +2505,713 @@ class _ShopState extends State<StarShopPage> {
     );
   }
 
+  Widget _buildFeaturedStorageSection(
+    ShopSnapshot state,
+    JadeGlassPalette palette,
+  ) {
+    final products = _driveProducts;
+    final driveState = _driveShop;
+    if (products.isEmpty || driveState == null) return const SizedBox.shrink();
+    final spec = ShopSkin.of(context).spec;
+    final accent = spec.accent(palette.isDark);
+    final quota = (driveState['quota'] as num?)?.toInt() ?? 5 * 1024 * 1024 * 1024;
+    final extraGB = (driveState['extraGB'] as num?)?.toInt() ?? 0;
+    final maxExtraGB = (driveState['maxExtraGB'] as num?)?.toInt() ?? 200;
+    final remainingGB = (maxExtraGB - extraGB).clamp(0, maxExtraGB);
+    final visible = products.take(2).toList(growable: false);
+    const skyStart = Color(0xFF0EA5E9);
+    const skyEnd = Color(0xFF2563EB);
+
+    return Column(
+      key: const ValueKey('mall_featured_drive_section'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _SectionHeader(
+          title: '云盘空间扩容',
+          actionLabel: '查看全部',
+          palette: palette,
+          onAction: () => setState(() => _channel = _MallChannel.storage),
+        ),
+        const SizedBox(height: 8),
+        JadeGlassCard(
+          radius: 20,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Sculpted luminous header strip
+              Container(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 11),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      skyStart.withValues(alpha: palette.isDark ? 0.24 : 0.14),
+                      accent.withValues(alpha: palette.isDark ? 0.14 : 0.08),
+                    ],
+                  ),
+                  border: Border(
+                    bottom: BorderSide(color: palette.softChipBorder, width: 0.7),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [skyStart, skyEnd],
+                        ),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.42),
+                          width: 0.8,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: skyEnd.withValues(alpha: 0.28),
+                            blurRadius: 10,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      alignment: Alignment.center,
+                      child: const Icon(
+                        Icons.cloud_done_rounded,
+                        color: Colors.white,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '私人云盘 · 永久扩容',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: palette.textPrimary,
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 1),
+                          Text(
+                            '当前总容量 ${sizeText(quota)} · 还可扩 $remainingGB GB',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: palette.textSecondary,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: skyStart.withValues(
+                          alpha: palette.isDark ? 0.28 : 0.14,
+                        ),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Text(
+                        '即买即用',
+                        style: TextStyle(
+                          color: Color(0xFF0284C7),
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                child: Column(
+                  children: [
+                    for (int i = 0; i < visible.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 9),
+                      _buildDrivePackRow(
+                        visible[i],
+                        state,
+                        driveState,
+                        palette,
+                        compact: true,
+                      ),
+                    ],
+                    if (products.length > visible.length) ...[
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: () =>
+                              setState(() => _channel = _MallChannel.storage),
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: Text('还有 ${products.length - visible.length} 款扩容规格 ›'),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStorageChannel(ShopSnapshot state, JadeGlassPalette palette) {
+    final spec = ShopSkin.of(context).spec;
+    final accent = spec.accent(palette.isDark);
+    final driveState = _driveShop;
+    final products = _driveProducts;
+    const skyStart = Color(0xFF0EA5E9);
+    const skyEnd = Color(0xFF2563EB);
+
+    if (_driveLoading && driveState == null) {
+      return JadeGlassCard(
+        radius: 20,
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 34),
+        child: Column(
+          children: [
+            CircularProgressIndicator(color: accent),
+            const SizedBox(height: 12),
+            Text(
+              '正在加载云盘扩容货架…',
+              style: TextStyle(color: palette.textSecondary, fontSize: 13),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (driveState == null) {
+      return JadeGlassCard(
+        radius: 20,
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          children: [
+            JadeGlassIconBox(
+              icon: Icons.cloud_off_rounded,
+              background: palette.softChipBg,
+              color: palette.accentIcon,
+              size: 48,
+              iconSize: 24,
+              radius: 15,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              _driveError ?? '暂未获取到云盘扩容商品',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 10),
+            FilledButton.tonal(
+              onPressed: _driveLoading ? null : _loadDriveCapacity,
+              child: const Text('重新加载'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final quota = (driveState['quota'] as num?)?.toInt() ?? 5 * 1024 * 1024 * 1024;
+    final extraGB = (driveState['extraGB'] as num?)?.toInt() ?? 0;
+    final maxExtraGB = (driveState['maxExtraGB'] as num?)?.toInt() ?? 200;
+    final remainingGB = (maxExtraGB - extraGB).clamp(0, maxExtraGB);
+    final progress = maxExtraGB > 0 ? (extraGB / maxExtraGB).clamp(0.0, 1.0) : 0.0;
+
+    return Column(
+      key: const ValueKey('mall_storage_channel'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Hero Capacity Summary Card
+        Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color.alphaBlend(
+                  skyStart.withValues(alpha: palette.isDark ? 0.28 : 0.16),
+                  palette.glassCardBg,
+                ),
+                Color.alphaBlend(
+                  accent.withValues(alpha: palette.isDark ? 0.22 : 0.12),
+                  palette.glassCardBg,
+                ),
+              ],
+            ),
+            border: Border.all(
+              color: skyStart.withValues(alpha: palette.isDark ? 0.42 : 0.36),
+              width: 1.05,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: skyEnd.withValues(alpha: palette.isDark ? 0.24 : 0.12),
+                blurRadius: 18,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Stack(
+            children: [
+              Positioned(
+                right: -18,
+                top: -18,
+                child: Container(
+                  width: 118,
+                  height: 118,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: [
+                        skyStart.withValues(alpha: palette.isDark ? 0.26 : 0.20),
+                        skyStart.withValues(alpha: 0),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 15),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 42,
+                          height: 42,
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [skyStart, skyEnd],
+                            ),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.45),
+                              width: 0.9,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: skyEnd.withValues(alpha: 0.30),
+                                blurRadius: 10,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          alignment: Alignment.center,
+                          child: const Icon(
+                            Icons.cloud_done_rounded,
+                            color: Colors.white,
+                            size: 22,
+                          ),
+                        ),
+                        const SizedBox(width: 11),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '私人云盘当前总容量',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: palette.textSecondary,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                              Text(
+                                sizeText(quota),
+                                key: const ValueKey('mall_drive_total_quota'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: palette.textPrimary,
+                                  fontSize: 26,
+                                  fontWeight: FontWeight.w800,
+                                  height: 1.15,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: palette.isDark
+                                ? Colors.white.withValues(alpha: 0.12)
+                                : Colors.white.withValues(alpha: 0.78),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: skyStart.withValues(alpha: 0.32),
+                            ),
+                          ),
+                          child: const Text(
+                            '永久生效',
+                            style: TextStyle(
+                              color: Color(0xFF0284C7),
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: LinearProgressIndicator(
+                        value: progress,
+                        minHeight: 6,
+                        color: skyStart,
+                        backgroundColor: skyStart.withValues(alpha: 0.16),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 4,
+                      children: [
+                        Text(
+                          '基础 5 GB · 已扩容 $extraGB GB',
+                          style: TextStyle(
+                            color: palette.textSecondary,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        Text(
+                          '还可扩容 $remainingGB GB（上限 $maxExtraGB GB）',
+                          style: TextStyle(
+                            color: palette.accentIcon,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          child: Text(
+            '在售永久扩容包',
+            style: TextStyle(
+              color: palette.textPrimary,
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          child: Text(
+            '星贝直接兑换，购买后立即到账并随账号多端同步，支持多次叠加购买。',
+            style: TextStyle(
+              color: palette.textSecondary,
+              fontSize: 12,
+              height: 1.45,
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        if (products.isEmpty)
+          JadeGlassCard(
+            radius: 18,
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 28),
+            child: Column(
+              children: [
+                Icon(
+                  Icons.inventory_2_outlined,
+                  size: 32,
+                  color: palette.textSecondary,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '暂无在售云盘扩容包',
+                  style: TextStyle(
+                    color: palette.textPrimary,
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '管理后台上架云盘扩容商品后，将自动展示在此处。',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: palette.textSecondary,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          for (int i = 0; i < products.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            JadeGlassCard(
+              key: ValueKey('mall_drive_pack_${products[i]['sku']}'),
+              radius: 19,
+              padding: const EdgeInsets.all(13),
+              child: _buildDrivePackRow(
+                products[i],
+                state,
+                driveState,
+                palette,
+                compact: false,
+              ),
+            ),
+          ],
+      ],
+    );
+  }
+
+  Widget _buildDrivePackRow(
+    Map<String, dynamic> item,
+    ShopSnapshot state,
+    Map<String, dynamic> driveState,
+    JadeGlassPalette palette, {
+    required bool compact,
+  }) {
+    final sku = (item['sku'] as num?)?.toInt() ?? 0;
+    final gb = (item['gb'] as num?)?.toInt() ?? 0;
+    final price = (item['price'] as num?)?.toInt() ?? 0;
+    final name = (item['name'] ?? '云盘扩容包').toString();
+    final extraGB = (driveState['extraGB'] as num?)?.toInt() ?? 0;
+    final maxExtraGB = (driveState['maxExtraGB'] as num?)?.toInt() ?? 200;
+    final exceeds = extraGB + gb > maxExtraGB;
+    final insufficient = state.balance < price;
+    final spec = ShopSkin.of(context).spec;
+    final canTap = !busy && !exceeds;
+    final tierColors = gb >= 50
+        ? const [Color(0xFF7C3AED), Color(0xFF2563EB)]
+        : gb >= 20
+        ? const [Color(0xFF0284C7), Color(0xFF0D9488)]
+        : const [Color(0xFF0EA5E9), Color(0xFF38BDF8)];
+
+    final inner = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Container(
+              width: compact ? 58 : 66,
+              height: compact ? 54 : 60,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: tierColors,
+                ),
+                borderRadius: BorderRadius.circular(15),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.44),
+                  width: 0.9,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: tierColors.first.withValues(alpha: 0.28),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Text(
+                        '+$gb',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          height: 1.05,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Text(
+                    'GB',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.90),
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: palette.textPrimary,
+                      fontSize: compact ? 14 : 15.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    '永久增加 $gb GB · 支持叠加扩容',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 11.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const StarShell(size: 16),
+                const SizedBox(width: 5),
+                Text(
+                  '$price 枚星贝',
+                  style: TextStyle(
+                    color: palette.accentIcon,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: canTap && !insufficient
+                    ? LinearGradient(colors: spec.buttonGradient(palette.isDark))
+                    : null,
+                color: canTap && !insufficient ? null : palette.softChipBg,
+                borderRadius: BorderRadius.circular(14),
+                boxShadow: canTap && !insufficient
+                    ? [
+                        BoxShadow(
+                          color: spec
+                              .accent(palette.isDark)
+                              .withValues(alpha: 0.25),
+                          blurRadius: 8,
+                          offset: const Offset(0, 3),
+                        ),
+                      ]
+                    : null,
+              ),
+              child: FilledButton(
+                key: ValueKey(
+                  compact
+                      ? 'mall_featured_drive_buy_$sku'
+                      : 'mall_drive_buy_$sku',
+                ),
+                onPressed: canTap ? () => _buyDriveCapacity(item) : null,
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.transparent,
+                  disabledBackgroundColor: Colors.transparent,
+                  shadowColor: Colors.transparent,
+                  foregroundColor: canTap && !insufficient
+                      ? (palette.isDark ? spec.deep : Colors.white)
+                      : palette.textSecondary,
+                  disabledForegroundColor: palette.textSecondary,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 7,
+                  ),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                child: Text(
+                  exceeds
+                      ? '超过上限'
+                      : insufficient
+                      ? '星贝不足'
+                      : '立即扩容',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+
+    if (!compact) return inner;
+    return Container(
+      padding: const EdgeInsets.all(11),
+      decoration: BoxDecoration(
+        color: palette.isDark
+            ? Colors.white.withValues(alpha: 0.05)
+            : Colors.white.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: palette.softChipBorder),
+      ),
+      child: inner,
+    );
+  }
+
   Widget _buildUpcomingChannel(_MallChannel channel, JadeGlassPalette palette) {
     final items = _upcomingCatalog[channel] ?? const [];
     final title = switch (channel) {
@@ -2455,6 +3361,7 @@ class _ShopState extends State<StarShopPage> {
                   _MallChannel.suites => _buildSuitesChannel(state, palette),
                   _MallChannel.singles => _buildSinglesChannel(state, palette),
                   _MallChannel.effects => _buildEffectsChannel(state, palette),
+                  _MallChannel.storage => _buildStorageChannel(state, palette),
                   _MallChannel.props ||
                   _MallChannel.games =>
                     _buildUpcomingChannel(_channel, palette),

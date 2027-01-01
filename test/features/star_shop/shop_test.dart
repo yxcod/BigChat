@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_base/app/theme/app_theme.dart';
 import 'package:flutter_base/features/chat_effects/domain/chat_effect_sticker.dart';
+import 'package:flutter_base/features/drive/drive.dart' show driveOverride;
 import 'package:flutter_base/features/points/points_api.dart';
 import 'package:flutter_base/features/star_shop/purchase_history_page.dart';
 import 'package:flutter_base/features/star_shop/shop.dart';
@@ -677,5 +678,148 @@ void main() {
     await t.tap(find.text('特效表情 (1)'));
     await t.pumpAndSettle();
     expect(find.text('特效表情 · 金龙腾云'), findsOneWidget);
+  });
+
+  testWidgets('云盘扩容下架时商城自动隐藏，上架后可在精选与专属频道直接星贝购买', (t) async {
+    t.view.physicalSize = const Size(320, 650);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    addTearDown(() => driveOverride = null);
+
+    GlobalUtil().userName = 'tester';
+    var balance = 1000;
+    var extraGB = 0;
+    var buyCalls = 0;
+    var listed = false;
+
+    Map<String, dynamic> driveSnapshot() => {
+      'code': 100,
+      'balance': balance,
+      'extraGB': extraGB,
+      'maxExtraGB': 200,
+      'quota': (5 + extraGB) * 1024 * 1024 * 1024,
+      'products': listed
+          ? [
+              {
+                'sku': 1,
+                'revision': 2,
+                'name': '轻享扩容包',
+                'gb': 10,
+                'price': 120,
+                'listed': true,
+              },
+              {
+                'sku': 2,
+                'revision': 1,
+                'name': '畅存扩容包',
+                'gb': 50,
+                'price': 1200,
+                'listed': true,
+              },
+            ]
+          : <Map<String, dynamic>>[],
+    };
+
+    driveOverride = (req) async {
+      final op = req['op'] as String;
+      if (op == 'mallCapacityShop') {
+        return driveSnapshot();
+      }
+      if (op == 'mallCapacityBuy') {
+        expect(req['sku'], 1);
+        expect(req['revision'], 2);
+        expect(req['beforeGB'], 0);
+        expect(req['request'], matches(RegExp(r'^[0-9a-f]{64}$')));
+        buyCalls++;
+        balance -= 120;
+        extraGB += 10;
+        return driveSnapshot();
+      }
+      return {'code': 400};
+    };
+
+    Future<PointData> shopApi(PointData q) async => {
+      ...snapshot(),
+      'balance': balance,
+    };
+
+    // 1. All capacity packs off-shelf -> hidden from Star Shop
+    await t.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: StarShopPage(api: shopApi),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mall_tab_storage')), findsNothing);
+    expect(find.byKey(const ValueKey('mall_featured_drive_section')), findsNothing);
+
+    // 2. Admin lists capacity packs -> visible in Featured & Storage tab,
+    //    and works cleanly on narrow screen + 1.35x text scale
+    listed = true;
+    await t.pumpWidget(
+      MaterialApp(
+        theme: const ShopSkin([2, 2, 2, 2, 2]).apply(AppTheme.dark),
+        builder: (c, child) => MediaQuery(
+          data: MediaQuery.of(
+            c,
+          ).copyWith(textScaler: const TextScaler.linear(1.35)),
+          child: child!,
+        ),
+        home: StarShopPage(
+          key: const ValueKey('listed_shop'),
+          api: shopApi,
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('mall_tab_storage')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('mall_featured_drive_section')),
+      findsOneWidget,
+    );
+
+    // Switch to 云盘扩容 channel tab
+    final storageTab = find.byKey(const ValueKey('mall_tab_storage'));
+    await t.ensureVisible(storageTab);
+    await t.pumpAndSettle();
+    await t.tap(storageTab);
+    await t.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('mall_storage_channel')), findsOneWidget);
+    expect(find.text('5 GB'), findsOneWidget);
+    expect(find.text('轻享扩容包'), findsOneWidget);
+    expect(find.text('畅存扩容包'), findsOneWidget);
+
+    // Clicking insufficient pack (1200 > 1000) shows 星贝不足 and blocks purchase
+    final priceyBtn = find.byKey(const ValueKey('mall_drive_buy_2'));
+    await t.ensureVisible(priceyBtn);
+    await t.pumpAndSettle();
+    await t.tap(priceyBtn);
+    await t.pumpAndSettle();
+    expect(find.text('星贝不足'), findsWidgets);
+    await t.tap(find.text('取消'));
+    await t.pumpAndSettle();
+    expect(buyCalls, 0);
+
+    // Buy +10 GB pack (120 Star Shells)
+    final buyBtn = find.byKey(const ValueKey('mall_drive_buy_1'));
+    await t.ensureVisible(buyBtn);
+    await t.pumpAndSettle();
+    await t.tap(buyBtn);
+    await t.pumpAndSettle();
+    expect(find.text('确认购买云盘扩容'), findsOneWidget);
+    expect(find.textContaining('5 GB → 15 GB'), findsOneWidget);
+    await t.tap(find.text('确认支付 120 枚'));
+    await t.pumpAndSettle();
+
+    expect(buyCalls, 1);
+    expect(balance, 880);
+    expect(extraGB, 10);
+    expect(find.text('15 GB'), findsOneWidget);
+    expect(find.text('880 枚星贝'), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
 }
