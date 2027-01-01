@@ -202,6 +202,90 @@ class PeerOutfitCache {
     }
   }
 
+  /// Resolves the primary Star Shop suite ID from a 5-slot outfit array.
+  static int primarySuiteOf(List<int>? look) {
+    if (look == null || look.isEmpty) return 0;
+    for (final idx in const [0, 1, 3, 2, 4]) {
+      if (idx < look.length && look[idx] > 0) return look[idx];
+    }
+    return 0;
+  }
+
+  /// Batch-fetches active friends' equipped outfits in a single `scope: 'friends'`
+  /// round-trip when supported by the server, gracefully falling back to bounded
+  /// per-friend `peerStyles` lookups on older servers.
+  static Future<Map<String, List<int>>> fetchFriends(
+    Iterable<String> friendUserNames, {
+    bool forceRefresh = false,
+  }) async {
+    _ensureDiskLoaded();
+    final me = (GlobalUtil().userName ?? '').trim();
+    final targets = <String>{
+      for (final raw in friendUserNames)
+        if (raw.trim().isNotEmpty && raw.trim() != me) raw.trim(),
+    }.toList();
+    if (targets.isEmpty) return const {};
+
+    final hook = overrideLoader;
+    if (hook == null && (GlobalUtil().token ?? '').isNotEmpty) {
+      try {
+        final data = await requestPoints({
+          'op': 'peerStyles',
+          'scope': 'friends',
+        });
+        final rows = data['rows'];
+        if (rows is List) {
+          final returned = <String, List<int>>{};
+          for (final raw in rows) {
+            if (raw is! Map) continue;
+            final row = Map<String, dynamic>.from(raw);
+            final account = (row['account'] ?? '').toString().trim();
+            if (account.isEmpty) continue;
+            final parsed = parseRow(row);
+            remember(account, parsed);
+            returned[account] = parsed;
+          }
+          for (final u in targets) {
+            if (!returned.containsKey(u)) {
+              remember(u, emptyLook);
+              returned[u] = emptyLook;
+            }
+          }
+          return returned;
+        }
+      } catch (_) {
+        // Older server without scope=friends: fall through to bounded individual fetches.
+      }
+    }
+
+    final result = <String, List<int>>{};
+    final pending = <String>[];
+    for (final u in targets) {
+      final cached = peek(u);
+      if (cached != null) result[u] = cached;
+      if (forceRefresh || !_isFresh(u)) {
+        pending.add(u);
+      }
+    }
+    const maxBatch = 40;
+    const concurrency = 4;
+    final slice = pending.take(maxBatch).toList();
+    for (int i = 0; i < slice.length; i += concurrency) {
+      final chunk = slice.sublist(i, math.min(i + concurrency, slice.length));
+      final looks = await Future.wait([
+        for (final u in chunk)
+          fetch(u, forceRefresh: forceRefresh).catchError((_) => peek(u)),
+      ]);
+      for (int j = 0; j < chunk.length; j++) {
+        final look = looks[j];
+        if (look != null && look.length == 5) {
+          result[chunk[j]] = look;
+        }
+      }
+    }
+    return result;
+  }
+
   /// Best-effort bounded pre-navigation fetch so opening a friend's profile or
   /// Space right after they switched suites renders their NEW suite on Frame 1.
   static Future<List<int>?> prefetch(
@@ -1757,4 +1841,443 @@ void _drawSpaceHeart(Canvas canvas, double r, Color color) {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 0.85,
   );
+}
+
+// ============================================================================
+// Friend List Scheme A Suite Showcase (Rotating Luminous Frame + Micro-Particles
+// + Styled Gradient Nickname & Suite Badge)
+// ============================================================================
+
+String friendSuiteDisplayName(int suiteId) {
+  if (suiteId <= 0) return '';
+  final dynamicName = ShopCatalog.nameOf(suiteId).trim();
+  if (dynamicName.isNotEmpty) return dynamicName;
+  if (suiteId < suiteNames.length) return suiteNames[suiteId];
+  return '星品套装';
+}
+
+IconData friendSuiteMotifIcon(ShopAmbientMotif motif) => switch (motif) {
+  ShopAmbientMotif.oceanBubbles => Icons.water_drop_rounded,
+  ShopAmbientMotif.cosmicStars => Icons.auto_awesome_rounded,
+  ShopAmbientMotif.sakuraPetals => Icons.local_florist_rounded,
+  ShopAmbientMotif.quantumOrbit => Icons.bolt_rounded,
+  ShopAmbientMotif.silverAurora => Icons.flare_rounded,
+  ShopAmbientMotif.summerForest => Icons.eco_rounded,
+  ShopAmbientMotif.youthfulPrism => Icons.flutter_dash_rounded,
+  ShopAmbientMotif.none => Icons.auto_awesome_rounded,
+};
+
+/// Wraps a friend's avatar with a Scheme A rotating luminous sweep ring and
+/// their equipped Star Shop [DressedAvatar] ornament frame.
+class FriendSuiteAvatarFrame extends StatelessWidget {
+  const FriendSuiteAvatarFrame({
+    super.key,
+    required this.suiteId,
+    required this.frameStyle,
+    required this.cutoutColor,
+    required this.child,
+    this.pulse,
+  });
+
+  final int suiteId;
+  final int frameStyle;
+  final Color cutoutColor;
+  final Widget child;
+  final Animation<double>? pulse;
+
+  @override
+  Widget build(BuildContext context) {
+    final effectiveSuite = suiteId > 0 ? suiteId : frameStyle;
+    if (effectiveSuite <= 0) return child;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final spec = ShopSkin.suiteSpec(effectiveSuite);
+    final accent = spec.accent(dark);
+    final accentEnd = dark ? spec.accentEndDark : spec.accentEndLight;
+    final highlight = spec.highlight;
+    final effectiveFrame = frameStyle > 0 ? frameStyle : effectiveSuite;
+
+    Widget buildRing(double turn) {
+      return Stack(
+        alignment: Alignment.center,
+        clipBehavior: Clip.none,
+        children: [
+          Positioned.fill(
+            child: Transform.rotate(
+              angle: turn * math.pi * 2,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: SweepGradient(
+                    colors: [accent, highlight, accentEnd, accent],
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: accent.withValues(alpha: dark ? 0.36 : 0.26),
+                      blurRadius: 9,
+                      spreadRadius: 0.5,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(2.2),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: cutoutColor,
+                shape: BoxShape.circle,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(1.3),
+                child: DressedAvatar(style: effectiveFrame, child: child),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    if (pulse == null) return buildRing(0.18);
+    return AnimatedBuilder(
+      animation: pulse!,
+      builder: (_, _) => buildRing(pulse!.value),
+    );
+  }
+}
+
+/// Compact themed suite badge shown next to a friend's nickname.
+class FriendSuiteBadgePill extends StatelessWidget {
+  const FriendSuiteBadgePill({
+    super.key,
+    required this.suiteId,
+    required this.isDark,
+  });
+
+  final int suiteId;
+  final bool isDark;
+
+  @override
+  Widget build(BuildContext context) {
+    if (suiteId <= 0) return const SizedBox.shrink();
+    final spec = ShopSkin.suiteSpec(suiteId);
+    final accent = spec.accent(isDark);
+    final label = friendSuiteDisplayName(suiteId);
+    final fg = isDark ? spec.highlight : accent;
+    return Container(
+      key: ValueKey('friend_suite_badge_$suiteId'),
+      padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 2),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(999),
+        color: accent.withValues(alpha: isDark ? 0.22 : 0.12),
+        border: Border.all(
+          color: accent.withValues(alpha: isDark ? 0.42 : 0.26),
+          width: 0.85,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(friendSuiteMotifIcon(spec.ambientMotif), size: 10.5, color: fg),
+          const SizedBox(width: 3),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: fg,
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                height: 1.1,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Gradient-styled friend nickname harmonized with their equipped Star Shop suite.
+class FriendSuiteNameText extends StatelessWidget {
+  const FriendSuiteNameText({
+    super.key,
+    required this.name,
+    required this.suiteId,
+    required this.isDark,
+    this.fontSize = 16,
+  });
+
+  final String name;
+  final int suiteId;
+  final bool isDark;
+  final double fontSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final spec = ShopSkin.suiteSpec(suiteId);
+    final start = isDark ? spec.highlight : spec.accentLight;
+    final end = isDark ? spec.accentDark : spec.accentEndLight;
+    final letterSpacing = spec.ambientMotif == ShopAmbientMotif.quantumOrbit
+        ? 0.45
+        : null;
+    return ShaderMask(
+      blendMode: BlendMode.srcIn,
+      shaderCallback: (bounds) => LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: [start, end],
+      ).createShader(bounds),
+      child: Text(
+        name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: fontSize,
+          fontWeight: FontWeight.w700,
+          letterSpacing: letterSpacing,
+        ),
+      ),
+    );
+  }
+}
+
+/// Scheme A lightweight right-side ambient motif particle overlay driven by a
+/// single shared [Animation<double>] across the entire friend list.
+class FriendSuiteRowFxOverlay extends StatelessWidget {
+  const FriendSuiteRowFxOverlay({
+    super.key,
+    required this.suiteId,
+    required this.seed,
+    required this.isDark,
+    this.pulse,
+  });
+
+  final int suiteId;
+  final int seed;
+  final bool isDark;
+  final Animation<double>? pulse;
+
+  @override
+  Widget build(BuildContext context) {
+    if (suiteId <= 0) return const SizedBox.shrink();
+    final spec = ShopSkin.suiteSpec(suiteId);
+    Widget paintWith(double phase) => RepaintBoundary(
+      child: CustomPaint(
+        key: ValueKey('friend_suite_fx_$suiteId'),
+        painter: _FriendSuiteParticlesPainter(
+          spec: spec,
+          phase: phase,
+          seed: seed,
+          isDark: isDark,
+        ),
+        child: const SizedBox.expand(),
+      ),
+    );
+    if (pulse == null) return paintWith(0.32);
+    return AnimatedBuilder(
+      animation: pulse!,
+      builder: (_, _) => paintWith(pulse!.value),
+    );
+  }
+}
+
+class _FriendSuiteParticlesPainter extends CustomPainter {
+  const _FriendSuiteParticlesPainter({
+    required this.spec,
+    required this.phase,
+    required this.seed,
+    required this.isDark,
+  });
+
+  final ShopSuiteSpec spec;
+  final double phase;
+  final int seed;
+  final bool isDark;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final w = size.width;
+    final h = size.height;
+    final accent = spec.accent(isDark);
+    final accentEnd = isDark ? spec.accentEndDark : spec.accentEndLight;
+    final highlight = spec.highlight;
+    final rect = Offset.zero & size;
+
+    // Right-side soft theme shimmer mist (alpha-0 matching color avoids Impeller dark fringe).
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          stops: const [0.38, 0.78, 1.0],
+          colors: [
+            accent.withValues(alpha: 0),
+            accent.withValues(alpha: isDark ? 0.08 : 0.05),
+            accentEnd.withValues(alpha: isDark ? 0.16 : 0.11),
+          ],
+        ).createShader(rect),
+    );
+
+    final motif = spec.ambientMotif;
+    final t = phase * math.pi * 2;
+
+    if (motif == ShopAmbientMotif.silverAurora) {
+      // Gentle translucent diagonal aurora band on right side
+      final bandX = w * (0.58 + 0.18 * math.sin(t + seed));
+      canvas.save();
+      canvas.translate(bandX, h * 0.5);
+      canvas.rotate(-0.42);
+      final bandRect = Rect.fromCenter(
+        center: Offset.zero,
+        width: w * 0.24,
+        height: h * 1.6,
+      );
+      canvas.drawRect(
+        bandRect,
+        Paint()
+          ..shader = LinearGradient(
+            colors: [
+              highlight.withValues(alpha: 0),
+              highlight.withValues(alpha: isDark ? 0.16 : 0.22),
+              highlight.withValues(alpha: 0),
+            ],
+          ).createShader(bandRect),
+      );
+      canvas.restore();
+    }
+
+    // 5 gentle motif micro-particles drifting across the right half
+    for (int i = 0; i < 5; i++) {
+      final speed = 1 + (i % 2);
+      final p = (phase * speed + i * 0.21 + (seed % 19) * 0.053) % 1.0;
+      final fade = math.sin(p * math.pi).clamp(0.0, 1.0);
+      final alpha = fade * (isDark ? 0.72 : 0.60);
+      if (alpha <= 0.02) continue;
+
+      final xFrac = 0.54 + (((i * 37 + seed * 13).abs() % 42) / 100.0);
+      final px = w * xFrac + math.sin(t + i * 1.7 + seed) * 6.5;
+      final pyUp = h * (0.94 - p * 0.88);
+      final pyDown = h * (0.06 + p * 0.88);
+      final tone = i.isEven ? accent : accentEnd;
+
+      switch (motif) {
+        case ShopAmbientMotif.oceanBubbles:
+          final r = 2.8 + (i % 3) * 1.25;
+          canvas.drawCircle(
+            Offset(px, pyUp),
+            r,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.15
+              ..color = Color.lerp(
+                tone,
+                Colors.white,
+                isDark ? 0.35 : 0.15,
+              )!.withValues(alpha: alpha),
+          );
+          canvas.drawCircle(
+            Offset(px - r * 0.3, pyUp - r * 0.3),
+            r * 0.26,
+            Paint()..color = Colors.white.withValues(alpha: alpha * 0.9),
+          );
+        case ShopAmbientMotif.sakuraPetals:
+          final r = 4.2 + (i % 2) * 1.4;
+          canvas.save();
+          canvas.translate(px - p * 12, pyDown);
+          canvas.rotate(t * 0.6 + i * 1.1);
+          final path = Path()
+            ..moveTo(0, -r)
+            ..cubicTo(r * 0.72, -r * 0.42, r * 0.65, r * 0.55, 0, r)
+            ..cubicTo(-r * 0.65, r * 0.55, -r * 0.72, -r * 0.42, 0, -r)
+            ..close();
+          canvas.drawPath(
+            path,
+            Paint()..color = tone.withValues(alpha: alpha),
+          );
+          canvas.restore();
+        case ShopAmbientMotif.quantumOrbit:
+          final barX = w * (0.54 + p * 0.42);
+          final barY = h * (0.18 + i * 0.16);
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              Rect.fromLTWH(barX, barY, 12 + (i % 2) * 6.0, 1.8),
+              const Radius.circular(2),
+            ),
+            Paint()..color = tone.withValues(alpha: alpha),
+          );
+        case ShopAmbientMotif.summerForest:
+          final r = 2.6 + (i % 2) * 1.1;
+          canvas.drawCircle(
+            Offset(px, pyUp),
+            r * 2.1,
+            Paint()
+              ..color = highlight.withValues(alpha: alpha * 0.36)
+              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3.5),
+          );
+          canvas.drawCircle(
+            Offset(px, pyUp),
+            r * 0.7,
+            Paint()
+              ..color = Color.lerp(highlight, Colors.white, 0.5)!.withValues(
+                alpha: alpha,
+              ),
+          );
+        case ShopAmbientMotif.youthfulPrism:
+          if (i.isEven) {
+            final flap = 0.55 + 0.45 * math.sin(t * 3.0 + i * 1.8).abs();
+            final r = 4.6 + (i % 2) * 1.1;
+            canvas.save();
+            canvas.translate(px, pyUp);
+            canvas.scale(flap, 1.0);
+            _drawCrystalButterfly(
+              canvas,
+              r,
+              tone.withValues(alpha: alpha * 0.85),
+              Colors.white.withValues(alpha: alpha * 0.55),
+            );
+            canvas.restore();
+          } else {
+            _paintMiniStar4(
+              canvas,
+              Offset(px, pyUp),
+              3.8 + (i % 2) * 1.1,
+              (isDark ? highlight : accentEnd).withValues(alpha: alpha),
+            );
+          }
+        case ShopAmbientMotif.cosmicStars:
+        case ShopAmbientMotif.silverAurora:
+        case ShopAmbientMotif.none:
+          final twinkle = 0.55 + 0.45 * math.sin(t * 2.0 + i * 1.5);
+          _paintMiniStar4(
+            canvas,
+            Offset(px, pyUp),
+            (3.4 + (i % 2) * 1.5) * twinkle,
+            (isDark ? highlight : tone).withValues(alpha: alpha),
+          );
+      }
+    }
+  }
+
+  void _paintMiniStar4(Canvas canvas, Offset c, double r, Color color) {
+    final path = Path()
+      ..moveTo(c.dx, c.dy - r)
+      ..quadraticBezierTo(c.dx, c.dy, c.dx + r * 0.82, c.dy)
+      ..quadraticBezierTo(c.dx, c.dy, c.dx, c.dy + r)
+      ..quadraticBezierTo(c.dx, c.dy, c.dx - r * 0.82, c.dy)
+      ..quadraticBezierTo(c.dx, c.dy, c.dx, c.dy - r)
+      ..close();
+    canvas.drawPath(path, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_FriendSuiteParticlesPainter old) =>
+      old.phase != phase ||
+      old.spec.id != spec.id ||
+      old.isDark != isDark ||
+      old.seed != seed;
 }

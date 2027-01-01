@@ -1,6 +1,9 @@
+import '../../app/theme/app_effects_controller.dart';
 import '../../features/star_shop/skin.dart';
 import '../../features/star_shop/space_theme_fx.dart';
 import '../../features/star_shop/themed_icons.dart';
+import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'dart:async';
@@ -51,9 +54,14 @@ class Friendspage extends StatefulWidget {
 }
 
 class _FriendsPage extends State<Friendspage>
-    with AutomaticKeepAliveClientMixin {
+    with AutomaticKeepAliveClientMixin, TickerProviderStateMixin {
   List<Friend> friends = [];
   Map<String, String> previousAvatars = {};
+  Map<String, List<int>> _friendOutfits = {};
+  late final AnimationController _suiteFxTicker = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 12),
+  );
   Timer? _pollingTimer;
   WebSocketMessageSubscription? _presenceSubscription;
   WebSocketStatusSubscription? _webSocketStatusSubscription;
@@ -66,6 +74,72 @@ class _FriendsPage extends State<Friendspage>
   final ScrollController _friendScrollController = ScrollController();
   String _searchQuery = '';
   bool _isRefreshing = false;
+  bool _syncingOutfits = false;
+
+  bool get _isFlutterTestEnv {
+    if (kIsWeb) return false;
+    try {
+      return Platform.environment['FLUTTER_TEST'] == 'true';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  List<int>? _outfitOf(String userName) =>
+      _friendOutfits[userName] ?? PeerOutfitCache.peek(userName);
+
+  Animation<double>? get _activeSuitePulse {
+    if (_isFlutterTestEnv || !AppEffectsController.instance.enabled) {
+      return null;
+    }
+    if (MediaQuery.disableAnimationsOf(context)) return null;
+    return _suiteFxTicker;
+  }
+
+  void _hydrateFriendOutfits() {
+    final next = <String, List<int>>{};
+    for (final f in friends) {
+      final cached = PeerOutfitCache.peek(f.userName);
+      if (cached != null) next[f.userName] = cached;
+    }
+    _friendOutfits = next;
+  }
+
+  void _syncSuiteFxTicker() {
+    if (!mounted) return;
+    final hasAnySuite = friends.any(
+      (f) => PeerOutfitCache.primarySuiteOf(_outfitOf(f.userName)) > 0,
+    );
+    final allow =
+        hasAnySuite &&
+        !_isFlutterTestEnv &&
+        AppEffectsController.instance.enabled &&
+        !MediaQuery.disableAnimationsOf(context);
+    if (allow && !_suiteFxTicker.isAnimating) {
+      _suiteFxTicker.repeat();
+    } else if (!allow && _suiteFxTicker.isAnimating) {
+      _suiteFxTicker.stop();
+    }
+  }
+
+  Future<void> _syncFriendOutfits({bool forceRefresh = false}) async {
+    if (_syncingOutfits || friends.isEmpty) return;
+    _syncingOutfits = true;
+    try {
+      final fetched = await PeerOutfitCache.fetchFriends([
+        for (final f in friends) f.userName,
+      ], forceRefresh: forceRefresh);
+      if (!mounted) return;
+      if (fetched.isNotEmpty) {
+        setState(() {
+          _friendOutfits = {..._friendOutfits, ...fetched};
+        });
+      }
+      _syncSuiteFxTicker();
+    } finally {
+      _syncingOutfits = false;
+    }
+  }
 
   static const _alphabetIndex = <String>[
     '↑',
@@ -107,6 +181,8 @@ class _FriendsPage extends State<Friendspage>
     friends = widget.friendListDate.isNotEmpty
         ? List<Friend>.from(widget.friendListDate)
         : _friendsFromUserInfo(_globalUtil.userInfoModel);
+    _hydrateFriendOutfits();
+    AppEffectsController.instance.addListener(_syncSuiteFxTicker);
     if (!widget.autoRefresh) return;
     final webSocketManager = WebSocketManager();
     _presenceSubscription = webSocketManager.addMessageListener(
@@ -118,7 +194,14 @@ class _FriendsPage extends State<Friendspage>
         _refreshFriends();
       }
     });
+    unawaited(_syncFriendOutfits());
     unawaited(_initializeRequestNotices());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncSuiteFxTicker();
   }
 
   Future<void> _initializeRequestNotices() async {
@@ -138,6 +221,8 @@ class _FriendsPage extends State<Friendspage>
 
   @override
   void dispose() {
+    AppEffectsController.instance.removeListener(_syncSuiteFxTicker);
+    _suiteFxTicker.dispose();
     _pollingTimer?.cancel();
     _presenceSubscription?.cancel();
     _webSocketStatusSubscription?.cancel();
@@ -190,7 +275,11 @@ class _FriendsPage extends State<Friendspage>
     }
     _isRefreshing = true;
     try {
-      await Future.wait([_fetchFriendList(), _fetchFriendRequests()]);
+      await Future.wait([
+        _fetchFriendList(),
+        _fetchFriendRequests(),
+        _syncFriendOutfits(),
+      ]);
     } finally {
       _isRefreshing = false;
     }
@@ -249,7 +338,9 @@ class _FriendsPage extends State<Friendspage>
           _globalUtil.userInfoModel = userInfo;
           setState(() {
             friends = _friendsFromUserInfo(userInfo);
+            _hydrateFriendOutfits();
           });
+          _syncSuiteFxTicker();
         }
       }
     } catch (e) {
@@ -403,6 +494,8 @@ class _FriendsPage extends State<Friendspage>
     Friend friend, {
     required double radius,
     required _FriendsPalette palette,
+    int suiteId = 0,
+    int frameStyle = 0,
   }) {
     final isDefault = UserAvatar.isDefault(friend.avatar);
     final glyph = _avatarGlyph(friend);
@@ -419,9 +512,26 @@ class _FriendsPage extends State<Friendspage>
       [Color(0xFF1D3A26), Color(0xFF142A1C)],
       [Color(0xFF19372E), Color(0xFF122721)],
     ];
-    final colors = palette.isDark
-        ? darkPalettes[gradIndex]
-        : lightPalettes[gradIndex];
+    final hasSuite = suiteId > 0 || frameStyle > 0;
+    final spec = hasSuite
+        ? ShopSkin.suiteSpec(suiteId > 0 ? suiteId : frameStyle)
+        : null;
+    final colors = spec != null
+        ? [
+            Color.lerp(
+              spec.accent(palette.isDark),
+              palette.isDark ? Colors.black : Colors.white,
+              palette.isDark ? 0.52 : 0.72,
+            )!,
+            Color.lerp(
+              palette.isDark ? spec.accentEndDark : spec.accentEndLight,
+              palette.isDark ? Colors.black : Colors.white,
+              palette.isDark ? 0.45 : 0.62,
+            )!,
+          ]
+        : (palette.isDark
+              ? darkPalettes[gradIndex]
+              : lightPalettes[gradIndex]);
 
     final core = isDefault
         ? Container(
@@ -435,9 +545,11 @@ class _FriendsPage extends State<Friendspage>
                 colors: colors,
               ),
               border: Border.all(
-                color: palette.isDark
-                    ? const Color(0x336EE7B7)
-                    : const Color(0x2E10B981),
+                color: spec != null
+                    ? spec.accent(palette.isDark).withValues(alpha: 0.30)
+                    : (palette.isDark
+                          ? const Color(0x336EE7B7)
+                          : const Color(0x2E10B981)),
                 width: 0.8,
               ),
             ),
@@ -446,24 +558,44 @@ class _FriendsPage extends State<Friendspage>
                 ? Icon(
                     Icons.person_rounded,
                     size: radius * 1.12,
-                    color: palette.isDark
-                        ? const Color(0xFF6EE7B7)
-                        : const Color(0xFF0F766E),
+                    color: spec != null
+                        ? (palette.isDark
+                              ? spec.highlight
+                              : spec.accent(false))
+                        : (palette.isDark
+                              ? const Color(0xFF6EE7B7)
+                              : const Color(0xFF0F766E)),
                   )
                 : CustomPaint(
                     size: Size.square(radius * 2),
                     painter: _AvatarGlyphPainter(
                       glyph: glyph,
-                      color: palette.isDark
-                          ? const Color(0xFFD1FAE5)
-                          : const Color(0xFF065F46),
+                      color: spec != null
+                          ? (palette.isDark
+                                ? spec.highlight
+                                : Color.lerp(
+                                    spec.accent(false),
+                                    Colors.black,
+                                    0.32,
+                                  )!)
+                          : (palette.isDark
+                                ? const Color(0xFFD1FAE5)
+                                : const Color(0xFF065F46)),
                       fontSize: radius * 0.72,
                     ),
                   ),
           )
         : UserAvatar(imageUrl: friend.avatar, radius: radius);
 
-    final framed = friend.isOnline
+    final framed = hasSuite
+        ? FriendSuiteAvatarFrame(
+            suiteId: suiteId,
+            frameStyle: frameStyle,
+            cutoutColor: palette.cardBg,
+            pulse: _activeSuitePulse,
+            child: core,
+          )
+        : friend.isOnline
         ? Container(
             padding: const EdgeInsets.all(2),
             decoration: const BoxDecoration(
@@ -495,8 +627,8 @@ class _FriendsPage extends State<Friendspage>
         framed,
         if (friend.isOnline)
           Positioned(
-            bottom: 0,
-            right: -1,
+            bottom: hasSuite ? -1 : 0,
+            right: hasSuite ? -1 : -1,
             child: Container(
               width: 11,
               height: 11,
@@ -524,156 +656,265 @@ class _FriendsPage extends State<Friendspage>
     final hasDistinctNickname =
         friend.nickName.isNotEmpty &&
         friend.nickName.trim() != friend.name.trim();
+    final look = _outfitOf(friend.userName);
+    final suiteId = PeerOutfitCache.primarySuiteOf(look);
+    final frameStyle = (look != null && look.length >= 4 && look[3] > 0)
+        ? look[3]
+        : suiteId;
+    final hasSuite = suiteId > 0;
+    final spec = hasSuite ? ShopSkin.suiteSpec(suiteId) : null;
+    final suiteAccent = spec?.accent(palette.isDark);
+    final suiteEnd = spec == null
+        ? null
+        : (palette.isDark ? spec.accentEndDark : spec.accentEndLight);
+    final cardDecoration = hasSuite
+        ? BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: [
+                Color.alphaBlend(
+                  suiteAccent!.withValues(alpha: palette.isDark ? 0.14 : 0.08),
+                  palette.glassCardBg,
+                ),
+                Color.alphaBlend(
+                  suiteEnd!.withValues(alpha: palette.isDark ? 0.10 : 0.06),
+                  palette.glassCardBg,
+                ),
+              ],
+            ),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: suiteAccent.withValues(
+                alpha: palette.isDark ? 0.36 : 0.28,
+              ),
+              width: 1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: suiteAccent.withValues(
+                  alpha: palette.isDark ? 0.18 : 0.12,
+                ),
+                blurRadius: 16,
+                offset: const Offset(0, 5),
+              ),
+            ],
+          )
+        : BoxDecoration(
+            color: palette.glassCardBg,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: palette.glassCardBorder, width: 1),
+            boxShadow: [
+              BoxShadow(
+                color: palette.glassShadow,
+                blurRadius: 18,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          );
+
     return Container(
-      decoration: BoxDecoration(
-        color: palette.glassCardBg,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: palette.glassCardBorder, width: 1),
-        boxShadow: [
-          BoxShadow(
-            color: palette.glassShadow,
-            blurRadius: 18,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(18),
-          onTap: () => _openFriendDetail(friend),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 72),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-              child: Row(
-                children: [
-                  _buildFriendAvatar(friend, radius: 24, palette: palette),
-                  const SizedBox(width: 13),
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
+      key: hasSuite ? ValueKey('friend_suite_card_${friend.userName}') : null,
+      decoration: cardDecoration,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(17.5),
+        child: Stack(
+          children: [
+            if (hasSuite)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: FriendSuiteRowFxOverlay(
+                    suiteId: suiteId,
+                    seed: friend.userName.hashCode,
+                    isDark: palette.isDark,
+                    pulse: _activeSuitePulse,
+                  ),
+                ),
+              ),
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(18),
+                onTap: () => _openFriendDetail(friend),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 72),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 11,
+                    ),
+                    child: Row(
                       children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: isSearching
-                                  ? _buildHighlightedText(
-                                      friend.name,
-                                      normalStyle: TextStyle(
-                                        color: palette.textPrimary,
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    )
-                                  : Text(
-                                      friend.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: palette.textPrimary,
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w600,
+                        _buildFriendAvatar(
+                          friend,
+                          radius: 24,
+                          palette: palette,
+                          suiteId: suiteId,
+                          frameStyle: frameStyle,
+                        ),
+                        const SizedBox(width: 13),
+                        Expanded(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Flexible(
+                                    child: isSearching
+                                        ? _buildHighlightedText(
+                                            friend.name,
+                                            normalStyle: TextStyle(
+                                              color: hasSuite
+                                                  ? suiteAccent
+                                                  : palette.textPrimary,
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          )
+                                        : hasSuite
+                                        ? FriendSuiteNameText(
+                                            name: friend.name,
+                                            suiteId: suiteId,
+                                            isDark: palette.isDark,
+                                          )
+                                        : Text(
+                                            friend.name,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: palette.textPrimary,
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                  ),
+                                  if (hasSuite) ...[
+                                    const SizedBox(width: 5),
+                                    Flexible(
+                                      child: FriendSuiteBadgePill(
+                                        suiteId: suiteId,
+                                        isDark: palette.isDark,
                                       ),
                                     ),
-                            ),
-                            if (friend.isOnline) ...[
-                              const SizedBox(width: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6.5,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: palette.onlineChipBg,
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  '在线',
+                                  ],
+                                  if (friend.isOnline) ...[
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6.5,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: palette.onlineChipBg,
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        '在线',
+                                        style: TextStyle(
+                                          color: palette.onlineChipFg,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          height: 1.1,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              const SizedBox(height: 5),
+                              if (isSearching && hasDistinctNickname)
+                                Row(
+                                  children: [
+                                    Text(
+                                      '昵称：',
+                                      style: TextStyle(
+                                        color: palette.textSecondary,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                    Expanded(
+                                      child: _buildHighlightedText(
+                                        friend.nickName,
+                                        normalStyle: TextStyle(
+                                          color: palette.textSecondary,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              else
+                                Text(
+                                  friend.signature.trim().isEmpty
+                                      ? '这个人很安静，暂时没有个性签名'
+                                      : friend.signature,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    color: palette.onlineChipFg,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    height: 1.1,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                        const SizedBox(height: 5),
-                        if (isSearching && hasDistinctNickname)
-                          Row(
-                            children: [
-                              Text(
-                                '昵称：',
-                                style: TextStyle(
-                                  color: palette.textSecondary,
-                                  fontSize: 13,
-                                ),
-                              ),
-                              Expanded(
-                                child: _buildHighlightedText(
-                                  friend.nickName,
-                                  normalStyle: TextStyle(
-                                    color: palette.textSecondary,
+                                    color: hasSuite
+                                        ? Color.lerp(
+                                            palette.textSecondary,
+                                            suiteAccent,
+                                            palette.isDark ? 0.28 : 0.24,
+                                          )
+                                        : palette.textSecondary,
                                     fontSize: 13,
+                                    fontWeight: hasSuite
+                                        ? FontWeight.w500
+                                        : FontWeight.normal,
                                   ),
                                 ),
-                              ),
                             ],
-                          )
-                        else
-                          Text(
-                            friend.signature.trim().isEmpty
-                                ? '这个人很安静，暂时没有个性签名'
-                                : friend.signature,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: palette.textSecondary,
-                              fontSize: 13,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Tooltip(
+                          message: '发消息',
+                          child: Material(
+                            color: hasSuite
+                                ? suiteAccent!.withValues(
+                                    alpha: palette.isDark ? 0.22 : 0.12,
+                                  )
+                                : palette.chatBtnBg,
+                            shape: const CircleBorder(),
+                            child: InkWell(
+                              customBorder: const CircleBorder(),
+                              onTap: () => _openDirectChat(friend),
+                              child: SizedBox(
+                                width: 38,
+                                height: 38,
+                                child: Center(
+                                  child: ShopSkin.of(context).suite != 0
+                                      ? ShopThemedIcon(
+                                          kind: ShopThemedIconKind.chat,
+                                          fallback:
+                                              Icons.chat_bubble_outline_rounded,
+                                          color: hasSuite
+                                              ? suiteAccent!
+                                              : palette.accentIcon,
+                                          size: 20,
+                                        )
+                                      : CustomPaint(
+                                          size: const Size.square(19),
+                                          painter: _SoftChatBubblePainter(
+                                            color: hasSuite
+                                                ? suiteAccent!
+                                                : palette.accentIcon,
+                                          ),
+                                        ),
+                                ),
+                              ),
                             ),
                           ),
+                        ),
                       ],
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Tooltip(
-                    message: '发消息',
-                    child: Material(
-                      color: palette.chatBtnBg,
-                      shape: const CircleBorder(),
-                      child: InkWell(
-                        customBorder: const CircleBorder(),
-                        onTap: () => _openDirectChat(friend),
-                        child: SizedBox(
-                          width: 38,
-                          height: 38,
-                          child: Center(
-                            child: ShopSkin.of(context).suite != 0
-                                ? ShopThemedIcon(
-                                    kind: ShopThemedIconKind.chat,
-                                    fallback: Icons.chat_bubble_outline_rounded,
-                                    color: palette.accentIcon,
-                                    size: 20,
-                                  )
-                                : CustomPaint(
-                                    size: const Size.square(19),
-                                    painter: _SoftChatBubblePainter(
-                                      color: palette.accentIcon,
-                                    ),
-                                  ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
-          ),
+          ],
         ),
       ),
     );
