@@ -92,6 +92,265 @@ class _WheelPreview extends StatelessWidget {
   }
 }
 
+const _truthBadgeColors = <Color>[
+  Color(0xFFF43F5E),
+  Color(0xFFEC4899),
+  Color(0xFFA855F7),
+  Color(0xFF6366F1),
+  Color(0xFF3B82F6),
+  Color(0xFF10B981),
+  Color(0xFFF59E0B),
+  Color(0xFFEF4444),
+  Color(0xFF06B6D4),
+  Color(0xFF8B5CF6),
+  Color(0xFFFB923C),
+  Color(0xFFD946EF),
+];
+
+Color _truthCardColor(int index) =>
+    _truthBadgeColors[index % _truthBadgeColors.length];
+
+class _TruthDeckPreview extends StatelessWidget {
+  const _TruthDeckPreview({
+    required this.mode,
+    required this.options,
+    required this.previewIndex,
+    this.onTapCard,
+  });
+
+  final String mode;
+  final List<String> options;
+  final int previewIndex;
+  final VoidCallback? onTapCard;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = JadeGlassPalette.of(context);
+    final isDare = mode == '大冒险';
+    final grad = isDare
+        ? const [Color(0xFFF59E0B), Color(0xFFF97316), Color(0xFFE11D48)]
+        : const [Color(0xFFE11D48), Color(0xFFC026D3), Color(0xFF7C3AED)];
+    final backLeft = isDare
+        ? const [Color(0xFFFDE68A), Color(0xFFFDBA74)]
+        : const [Color(0xFFFBCFE8), Color(0xFFDDD6FE)];
+    final backRight = isDare
+        ? const [Color(0xFFFED7AA), Color(0xFFFDA4AF)]
+        : const [Color(0xFFFDA4AF), Color(0xFFC4B5FD)];
+    final count = options.length;
+    final safeIdx = count == 0 ? 0 : previewIndex % count;
+    final snippet = count > 0 ? options[safeIdx] : '';
+
+    return SizedBox(
+      height: 122,
+      child: Center(
+        child: Stack(
+          alignment: Alignment.center,
+          clipBehavior: Clip.none,
+          children: [
+            if (count >= 2)
+              Transform.translate(
+                offset: const Offset(-10, 4),
+                child: Transform.rotate(
+                  angle: -0.09,
+                  child: Container(
+                    width: 224,
+                    height: 92,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(18),
+                      gradient: LinearGradient(colors: backLeft),
+                      boxShadow: [
+                        BoxShadow(
+                          color: grad.first.withValues(
+                            alpha: p.isDark ? 0.22 : 0.12,
+                          ),
+                          blurRadius: 10,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            if (count >= 1)
+              Transform.translate(
+                offset: const Offset(10, 3),
+                child: Transform.rotate(
+                  angle: 0.08,
+                  child: Container(
+                    width: 224,
+                    height: 92,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(18),
+                      gradient: LinearGradient(colors: backRight),
+                    ),
+                  ),
+                ),
+              ),
+            Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(18),
+              child: InkWell(
+                key: const ValueKey('truth_deck_card'),
+                borderRadius: BorderRadius.circular(18),
+                onTap: count > 1 ? onTapCard : null,
+                child: Ink(
+                  width: 248,
+                  height: 102,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(18),
+                    gradient: count > 0
+                        ? LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: grad,
+                          )
+                        : null,
+                    color: count > 0 ? null : p.softChipBg,
+                    border: Border.all(
+                      color: count > 0
+                          ? Colors.white.withValues(alpha: 0.42)
+                          : p.softChipBorder,
+                      width: 1.2,
+                    ),
+                    boxShadow: count > 0
+                        ? [
+                            BoxShadow(
+                              color: grad[1].withValues(
+                                alpha: p.isDark ? 0.40 : 0.30,
+                              ),
+                              blurRadius: 18,
+                              offset: const Offset(0, 8),
+                            ),
+                          ]
+                        : null,
+                  ),
+                  child: Stack(
+                    children: [
+                      if (count > 0)
+                        Positioned(
+                          right: -20,
+                          top: -20,
+                          child: Container(
+                            width: 82,
+                            height: 82,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: RadialGradient(
+                                colors: [
+                                  Colors.white.withValues(alpha: 0.30),
+                                  Colors.white.withValues(alpha: 0),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
+                        child: count > 0
+                            ? Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          isDare
+                                              ? '⚡ DARE CARD'
+                                              : '✦ TRUTH CARD',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: Colors.white.withValues(
+                                              alpha: 0.92,
+                                            ),
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: 0.6,
+                                          ),
+                                        ),
+                                      ),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 7,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white.withValues(
+                                            alpha: 0.20,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            999,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          '随机抽 1 张',
+                                          style: TextStyle(
+                                            color: Colors.white.withValues(
+                                              alpha: 0.96,
+                                            ),
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  Text(
+                                    '「$snippet」',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      height: 1.34,
+                                      shadows: [
+                                        Shadow(
+                                          color: Color(0x40000000),
+                                          blurRadius: 4,
+                                          offset: Offset(0, 1),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : Center(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.style_outlined,
+                                      color: p.textSecondary,
+                                      size: 22,
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      '请至少添加 2 张$mode牌',
+                                      style: TextStyle(
+                                        color: p.textSecondary,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _WheelPreviewPainter extends CustomPainter {
   _WheelPreviewPainter({
     required this.options,
