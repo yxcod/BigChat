@@ -30,12 +30,39 @@ const _tools = {
   'search': ('消息搜索', Icons.manage_search_rounded),
   'marks': ('置顶与精华', Icons.bookmarks_rounded),
   'rank': ('签到与荣誉', Icons.workspace_premium_rounded),
+  'games': ('群游戏记录', Icons.history_rounded),
   'dice': ('掷骰子', Icons.casino_rounded),
   'wheel': ('幸运转盘', Icons.donut_large_rounded),
   'truth': ('真心话大冒险', Icons.style_rounded),
   'draw': ('你画我猜', Icons.draw_rounded),
 };
+const _toolKeys = ['poll', 'chain', 'notice', 'search', 'marks', 'rank'];
 const _games = ['dice', 'wheel', 'truth', 'draw'];
+const _toolSubtitles = {
+  'poll': '单选/匿名',
+  'chain': '报名统计',
+  'notice': '已读确认',
+  'search': '按人/日期',
+  'marks': '重要沉淀',
+  'rank': '成长活跃',
+  'dice': '随机拼手气',
+  'wheel': '聚餐/抽签',
+  'truth': '聚会破冰',
+  'draw': '5分钟猜词',
+};
+const _toolGradients = <String, List<Color>>{
+  'poll': [Color(0xFF10B981), Color(0xFF059669)],
+  'chain': [Color(0xFF0EA5E9), Color(0xFF2563EB)],
+  'notice': [Color(0xFFF59E0B), Color(0xFFEA580C)],
+  'search': [Color(0xFF6366F1), Color(0xFF4F46E5)],
+  'marks': [Color(0xFFEC4899), Color(0xFFDB2777)],
+  'rank': [Color(0xFF8B5CF6), Color(0xFF7C3AED)],
+  'games': [Color(0xFF3B82F6), Color(0xFF6366F1)],
+  'dice': [Color(0xFF0EA5E9), Color(0xFF2563EB)],
+  'wheel': [Color(0xFFF59E0B), Color(0xFFE11D48)],
+  'truth': [Color(0xFF8B5CF6), Color(0xFFEC4899)],
+  'draw': [Color(0xFF10B981), Color(0xFF0D9488)],
+};
 const _types = ['全部', '文字', '图片', '语音', '视频', '文件'];
 String _date(dynamic ms) => DateFormat(
   'MM月dd日 HH:mm',
@@ -132,6 +159,11 @@ class CircleChat extends StatefulWidget {
   final String? peer;
   final Widget child;
   final ValueChanged<String>? announce;
+  static Future<void> openOf(BuildContext context, [Data? item]) async {
+    final state = context.findAncestorStateOfType<_Chat>();
+    if (state != null) await state.open(item);
+  }
+
   @override
   State<CircleChat> createState() => _Chat();
 }
@@ -512,46 +544,115 @@ Widget? circleInvite(BuildContext context, Message message) {
   if (match == null || chat == null) return null;
   final id = int.parse(match[1]!);
   final p = JadeGlassPalette.of(context);
+  final spec = ShopSkin.of(context).spec;
+  final accent = spec.accent(p.isDark);
+  final accentEnd = p.isDark ? spec.accentEndDark : spec.accentEndLight;
+  final raw = match[2]!.trim();
+  final sep = raw.indexOf(' · ');
+  final tag = sep > 0 ? raw.substring(0, sep).trim() : '群互动';
+  final headline = sep > 0 ? raw.substring(sep + 3).trim() : raw;
   return Semantics(
     button: true,
-    child: InkWell(
-      onTap: () => chat.open({'id': id}),
-      child: Container(
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.sizeOf(context).width * .65,
-        ),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(17),
-          gradient: LinearGradient(colors: [p.glassCardBg, p.emeraldTileBg]),
-          border: Border.all(color: p.softChipBorder),
-          boxShadow: [
-            BoxShadow(
-              color: p.glassShadow,
-              blurRadius: 9,
-              offset: const Offset(0, 3),
+    child: Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () => chat.open({'id': id}),
+        child: Container(
+          constraints: BoxConstraints(
+            maxWidth: MediaQuery.sizeOf(context).width * .68,
+          ),
+          padding: const EdgeInsets.all(13),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                p.glassCardBg,
+                Color.alphaBlend(
+                  accent.withValues(alpha: p.isDark ? 0.14 : 0.08),
+                  p.glassCardBg,
+                ),
+              ],
             ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              match[2]!,
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontWeight: FontWeight.w700,
-                color: p.textPrimary,
+            border: Border.all(
+              color: accent.withValues(alpha: p.isDark ? 0.36 : 0.24),
+              width: 1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: accent.withValues(alpha: p.isDark ? 0.16 : 0.09),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
               ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '查看群互动  ›',
-              style: TextStyle(color: p.accentIcon, fontSize: 13),
-            ),
-          ],
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(999),
+                  gradient: LinearGradient(
+                    colors: [
+                      accent.withValues(alpha: p.isDark ? 0.24 : 0.13),
+                      accentEnd.withValues(alpha: p.isDark ? 0.18 : 0.09),
+                    ],
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.auto_awesome_mosaic_rounded,
+                      size: 12.5,
+                      color: accent,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      tag,
+                      style: TextStyle(
+                        color: accent,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                headline,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w700,
+                  color: p.textPrimary,
+                  height: 1.35,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '查看群互动',
+                    style: TextStyle(
+                      color: accent,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  Icon(Icons.chevron_right_rounded, size: 16, color: accent),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     ),

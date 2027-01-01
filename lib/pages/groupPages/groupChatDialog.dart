@@ -1619,7 +1619,6 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
               ),
               if (widget.groupId >= 10000000)
                 FlashArchiveBar(widget.groupId),
-              const CircleBar(),
               Expanded(
                 child: TopAlignedReversedList(
                   padding: const EdgeInsets.fromLTRB(4, 12, 4, 14),
@@ -1727,11 +1726,19 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
                           onBackspace: _deleteLastEmojiOrChar,
                           onEffectSelected: _sendEffectSticker,
                         )
-                      : ChatMoreActionsSheet(
-                          pointsLabel: _privacy.enabled ? null : '星贝福袋',
-                          onSelected: (action) {
-                            unawaited(_handleMoreAction(action));
-                          },
+                      : Builder(
+                          builder: (sheetContext) => ChatMoreActionsSheet(
+                            pointsLabel: _privacy.enabled ? null : '星贝福袋',
+                            onCircle: () {
+                              if (_isMoreActionsVisible) {
+                                setState(() => _isMoreActionsVisible = false);
+                              }
+                              unawaited(CircleChat.openOf(sheetContext));
+                            },
+                            onSelected: (action) {
+                              unawaited(_handleMoreAction(action));
+                            },
+                          ),
                         ),
                 ),
             ],

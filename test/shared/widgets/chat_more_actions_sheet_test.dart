@@ -107,23 +107,32 @@ void main() {
     expect(transfers, 1);
   });
 
-  testWidgets('群聊五个入口按四列左对齐且没有快传入口', (tester) async {
+  testWidgets('群聊入口包含群互动并按四列左对齐且没有快传入口', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    var circleOpened = 0;
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData.dark(),
         home: Scaffold(
-          body: ChatMoreActionsSheet(pointsLabel: '星贝福袋', onSelected: (_) {}),
+          body: ChatMoreActionsSheet(
+            pointsLabel: '星贝福袋',
+            onCircle: () => circleOpened++,
+            onSelected: (_) {},
+          ),
         ),
       ),
     );
     expect(find.text('快速传输'), findsNothing);
     Offset center(String label) => tester.getCenter(find.text(label));
-    // Row 1 holds 4 items cleanly aligned; 星贝福袋 sits directly under col 1
+    // Row 1 holds 4 items cleanly aligned; row 2 holds 星贝福袋 & 群互动 under cols 1 & 2
     expect(center('文件').dy, center('照片/视频').dy);
     expect(center('星贝福袋').dx, closeTo(center('照片/视频').dx, 0.5));
+    expect(center('群互动').dx, closeTo(center('拍摄').dx, 0.5));
+    expect(center('群互动').dy, center('星贝福袋').dy);
     expect(center('星贝福袋').dy, greaterThan(center('照片/视频').dy));
+    await tester.tap(find.text('群互动'));
+    expect(circleOpened, 1);
   });
 }

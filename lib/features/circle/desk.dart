@@ -17,17 +17,21 @@ class _DeskState extends State<_Desk> {
       note = TextEditingController();
   DateTime? date;
   int type = 0;
+  int _marksTab = 0;
+  String _gameFilter = 'all';
   bool busy = false, more = false, dirty = false;
   Data? result;
   String? error;
   Set<int> choices = {};
   Timer? timer;
   Data filters = {};
+
   bool get collection =>
-      id == null && !['home', 'rank', 'search', 'marks'].contains(kind);
+      id == null && !['home', 'rank', 'games', 'search', 'marks'].contains(kind);
   bool get admin => result?['admin'] == true;
   bool get muted => result?['muted'] == true;
   _Api get api => widget.api;
+
   @override
   void initState() {
     super.initState();
@@ -56,10 +60,17 @@ class _DeskState extends State<_Desk> {
 
   Future<void> refresh({bool quiet = false, bool append = false}) async {
     if (append) timer?.cancel();
-    final key = collection ? 'items' : 'messages';
+    final key = (collection || kind == 'games') ? 'items' : 'messages';
     final before = append
-        ? (result?['next'] ?? _rows(result?[key]).last['id'])
+        ? (result?['next'] ??
+              (_rows(result?[key]).isNotEmpty
+                  ? _rows(result?[key]).last['id']
+                  : null))
         : null;
+    if (kind == 'games') {
+      await _loadGameHistory(quiet: quiet, append: append, before: before);
+      return;
+    }
     await run(
       id != null
           ? 'item'
@@ -77,6 +88,90 @@ class _DeskState extends State<_Desk> {
       quiet,
       append,
     );
+  }
+
+  Future<void> _loadGameHistory({
+    bool quiet = false,
+    bool append = false,
+    dynamic before,
+  }) async {
+    if (busy) {
+      if (!quiet) _toast(context, '正在同步，请稍后再试');
+      return;
+    }
+    busy = true;
+    try {
+      Data data;
+      try {
+        data = await api.call('games', {
+          if (_gameFilter != 'all') 'filter': _gameFilter,
+          if (before != null) 'before': before,
+        });
+      } catch (_) {
+        // Fallback for older server versions without op=games: aggregate only the 4 group games via feed.
+        final targetKinds = _gameFilter == 'all' ? _games : [_gameFilter];
+        final merged = <Data>[];
+        final byKind = <String, int>{
+          for (final g in _games) g: 0,
+        };
+        for (final g in targetKinds) {
+          final resp = await api.call('feed', {'kind': g});
+          final rows = _rows(resp['items']);
+          byKind[g] = rows.length;
+          for (final row in rows) {
+            merged.add({
+              ...row,
+              'players': row['players'] ?? 1,
+            });
+          }
+        }
+        merged.sort((a, b) => ((b['at'] ?? 0) as int).compareTo((a['at'] ?? 0) as int));
+        String topKind = '';
+        int topCount = 0;
+        for (final g in _games) {
+          if ((byKind[g] ?? 0) > topCount) {
+            topCount = byKind[g]!;
+            topKind = g;
+          }
+        }
+        final totalPlayers = merged.fold<int>(
+          0,
+          (sum, row) => sum + ((row['players'] as num?)?.toInt() ?? 1),
+        );
+        data = {
+          'code': 100,
+          'items': merged,
+          'stats': {
+            'totalGames': merged.length,
+            'totalPlayers': totalPlayers,
+            'topKind': topKind,
+            'byKind': byKind,
+          },
+        };
+      }
+      if (!mounted) return;
+      final list = _rows(data['items']);
+      more = data['next'] != null;
+      if (append) {
+        data['items'] = [..._rows(result?['items']), ...list];
+      }
+      setState(() {
+        result = data;
+        error = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      if (result == null) {
+        setState(() {
+          error = '$e';
+          result = null;
+        });
+      } else if (!quiet) {
+        _toast(context, '$e');
+      }
+    } finally {
+      busy = false;
+    }
   }
 
   Future<void> run(
@@ -113,7 +208,7 @@ class _DeskState extends State<_Desk> {
           note.clear();
         }
         if (op == 'remind') {
-          _toast(context, '已在未确认成员的群聊顶部提醒');
+          _toast(context, '已向未确认成员发出提醒');
         }
       }
       if (collection || kind == 'search') {
@@ -172,19 +267,23 @@ class _DeskState extends State<_Desk> {
     await go(item);
   }
 
-  String label(String user) {
+  String label(dynamic user) {
+    final uid = user?.toString() ?? '';
+    if (uid.isEmpty) return '';
     for (final m in GlobalUtil().getGroupMembers(api.group!)) {
-      if (m.userId == user && m.groupNickName.isNotEmpty) {
+      if (m.userId == uid && m.groupNickName.isNotEmpty) {
         return m.groupNickName;
       }
     }
-    return user;
+    return uid;
   }
 
   @override
   Widget build(BuildContext c) {
     final Data? item = result?['item'];
     final title = _tools[item?['kind'] ?? kind]?.$1 ?? '群互动';
+    final p = JadeGlassPalette.of(c);
+    final accent = ShopSkin.of(c).spec.accent(p.isDark);
     return JadeGlassPageScaffold(
       title: title,
       trailing: IconButton(
@@ -195,82 +294,474 @@ class _DeskState extends State<_Desk> {
       body: result == null
           ? Center(
               child: error == null
-                  ? const CircularProgressIndicator()
-                  : TextButton(
-                      onPressed: () => refresh(),
-                      child: Text('$error · 点击重试'),
+                  ? CircularProgressIndicator(color: accent)
+                  : Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: _Panel(
+                        child: Padding(
+                          padding: const EdgeInsets.all(20),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.cloud_off_rounded,
+                                size: 36,
+                                color: p.textSecondary,
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                error!,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: p.textPrimary),
+                              ),
+                              const SizedBox(height: 14),
+                              _PrimaryButton(
+                                '点击重试',
+                                icon: Icons.refresh_rounded,
+                                onPressed: () => refresh(),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
             )
           : RefreshIndicator(
+              color: accent,
               onRefresh: refresh,
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(14, 8, 14, 36),
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 36),
                 children: [
                   if (item != null)
                     ...detail(item)
                   else if (kind == 'home' || kind == 'rank')
                     ...growth()
-                  else if (kind == 'marks') ...[
-                    for (final k in ['pin', 'star']) ...[
-                      _Heading(k == 'pin' ? '置顶消息' : '群精华'),
-                      if (_rows(result![k]).isEmpty)
-                        _Empty('群主或管理员可长按消息，选择「互动」添加'),
-                      for (final m in _rows(result![k])) message(m, k),
-                    ],
-                  ] else if (kind == 'search')
+                  else if (kind == 'games')
+                    ...gameHistoryView()
+                  else if (kind == 'marks')
+                    ...marksView()
+                  else if (kind == 'search')
                     ...search()
-                  else ...[
-                    if (!muted && (kind != 'notice' || admin))
-                      _Panel(
-                        child: ListTile(
-                          leading: _Badge(_tools[kind]!.$2),
-                          title: Text(
-                            kind == 'dice'
-                                ? '掷一次骰子'
-                                : kind == 'notice'
-                                ? '发布图文公告'
-                                : '发起$title',
-                          ),
-                          subtitle: Text(
-                            _games.contains(kind)
-                                ? '全群可见 · 结果自动保存'
-                                : '群成员可在这里查看与参与',
-                          ),
-                          trailing: const Icon(Icons.add_circle_rounded),
-                          onTap: create,
-                        ),
-                      ),
-                    _Heading('$title记录'),
-                    if (_rows(result!['items']).isEmpty) const _Empty('还没有记录'),
-                    for (final a in _rows(result!['items']))
-                      _Panel(
-                        child: ListTile(
-                          onTap: () => go(a),
-                          title: Text(
-                            a['title'],
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: Text(
-                            '${label(a["owner"])} · ${_date(a["at"])}',
-                          ),
-                          trailing: kind == 'notice'
-                              ? Text(a['ack'] == true ? '已确认' : '待确认')
-                              : a['ended'] == true
-                              ? const Text('已结束')
-                              : const Icon(Icons.chevron_right),
-                        ),
-                      ),
-                  ],
+                  else
+                    ...collectionView(title),
                   if (more)
-                    TextButton(
-                      onPressed: () => refresh(append: true),
-                      child: const Text('加载更多'),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: _SecondaryButton(
+                        '加载更多',
+                        icon: Icons.expand_more_rounded,
+                        onPressed: () => refresh(append: true),
+                      ),
                     ),
                 ],
               ),
             ),
+    );
+  }
+
+  List<Widget> collectionView(String title) {
+    final p = JadeGlassPalette.of(context);
+    final grad = _toolGradients[kind] ?? [p.accentIcon, p.accentIcon];
+    final items = _rows(result!['items']);
+    final createTitle = kind == 'dice'
+        ? '掷一次骰子'
+        : kind == 'notice'
+        ? '发布图文公告'
+        : '发起$title';
+    final createSub = _games.contains(kind)
+        ? '全群可见 · 结果与游玩记录自动保存'
+        : '群成员可在这里查看与参与';
+
+    return [
+      if (!muted && (kind != 'notice' || admin))
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(20),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: create,
+              child: Ink(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(20),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: grad,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: grad.first.withValues(alpha: 0.28),
+                      blurRadius: 16,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        color: Colors.white.withValues(alpha: 0.22),
+                      ),
+                      child: Icon(
+                        _tools[kind]!.$2,
+                        color: Colors.white,
+                        size: 24,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            createTitle,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            createSub,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.88),
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.white.withValues(alpha: 0.22),
+                      ),
+                      child: const Icon(
+                        Icons.add_rounded,
+                        color: Colors.white,
+                        size: 22,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      _SectionHeader(
+        '$title记录',
+        trailing: items.isEmpty ? null : '共 ${items.length} 条',
+      ),
+      if (items.isEmpty) const _Empty('还没有记录，点击上方即可发起'),
+      for (final a in items)
+        _Panel(
+          onTap: () => go(a),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                _ColorBadge(
+                  _tools[kind]!.$2,
+                  grad,
+                  size: 40,
+                  iconSize: 20,
+                  radius: 13,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        a['title'],
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: p.textPrimary,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          height: 1.3,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '${label(a["owner"])} · ${_date(a["at"])}',
+                        style: TextStyle(
+                          color: p.textSecondary,
+                          fontSize: 12,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                if (kind == 'notice')
+                  _StatusPill(
+                    a['ack'] == true ? '已确认' : '待确认',
+                    fg: a['ack'] == true
+                        ? p.accentIcon
+                        : const Color(0xFFD97706),
+                    bg: a['ack'] == true
+                        ? p.accentIcon.withValues(alpha: p.isDark ? 0.2 : 0.12)
+                        : const Color(0xFFF59E0B).withValues(alpha: 0.15),
+                  )
+                else if (a['ended'] == true)
+                  _StatusPill('已结束', fg: p.textSecondary, bg: p.softChipBg)
+                else
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    color: p.textSecondary,
+                  ),
+              ],
+            ),
+          ),
+        ),
+    ];
+  }
+
+  Widget _buildGrowthHero({
+    required Data me,
+    required Data sign,
+    required int xp,
+    required int checkedCount,
+  }) {
+    final p = JadeGlassPalette.of(context);
+    final spec = ShopSkin.of(context).spec;
+    final dark = p.isDark;
+    final accent = spec.accent(dark);
+    final accentEnd = dark ? spec.accentEndDark : spec.accentEndLight;
+    final onAccent =
+        ThemeData.estimateBrightnessForColor(accent) == Brightness.dark
+        ? Colors.white
+        : Colors.black;
+    final done = sign['done'] == true;
+    final groupLv = 1 + xp ~/ 500;
+    final remain = 500 - xp % 500;
+    final myXp = (me['xp'] as num?)?.toInt() ?? 0;
+    final myLv = 1 + myXp ~/ 100;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color.lerp(accent, spec.deep, dark ? 0.35 : 0.16)!,
+            accent,
+            accentEnd,
+          ],
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: accent.withValues(alpha: dark ? 0.32 : 0.24),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(999),
+                      color: onAccent.withValues(alpha: 0.18),
+                      border: Border.all(
+                        color: onAccent.withValues(alpha: 0.28),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.auto_awesome_rounded,
+                          size: 14,
+                          color: onAccent,
+                        ),
+                        const SizedBox(width: 5),
+                        Flexible(
+                          child: Text(
+                            '群等级 Lv.$groupLv',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: onAccent,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '我的等级 Lv.$myLv · $myXp 经验',
+                    style: TextStyle(
+                      color: onAccent.withValues(alpha: 0.92),
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+              Material(
+                color: done ? onAccent.withValues(alpha: 0.22) : Colors.white,
+                borderRadius: BorderRadius.circular(999),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(999),
+                  onTap: done ? null : () => run('sign'),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          done
+                              ? Icons.check_circle_rounded
+                              : Icons.verified_rounded,
+                          size: 16,
+                          color: done ? onAccent : spec.accentLight,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          done ? '今日已签到' : '签到 +10',
+                          style: TextStyle(
+                            color: done ? onAccent : spec.accentLight,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            alignment: WrapAlignment.spaceBetween,
+            children: [
+              Text(
+                '全群 $xp 经验',
+                style: TextStyle(
+                  color: onAccent.withValues(alpha: 0.92),
+                  fontSize: 12,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              Text(
+                '距升级还差 $remain',
+                style: TextStyle(
+                  color: onAccent.withValues(alpha: 0.92),
+                  fontSize: 12,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              value: (xp % 500) / 500,
+              minHeight: 6.5,
+              color: onAccent,
+              backgroundColor: onAccent.withValues(alpha: 0.24),
+            ),
+          ),
+          const SizedBox(height: 11),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.only(top: 9),
+            decoration: BoxDecoration(
+              border: Border(
+                top: BorderSide(color: onAccent.withValues(alpha: 0.18)),
+              ),
+            ),
+            child: Wrap(
+              spacing: 14,
+              runSpacing: 6,
+              alignment: WrapAlignment.spaceBetween,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.local_fire_department_rounded,
+                      size: 15,
+                      color: onAccent.withValues(alpha: 0.92),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      '连续 ${sign['streak'] ?? 0} 天',
+                      style: TextStyle(
+                        color: onAccent.withValues(alpha: 0.95),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.people_alt_rounded,
+                      size: 15,
+                      color: onAccent.withValues(alpha: 0.92),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      '今日已签 $checkedCount 人',
+                      style: TextStyle(
+                        color: onAccent.withValues(alpha: 0.95),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -280,268 +771,942 @@ class _DeskState extends State<_Desk> {
       (u) => u['account'] == _me,
       orElse: () => {'xp': 0},
     );
-    final Data s = d['sign'];
-    final xp = d['xp'] as int;
+    final Data s = d['sign'] ?? {};
+    final xp = (d['xp'] as num?)?.toInt() ?? 0;
     final p = JadeGlassPalette.of(context);
     List<Data> sorted(String key) =>
-        users.where((u) => (u[key] ?? 0) > 0).toList()
-          ..sort((a, b) => (b[key] as int).compareTo(a[key]));
+        users.where((u) => ((u[key] as num?)?.toInt() ?? 0) > 0).toList()..sort(
+          (a, b) =>
+              ((b[key] as num?)?.toInt() ?? 0).compareTo((a[key] as num?)?.toInt() ?? 0),
+        );
     final checked = sorted('signed').reversed.toList();
+    final Data? gameStats = d['gameStats'] is Map
+        ? Data.from(d['gameStats'] as Map)
+        : null;
+    final totalGames = (gameStats?['totalGames'] as num?)?.toInt() ?? 0;
+    final totalPlayers = (gameStats?['totalPlayers'] as num?)?.toInt() ?? 0;
+    final Data? lastGame = gameStats?['lastGame'] is Map
+        ? Data.from(gameStats!['lastGame'] as Map)
+        : null;
+    final lastGameName = lastGame != null
+        ? _tools[lastGame['kind']]?.$1
+        : null;
+    final recordSub = totalGames > 0
+        ? '累计 $totalGames 局 · $totalPlayers 人次${lastGameName != null ? ' · 最近：$lastGameName' : ''}'
+        : '记录本群互动游戏游玩时间与人数';
+
     return [
-      _Panel(
-        child: Padding(
-          padding: const EdgeInsets.all(17),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const _Badge(Icons.auto_awesome_rounded),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      '群等级  Lv.${1 + xp ~/ 500}',
-                      style: TextStyle(
-                        fontSize: 21,
-                        fontWeight: FontWeight.w800,
-                        color: p.textPrimary,
+      _buildGrowthHero(
+        me: me,
+        sign: s,
+        xp: xp,
+        checkedCount: checked.length,
+      ),
+      if (kind == 'home') ...[
+        const _SectionHeader('群协作工具', trailing: '高效组织与管理'),
+        LayoutBuilder(
+          builder: (c, b) {
+            final cols =
+                b.maxWidth < 330 || MediaQuery.textScalerOf(c).scale(14) > 18
+                ? 2
+                : 3;
+            final tileW = (b.maxWidth - 9 * (cols - 1)) / cols;
+            return Wrap(
+              spacing: 9,
+              runSpacing: 9,
+              children: [
+                for (final key in _toolKeys)
+                  SizedBox(
+                    width: tileW,
+                    child: _Panel(
+                      marginBottom: 0,
+                      onTap: () => go({'kind': key}),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 13,
+                          horizontal: 6,
+                        ),
+                        child: Column(
+                          children: [
+                            _ColorBadge(
+                              _tools[key]!.$2,
+                              _toolGradients[key]!,
+                              size: 40,
+                              iconSize: 20,
+                              radius: 13,
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              _tools[key]!.$1,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: p.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              _toolSubtitles[key] ?? '',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: p.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ],
-              ),
-              const SizedBox(height: 15),
-              LinearProgressIndicator(
-                value: (xp % 500) / 500,
-                borderRadius: BorderRadius.circular(8),
-                minHeight: 7,
-                color: p.accentIcon,
-                backgroundColor: p.softChipBg,
-              ),
-              const SizedBox(height: 8),
-              Text('全群 $xp 经验  ·  距升级还差 ${500 - xp % 500}'),
-              const Divider(height: 28),
-              Text('我的等级  Lv.${1 + me["xp"] ~/ 100}   ·   ${me["xp"]} 经验'),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 10,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  FilledButton.icon(
-                    onPressed: s['done'] == true ? null : () => run('sign'),
-                    icon: const Icon(Icons.verified_rounded),
-                    label: Text(s['done'] == true ? '今日已签到' : '签到 +10'),
-                  ),
-                  Text('连续 ${s['streak'] ?? 0} 天 · 今日 ${checked.length} 人'),
-                ],
-              ),
-            ],
-          ),
+              ],
+            );
+          },
         ),
-      ),
-      if (kind == 'home') ...[
-        for (final section in [false, true]) ...[
-          _Heading(section ? '一起玩' : '群工具'),
-          LayoutBuilder(
-            builder: (c, b) {
-              final cols =
-                  b.maxWidth < 340 || MediaQuery.textScalerOf(c).scale(14) > 18
-                  ? 2
-                  : section
-                  ? 4
-                  : 3;
-              return Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final e in _tools.entries.where(
-                    (e) => _games.contains(e.key) == section,
-                  ))
-                    SizedBox(
-                      width: (b.maxWidth - 8 * (cols - 1)) / cols,
-                      child: _Panel(
-                        child: InkWell(
-                          onTap: () => go({'kind': e.key}),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              vertical: 16,
-                              horizontal: 3,
+        const SizedBox(height: 6),
+        const _SectionHeader('一起玩 · 群游戏', trailing: '4 款群内互动'),
+        LayoutBuilder(
+          builder: (c, b) {
+            final cols = MediaQuery.textScalerOf(c).scale(14) > 20 ? 1 : 2;
+            final cardW = (b.maxWidth - 9 * (cols - 1)) / cols;
+            return Wrap(
+              spacing: 9,
+              runSpacing: 9,
+              children: [
+                for (final key in _games)
+                  SizedBox(
+                    width: cardW,
+                    child: Material(
+                      color: Colors.transparent,
+                      borderRadius: BorderRadius.circular(18),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(18),
+                        onTap: () => go({'kind': key}),
+                        child: Ink(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(18),
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: _toolGradients[key]!,
                             ),
-                            child: Column(
-                              children: [
-                                _Badge(e.value.$2),
-                                const SizedBox(height: 9),
-                                Text(
-                                  e.value.$1,
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: p.textPrimary,
-                                  ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: _toolGradients[key]!.first.withValues(
+                                  alpha: 0.24,
                                 ),
-                              ],
-                            ),
+                                blurRadius: 12,
+                                offset: const Offset(0, 5),
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(12),
+                                  color: Colors.white.withValues(alpha: 0.22),
+                                ),
+                                child: Icon(
+                                  _tools[key]!.$2,
+                                  color: Colors.white,
+                                  size: 20,
+                                ),
+                              ),
+                              const SizedBox(width: 9),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      _tools[key]!.$1,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      _toolSubtitles[key] ?? '',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: Colors.white.withValues(
+                                          alpha: 0.88,
+                                        ),
+                                        fontSize: 10.5,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
                     ),
-                ],
+                  ),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 12),
+        _Panel(
+          onTap: () => go({'kind': 'games'}),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+            child: Row(
+              children: [
+                _ColorBadge(
+                  Icons.history_rounded,
+                  _toolGradients['games']!,
+                  size: 44,
+                  iconSize: 22,
+                  radius: 14,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '群游戏记录',
+                        style: TextStyle(
+                          color: p.textPrimary,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        recordSub,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: p.textSecondary,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right_rounded, color: p.textSecondary),
+              ],
+            ),
+          ),
+        ),
+      ] else ...[
+        // 签到与荣誉页面（已去掉群游戏排行榜与消灭 BUG 榜）
+        const _SectionHeader('群荣誉墙', trailing: '群活跃与签到荣誉'),
+        Builder(
+          builder: (c) {
+            final honors = [
+              ('talk', '昨日活跃之星', Icons.star_rounded, const [Color(0xFFF59E0B), Color(0xFFD97706)]),
+              ('streak', '连续签到达人', Icons.local_fire_department_rounded, const [Color(0xFF3B82F6), Color(0xFF2563EB)]),
+            ];
+            final activeHonors = [
+              for (final h in honors)
+                if (sorted(h.$1).isNotEmpty) (h, sorted(h.$1).first),
+            ];
+            if (activeHonors.isEmpty) {
+              return const _Empty('签到与活跃发言后即可点亮群荣誉');
+            }
+            return LayoutBuilder(
+              builder: (c, b) {
+                final cols = activeHonors.length == 1 || b.maxWidth < 300 ? 1 : 2;
+                final w = (b.maxWidth - 10 * (cols - 1)) / cols;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      for (final (h, winner) in activeHonors)
+                        SizedBox(
+                          width: w,
+                          child: _Panel(
+                            marginBottom: 0,
+                            child: Padding(
+                              padding: const EdgeInsets.all(14),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  _ColorBadge(
+                                    h.$3,
+                                    h.$4,
+                                    size: 36,
+                                    iconSize: 19,
+                                    radius: 11,
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    h.$2,
+                                    style: TextStyle(
+                                      color: h.$4.last,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    '${winner['name']}${h.$1 == 'streak' ? ' · ${winner['streak']}天' : ''}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: p.textPrimary,
+                                      fontSize: 15.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              },
+            );
+          },
+        ),
+        for (final table in const [
+          ('xp', '成员成长等级'),
+          ('signed', '今日签到顺序'),
+        ]) ...[
+          _SectionHeader(table.$2),
+          Builder(
+            builder: (c) {
+              final members = table.$1 == 'signed' ? checked : sorted(table.$1);
+              if (members.isEmpty) return const _Empty('等待第一位成员上榜');
+              return _Panel(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Column(
+                    children: [
+                      for (final (i, u) in members.indexed)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 11,
+                          ),
+                          decoration: i == members.length - 1
+                              ? null
+                              : BoxDecoration(
+                                  border: Border(
+                                    bottom: BorderSide(
+                                      color: p.softChipBorder.withValues(
+                                        alpha: 0.65,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                          child: Row(
+                            children: [
+                              _RankBadge(i + 1),
+                              const SizedBox(width: 11),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      u['name'],
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: p.textPrimary,
+                                        fontSize: 14.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      table.$1 == 'signed'
+                                          ? _date(u['signed'])
+                                          : 'Lv.${1 + ((u['xp'] as num?)?.toInt() ?? 0) ~/ 100} · ${u['xp']} 经验',
+                                      style: TextStyle(
+                                        color: p.textSecondary,
+                                        fontSize: 12,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (table.$1 == 'xp' &&
+                                  ((u['signed'] as num?)?.toInt() ?? 0) > 0)
+                                _StatusPill(
+                                  '今日已签',
+                                  fg: p.accentIcon,
+                                  bg: p.accentIcon.withValues(
+                                    alpha: p.isDark ? 0.2 : 0.12,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               );
             },
           ),
         ],
         _Panel(
-          child: ListTile(
-            onTap: () => go({'kind': 'rank'}),
-            leading: const _Badge(Icons.emoji_events_rounded),
-            title: const Text('群游戏排行榜'),
-            subtitle: const Text('消灭 BUG · 你画我猜'),
-            trailing: const Icon(Icons.chevron_right),
-          ),
-        ),
-      ] else ...[
-        const _Heading('群荣誉墙'),
-        for (final badge in [
-          ('talk', '昨日活跃之星'),
-          ('streak', '连续签到达人'),
-          ('wins', '猜画高手'),
-          ('score', '消灭 BUG 冠军'),
-        ])
-          if (sorted(badge.$1).isNotEmpty)
-            _Panel(
-              child: ListTile(
-                leading: const _Badge(Icons.military_tech_rounded),
-                title: Text(badge.$2),
-                subtitle: Text(sorted(badge.$1).first['name']),
-              ),
-            ),
-        for (final table in [
-          ('score', '消灭 BUG · 历史最高分'),
-          ('wins', '你画我猜 · 猜中次数'),
-          ('xp', '成员等级榜'),
-          ('signed', '今日签到顺序'),
-        ]) ...[
-          _Heading(table.$2),
-          Builder(
-            builder: (c) {
-              final members = table.$1 == 'signed' ? checked : sorted(table.$1);
-              if (members.isEmpty) return const _Empty('等待第一位上榜成员');
-              return _Panel(
-                child: Column(
-                  children: [
-                    for (final (i, u) in members.indexed)
-                      ListTile(
-                        leading: Text(
-                          '${i + 1}',
-                          style: TextStyle(
-                            color: p.accentIcon,
-                            fontSize: 17,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        title: Text(u['name']),
-                        subtitle: Text(
-                          table.$1 == 'signed'
-                              ? _date(u['signed'])
-                              : table.$1 == 'xp'
-                              ? 'Lv.${1 + u['xp'] ~/ 100}  ·  ${u['xp']} 经验'
-                              : table.$1 == 'wins'
-                              ? '${u['wins']} 次'
-                              : '${u['score']} 分',
-                        ),
-                      ),
-                  ],
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '成长说明',
+                  style: TextStyle(
+                    color: p.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-              );
-            },
+                const SizedBox(height: 5),
+                Text(
+                  '每天签到 +10 经验，发不同消息每天最多 +10，发起群互动小游戏或猜中每次 +3、每天最多 +15。按北京时间结算，群经验为当前成员经验之和。',
+                  style: TextStyle(
+                    color: p.textSecondary,
+                    fontSize: 12,
+                    height: 1.5,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ],
-        const Text(
-          '每天签到 +10 经验，发不同消息每天最多 +10，发起小游戏或猜中每次 +3、每天最多 +15。按北京时间结算，群经验为当前成员经验之和。群游戏榜展示现有成员的个人最高分。',
         ),
       ],
     ];
   }
 
-  List<Widget> search() => [
-    _Panel(
+  List<Widget> gameHistoryView() {
+    final p = JadeGlassPalette.of(context);
+    final accent = ShopSkin.of(context).spec.accent(p.isDark);
+    final Data stats = result?['stats'] is Map
+        ? Data.from(result!['stats'] as Map)
+        : {};
+    final totalGames = (stats['totalGames'] as num?)?.toInt() ?? 0;
+    final totalPlayers = (stats['totalPlayers'] as num?)?.toInt() ?? 0;
+    final topKind = stats['topKind'] as String? ?? '';
+    final topName = _tools[topKind]?.$1 ?? '暂无';
+    final items = _rows(result?['items']);
+
+    final filters = const [
+      ('all', '全部'),
+      ('draw', '你画我猜'),
+      ('wheel', '幸运转盘'),
+      ('truth', '真心话大冒险'),
+      ('dice', '掷骰子'),
+    ];
+
+    Widget statTile(String value, String label, {bool compact = false}) =>
+        Expanded(
+          child: _Panel(
+            marginBottom: 0,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
+              child: Column(
+                children: [
+                  Text(
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: accent,
+                      fontSize: compact ? 14 : 18,
+                      fontWeight: FontWeight.w800,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: p.textSecondary, fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+    return [
+      Row(
+        children: [
+          statTile('$totalGames', '累计群游戏(局)'),
+          const SizedBox(width: 8),
+          statTile('$totalPlayers', '累计参与人次'),
+          const SizedBox(width: 8),
+          statTile(topName, '最常玩游戏', compact: true),
+        ],
+      ),
+      const SizedBox(height: 10),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: accent.withValues(alpha: p.isDark ? 0.14 : 0.08),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: accent.withValues(alpha: p.isDark ? 0.28 : 0.18),
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.sports_esports_rounded, size: 16, color: accent),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Text(
+                '仅记录本群互动小游戏（骰子/转盘/真心话/你画我猜），不计入软件内置游戏',
+                style: TextStyle(
+                  color: p.textSecondary,
+                  fontSize: 11.5,
+                  height: 1.35,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 12),
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final (fKey, fLabel) in filters)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ChoiceChip(
+                  label: Text(fLabel),
+                  selected: _gameFilter == fKey,
+                  selectedColor: accent.withValues(
+                    alpha: p.isDark ? 0.30 : 0.16,
+                  ),
+                  labelStyle: TextStyle(
+                    color: _gameFilter == fKey ? accent : p.textPrimary,
+                    fontWeight: _gameFilter == fKey
+                        ? FontWeight.w700
+                        : FontWeight.w500,
+                    fontSize: 12.5,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  onSelected: (_) {
+                    if (_gameFilter == fKey) return;
+                    setState(() => _gameFilter = fKey);
+                    refresh();
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 12),
+      if (items.isEmpty)
+        const _Empty('暂无群游戏记录，快去发起一局群游戏吧')
+      else
+        for (final g in items) _buildGameHistoryCard(g),
+    ];
+  }
+
+  Widget _buildGameHistoryCard(Data g) {
+    final p = JadeGlassPalette.of(context);
+    final accent = ShopSkin.of(context).spec.accent(p.isDark);
+    final k = g['kind'] as String? ?? 'dice';
+    final gameMeta = _tools[k] ?? ('群游戏', Icons.sports_esports_rounded);
+    final grad = _toolGradients[k] ?? [accent, accent];
+    final int players = (g['players'] as num?)?.toInt() ?? 1;
+    final ended = g['ended'] == true;
+    final winner = g['winner'] as String?;
+    final word = g['word'] as String?;
+    final mode = g['mode'] as String?;
+    final optionCount = (g['optionCount'] as num?)?.toInt();
+
+    final String statusText;
+    final Color statusFg;
+    final Color statusBg;
+    if (k == 'draw') {
+      if (winner != null && winner.isNotEmpty) {
+        statusText = '已猜中';
+        statusFg = p.accentIcon;
+        statusBg = p.accentIcon.withValues(alpha: p.isDark ? 0.2 : 0.12);
+      } else if (!ended) {
+        statusText = '猜词中';
+        statusFg = const Color(0xFFD97706);
+        statusBg = const Color(0xFFF59E0B).withValues(alpha: 0.15);
+      } else {
+        statusText = '已揭晓';
+        statusFg = p.textSecondary;
+        statusBg = p.softChipBg;
+      }
+    } else if (k == 'dice' && g['result'] != null) {
+      statusText = '${g['result']} 点';
+      statusFg = grad.first;
+      statusBg = grad.first.withValues(alpha: p.isDark ? 0.22 : 0.12);
+    } else if (k == 'truth' && mode != null && mode.isNotEmpty) {
+      statusText = mode;
+      statusFg = grad.first;
+      statusBg = grad.first.withValues(alpha: p.isDark ? 0.22 : 0.12);
+    } else {
+      statusText = '已完成';
+      statusFg = p.accentIcon;
+      statusBg = p.accentIcon.withValues(alpha: p.isDark ? 0.2 : 0.12);
+    }
+
+    final String summary;
+    if (k == 'draw') {
+      if (winner != null && winner.isNotEmpty) {
+        summary =
+            '🎉 ${label(winner)} 猜中了${word != null && word.isNotEmpty ? '「$word」' : ''}';
+      } else if (ended && word != null && word.isNotEmpty) {
+        summary = '时间到，谜底为「$word」';
+      } else {
+        summary = '正在等待群友猜出答案';
+      }
+    } else if (k == 'wheel') {
+      summary =
+          '结果：${g['title']}${optionCount != null ? '（共 $optionCount 项）' : ''}';
+    } else if (k == 'truth') {
+      summary = '抽中：${g['title']}';
+    } else {
+      summary = '${g['title']}';
+    }
+
+    final participants = (g['participants'] as List? ?? []).cast<String>();
+    final namesPreview = participants.length > 1
+        ? ' · ${participants.take(3).map(label).join('、')}${participants.length > 3 ? '等' : ''}'
+        : '';
+
+    return _Panel(
+      onTap: () => go({'id': g['id']}),
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _Field(q, '关键词'),
-            _Field(sender, '发送人昵称或账号'),
-            Wrap(
-              spacing: 6,
+            Row(
               children: [
-                for (int i = 0; i < _types.length; i++)
-                  ChoiceChip(
-                    label: Text(_types[i]),
-                    selected: type == i,
-                    onSelected: (_) => setState(() => type = i),
-                  ),
-              ],
-            ),
-            Wrap(
-              spacing: 8,
-              children: [
-                TextButton.icon(
-                  onPressed: () async {
-                    final chosen = await showAppSheet<DateTime>(
-                      context: context,
-                      builder: (c) => AppSheet(
-                        title: const Text('选择日期'),
-                        content: CalendarDatePicker(
-                          initialDate: date ?? DateTime.now(),
-                          firstDate: DateTime(2000),
-                          lastDate: DateTime.now(),
-                          onDateChanged: (v) => Navigator.pop(c, v),
+                _ColorBadge(
+                  gameMeta.$2,
+                  grad,
+                  size: 38,
+                  iconSize: 19,
+                  radius: 12,
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        gameMeta.$1,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: p.textPrimary,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
-                    );
-                    if (mounted && chosen != null) {
-                      setState(() => date = chosen);
-                    }
-                  },
-                  icon: const Icon(Icons.event),
-                  label: Text(
-                    date == null
-                        ? '选择日期'
-                        : DateFormat('yyyy-MM-dd').format(date!),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${_date(g['at'])} · 发起：${label(g['owner'])}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: p.textSecondary,
+                          fontSize: 11.5,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                if (date != null)
-                  IconButton(
-                    onPressed: () => setState(() => date = null),
-                    icon: const Icon(Icons.clear),
+                const SizedBox(width: 8),
+                _StatusPill(statusText, fg: statusFg, bg: statusBg),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+              decoration: BoxDecoration(
+                color: p.softChipBg,
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Text(
+                summary,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: p.textPrimary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  height: 1.35,
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Flexible(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 3.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: p.isDark ? 0.18 : 0.10),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.people_alt_rounded,
+                          size: 13.5,
+                          color: accent,
+                        ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            '$players 人参与$namesPreview',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: accent,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                FilledButton(
-                  onPressed: () {
-                    filters = {
-                      'q': q.text,
-                      'sender': sender.text,
-                      if (type != 0) 'type': type,
-                      if (date != null) 'from': date!.millisecondsSinceEpoch,
-                    };
-                    refresh();
-                  },
-                  child: const Text('搜索'),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '查看详情 ›',
+                  style: TextStyle(
+                    color: p.textSecondary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ],
             ),
           ],
         ),
       ),
-    ),
-    const _Heading('聊天记录'),
-    if (_rows(result!['messages']).isEmpty) const _Empty('没有符合条件的消息'),
-    for (final m in _rows(result!['messages'])) message(m, null),
-  ];
-  Widget message(Data m, String? mark) => _Panel(
-    child: ListTile(
-      title: Text(_summary(m), maxLines: 3, overflow: TextOverflow.ellipsis),
-      subtitle: Text('${label(m["sender"])} · ${_date(m["at"])}'),
+    );
+  }
+
+  List<Widget> marksView() {
+    final p = JadeGlassPalette.of(context);
+    final accent = ShopSkin.of(context).spec.accent(p.isDark);
+    final pins = _rows(result!['pin']);
+    final stars = _rows(result!['star']);
+    final activeKey = _marksTab == 0 ? 'pin' : 'star';
+    final activeList = _marksTab == 0 ? pins : stars;
+
+    Widget tabBtn(int idx, String text, int count) {
+      final sel = _marksTab == idx;
+      return Expanded(
+        child: GestureDetector(
+          onTap: () => setState(() => _marksTab = idx),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            padding: const EdgeInsets.symmetric(vertical: 9),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(11),
+              color: sel ? accent : Colors.transparent,
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              '$text ($count)',
+              style: TextStyle(
+                color: sel
+                    ? (ThemeData.estimateBrightnessForColor(accent) ==
+                              Brightness.dark
+                          ? Colors.white
+                          : Colors.black)
+                    : p.textSecondary,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return [
+      _Panel(
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: Row(
+            children: [
+              tabBtn(0, '置顶消息', pins.length),
+              const SizedBox(width: 4),
+              tabBtn(1, '群精华', stars.length),
+            ],
+          ),
+        ),
+      ),
+      const SizedBox(height: 4),
+      if (activeList.isEmpty)
+        const _Empty('群主或管理员可长按消息，选择「互动」添加')
+      else
+        for (final m in activeList) message(m, activeKey),
+    ];
+  }
+
+  List<Widget> search() {
+    final p = JadeGlassPalette.of(context);
+    final accent = ShopSkin.of(context).spec.accent(p.isDark);
+    final msgs = _rows(result!['messages']);
+    return [
+      _Panel(
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _Field(q, '搜索关键词', icon: Icons.search_rounded),
+              _Field(sender, '发送人昵称或账号', icon: Icons.person_outline_rounded),
+              const SizedBox(height: 4),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (int i = 0; i < _types.length; i++)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ChoiceChip(
+                          label: Text(_types[i]),
+                          selected: type == i,
+                          selectedColor: accent.withValues(
+                            alpha: p.isDark ? 0.28 : 0.15,
+                          ),
+                          labelStyle: TextStyle(
+                            color: type == i ? accent : p.textPrimary,
+                            fontSize: 12.5,
+                            fontWeight: type == i
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          onSelected: (_) => setState(() => type = i),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(42),
+                        foregroundColor: p.textPrimary,
+                        side: BorderSide(color: p.softChipBorder),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                      ),
+                      onPressed: () async {
+                        final chosen = await showAppSheet<DateTime>(
+                          context: context,
+                          builder: (c) => AppSheet(
+                            title: const Text('选择日期'),
+                            content: CalendarDatePicker(
+                              initialDate: date ?? DateTime.now(),
+                              firstDate: DateTime(2000),
+                              lastDate: DateTime.now(),
+                              onDateChanged: (v) => Navigator.pop(c, v),
+                            ),
+                          ),
+                        );
+                        if (mounted && chosen != null) {
+                          setState(() => date = chosen);
+                        }
+                      },
+                      icon: Icon(Icons.event_rounded, size: 17, color: accent),
+                      label: Text(
+                        date == null
+                            ? '选择日期'
+                            : DateFormat('yyyy-MM-dd').format(date!),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                  if (date != null) ...[
+                    const SizedBox(width: 6),
+                    IconButton(
+                      tooltip: '清除日期',
+                      onPressed: () => setState(() => date = null),
+                      icon: const Icon(Icons.close_rounded, size: 19),
+                    ),
+                  ],
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _PrimaryButton(
+                      '搜索',
+                      icon: Icons.search_rounded,
+                      height: 42,
+                      onPressed: () {
+                        filters = {
+                          'q': q.text,
+                          'sender': sender.text,
+                          if (type != 0) 'type': type,
+                          if (date != null)
+                            'from': date!.millisecondsSinceEpoch,
+                        };
+                        refresh();
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+      _SectionHeader(
+        '聊天记录',
+        trailing: msgs.isEmpty ? null : '共 ${msgs.length} 条',
+      ),
+      if (msgs.isEmpty) const _Empty('没有符合条件的消息'),
+      for (final m in msgs) message(m, null),
+    ];
+  }
+
+  Widget message(Data m, String? mark) {
+    final p = JadeGlassPalette.of(context);
+    return _Panel(
       onTap: () async {
         try {
           final d = await api.call('search', {'around': m['id']});
@@ -559,16 +1724,39 @@ class _DeskState extends State<_Desk> {
               content: Column(
                 children: [
                   for (final row in _rows(d['messages']).reversed)
-                    ListTile(
+                    Container(
                       key: row['id'] == m['id'] ? target : null,
-                      selected: row['id'] == m['id'],
-                      selectedTileColor: JadeGlassPalette.of(c).softChipBg,
-                      title: Text(
-                        '${label(row["sender"])} · ${_date(row["at"])}',
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: row['id'] == m['id']
+                            ? JadeGlassPalette.of(c).softChipBg
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(14),
                       ),
-                      subtitle: row['type'] == 2
-                          ? _Picture(row)
-                          : SelectableText(_summary(row)),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${label(row["sender"])} · ${_date(row["at"])}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: JadeGlassPalette.of(c).textSecondary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          row['type'] == 2
+                              ? _Picture(row)
+                              : SelectableText(
+                                  _summary(row),
+                                  style: TextStyle(
+                                    color: JadeGlassPalette.of(c).textPrimary,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                        ],
+                      ),
                     ),
                 ],
               ),
@@ -578,23 +1766,66 @@ class _DeskState extends State<_Desk> {
           if (mounted) _toast(context, '$e');
         }
       },
-      trailing: admin && mark != null
-          ? IconButton(
-              tooltip: '移除',
-              icon: const Icon(Icons.remove_circle_outline),
-              onPressed: () =>
-                  run('mark', {'id': m['id'], 'kind': mark, 'on': false}),
-            )
-          : null,
-    ),
-  );
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _summary(m),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: p.textPrimary,
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
+                      height: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '${label(m["sender"])} · ${_date(m["at"])}',
+                    style: TextStyle(
+                      color: p.textSecondary,
+                      fontSize: 12,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (admin && mark != null)
+              IconButton(
+                tooltip: '移除',
+                icon: Icon(
+                  Icons.remove_circle_outline_rounded,
+                  color: p.dangerFg,
+                  size: 20,
+                ),
+                onPressed: () =>
+                    run('mark', {'id': m['id'], 'kind': mark, 'on': false}),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   List<Widget> detail(Data v) {
+    final p = JadeGlassPalette.of(context);
+    final accent = ShopSkin.of(context).spec.accent(p.isDark);
     final k = v['kind'], ended = v['ended'] == true;
     final options = (v['options'] as List? ?? []).cast<String>();
     final entries = _rows(v['entries']);
     final joined = entries.any((e) => e['user'] == _me);
     final owner = v['owner'] == _me;
     final act = !muted && !ended;
+    final int pollTotal = (v['total'] as num?)?.toInt() ?? 0;
+
     return [
       _Panel(
         child: Padding(
@@ -602,143 +1833,498 @@ class _DeskState extends State<_Desk> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                '${label(v['owner'])}  ·  ${_date(v['at'])}',
-                style: TextStyle(
-                  color: JadeGlassPalette.of(context).textSecondary,
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${label(v['owner'])} · ${_date(v['at'])}',
+                      style: TextStyle(
+                        color: p.textSecondary,
+                        fontSize: 12.5,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                  if (k == 'notice')
+                    _StatusPill(
+                      v['ack'] == true ? '已确认' : '待确认',
+                      fg: v['ack'] == true ? accent : const Color(0xFFD97706),
+                      bg: v['ack'] == true
+                          ? accent.withValues(alpha: p.isDark ? 0.2 : 0.12)
+                          : const Color(0xFFF59E0B).withValues(alpha: 0.15),
+                    )
+                  else
+                    _StatusPill(
+                      ended ? '已结束' : '进行中',
+                      fg: ended ? p.textSecondary : accent,
+                      bg: ended
+                          ? p.softChipBg
+                          : accent.withValues(alpha: p.isDark ? 0.2 : 0.12),
+                    ),
+                ],
               ),
               const SizedBox(height: 12),
-              if (_games.contains(k)) ...[_Game(v), const SizedBox(height: 12)],
+              if (_games.contains(k)) ...[
+                _Game(v),
+                const SizedBox(height: 12),
+              ],
               if (k == 'draw' || !_games.contains(k))
                 Text(
                   v['title'],
-                  style: const TextStyle(
-                    fontSize: 21,
-                    fontWeight: FontWeight.bold,
+                  style: TextStyle(
+                    fontSize: 19.5,
+                    fontWeight: FontWeight.w800,
+                    color: p.textPrimary,
+                    height: 1.3,
                   ),
                 ),
               if (v['until'] != null)
-                Text(ended ? '已结束' : '截止 ${_date(v["until"])}'),
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      if (k == 'poll') ...[
+                        _MiniTag(v['multi'] == true ? '多选' : '单选'),
+                        _MiniTag(v['anonymous'] == true ? '匿名投票' : '公开投票'),
+                        _MiniTag('$pollTotal 人参与'),
+                      ],
+                      _MiniTag(ended ? '已结束' : '截止 ${_date(v["until"])}'),
+                    ],
+                  ),
+                ),
               if (k == 'notice') ...[
                 const SizedBox(height: 14),
-                SelectableText(v['body']),
-                if (v['photo'] != null) _Picture(v['photo']),
-                const SizedBox(height: 16),
-                FilledButton(
+                SelectableText(
+                  v['body'],
+                  style: TextStyle(
+                    color: p.textPrimary,
+                    fontSize: 14.5,
+                    height: 1.6,
+                  ),
+                ),
+                if (v['photo'] != null) ...[
+                  const SizedBox(height: 12),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: _Picture(v['photo']),
+                  ),
+                ],
+                const SizedBox(height: 18),
+                _PrimaryButton(
+                  v['ack'] == true ? '已确认' : '我已阅读并确认',
+                  icon: Icons.check_circle_outline_rounded,
                   onPressed: v['ack'] == true
                       ? null
                       : () => run('ack', {'id': id}),
-                  child: Text(v['ack'] == true ? '已确认' : '我已阅读并确认'),
                 ),
                 if (admin) ...[
-                  Text(
-                    '已确认 ${v["confirmed"].length} 人 · 待确认 ${v["pending"].length} 人',
+                  const SizedBox(height: 16),
+                  Builder(
+                    builder: (c) {
+                      final conf = (v['confirmed'] as List).cast<String>();
+                      final pend = (v['pending'] as List).cast<String>();
+                      final sum = math.max(1, conf.length + pend.length);
+                      return Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: p.softChipBg,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              '已确认 ${conf.length} 人 · 待确认 ${pend.length} 人',
+                              style: TextStyle(
+                                color: p.textPrimary,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(999),
+                              child: LinearProgressIndicator(
+                                value: conf.length / sum,
+                                minHeight: 6,
+                                color: accent,
+                                backgroundColor: p.dangerFg.withValues(
+                                  alpha: 0.18,
+                                ),
+                              ),
+                            ),
+                            for (final key in ['confirmed', 'pending'])
+                              if ((v[key] as List).isNotEmpty) ...[
+                                const SizedBox(height: 7),
+                                Text(
+                                  '${key == 'pending' ? '待确认' : '已确认'}：${(v[key] as List).cast<String>().map(label).join('、')}',
+                                  style: TextStyle(
+                                    color: p.textSecondary,
+                                    fontSize: 12,
+                                    height: 1.4,
+                                  ),
+                                ),
+                              ],
+                            if (pend.isNotEmpty && !muted) ...[
+                              const SizedBox(height: 10),
+                              _SecondaryButton(
+                                '提醒未确认成员',
+                                icon: Icons.notifications_active_outlined,
+                                onPressed: () => run('remind', {'id': id}),
+                              ),
+                            ],
+                          ],
+                        ),
+                      );
+                    },
                   ),
-                  for (final key in ['confirmed', 'pending'])
-                    if (v[key].isNotEmpty)
-                      Text(
-                        '${key == 'pending' ? '待确认' : '已确认'}  ${(v[key] as List).cast<String>().map(label).join('、')}',
-                      ),
-                  if (v['pending'].isNotEmpty && !muted)
-                    OutlinedButton(
-                      onPressed: () => run('remind', {'id': id}),
-                      child: const Text('提醒未确认成员'),
-                    ),
                 ],
               ],
               if (k == 'poll') ...[
-                const Divider(height: 28),
-                Text(
-                  '${v['multi'] ? '多选' : '单选'} · ${v['anonymous'] ? '匿名' : '公开'} · ${v['total']} 人参与',
-                ),
+                const SizedBox(height: 16),
                 for (final (i, t) in options.indexed) ...[
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text('$t  ·  ${v["counts"][i]} 票'),
-                    value: choices.contains(i),
-                    onChanged: !act
-                        ? null
-                        : (yes) => setState(() {
-                            dirty = true;
-                            if (!v['multi']) choices.clear();
-                            if (yes == true) {
-                              choices.add(i);
-                            } else {
-                              choices.remove(i);
-                            }
-                          }),
+                  Builder(
+                    builder: (c) {
+                      final count = (v['counts'][i] as num?)?.toInt() ?? 0;
+                      final ratio = count / math.max(1, pollTotal);
+                      final pct = (ratio * 100).round();
+                      final sel = choices.contains(i);
+                      final voters = v['votes'] != null
+                          ? [
+                              for (final e in (v['votes'] as Data).entries)
+                                if ((e.value as List).contains(i)) label(e.key),
+                            ]
+                          : <String>[];
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Material(
+                          color: Colors.transparent,
+                          borderRadius: BorderRadius.circular(15),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(15),
+                            onTap: !act
+                                ? null
+                                : () => setState(() {
+                                    dirty = true;
+                                    if (v['multi'] != true) choices.clear();
+                                    if (sel) {
+                                      choices.remove(i);
+                                    } else {
+                                      choices.add(i);
+                                    }
+                                  }),
+                            child: Container(
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(15),
+                                color: sel
+                                    ? accent.withValues(
+                                        alpha: p.isDark ? 0.16 : 0.08,
+                                      )
+                                    : p.softChipBg,
+                                border: Border.all(
+                                  color: sel ? accent : p.softChipBorder,
+                                  width: sel ? 1.5 : 1,
+                                ),
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(14),
+                                child: Stack(
+                                  children: [
+                                    Positioned.fill(
+                                      child: FractionallySizedBox(
+                                        alignment: Alignment.centerLeft,
+                                        widthFactor: ratio.clamp(0.0, 1.0),
+                                        child: DecoratedBox(
+                                          decoration: BoxDecoration(
+                                            color: accent.withValues(
+                                              alpha: p.isDark ? 0.22 : 0.12,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 11,
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Container(
+                                                width: 19,
+                                                height: 19,
+                                                decoration: BoxDecoration(
+                                                  shape: v['multi'] == true
+                                                      ? BoxShape.rectangle
+                                                      : BoxShape.circle,
+                                                  borderRadius:
+                                                      v['multi'] == true
+                                                      ? BorderRadius.circular(5)
+                                                      : null,
+                                                  color: sel
+                                                      ? accent
+                                                      : Colors.transparent,
+                                                  border: Border.all(
+                                                    color: sel
+                                                        ? accent
+                                                        : p.textSecondary
+                                                              .withValues(
+                                                                alpha: 0.45,
+                                                              ),
+                                                    width: 1.6,
+                                                  ),
+                                                ),
+                                                child: sel
+                                                    ? const Icon(
+                                                        Icons.check_rounded,
+                                                        size: 13,
+                                                        color: Colors.white,
+                                                      )
+                                                    : null,
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Expanded(
+                                                child: Text(
+                                                  t,
+                                                  style: TextStyle(
+                                                    color: p.textPrimary,
+                                                    fontSize: 14,
+                                                    fontWeight: sel
+                                                        ? FontWeight.w700
+                                                        : FontWeight.w600,
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Text(
+                                                '$count 票 · $pct%',
+                                                style: TextStyle(
+                                                  color: sel
+                                                      ? accent
+                                                      : p.textSecondary,
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  fontFeatures: const [
+                                                    FontFeature.tabularFigures(),
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          if (voters.isNotEmpty) ...[
+                                            const SizedBox(height: 5),
+                                            Padding(
+                                              padding: const EdgeInsets.only(
+                                                left: 29,
+                                              ),
+                                              child: Text(
+                                                voters.join('、'),
+                                                style: TextStyle(
+                                                  color: p.textSecondary,
+                                                  fontSize: 11.5,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
                   ),
-                  LinearProgressIndicator(
-                    value: v['counts'][i] / math.max(1, v['total']),
-                    minHeight: 6,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  if (v['votes'] != null)
-                    Text(
-                      [
-                        for (final e in (v['votes'] as Data).entries)
-                          if (e.value.contains(i)) label(e.key),
-                      ].join('、'),
-                    ),
                 ],
-                const SizedBox(height: 18),
+                const SizedBox(height: 8),
                 if (act)
-                  FilledButton(
+                  _PrimaryButton(
+                    (v['mine'] as List).isEmpty ? '提交投票' : '更新投票',
+                    icon: Icons.how_to_vote_rounded,
                     onPressed: choices.isEmpty
                         ? null
                         : () => run('vote', {
                             'id': id,
                             'choices': choices.toList(),
                           }),
-                    child: Text(v['mine'].isEmpty ? '提交投票' : '更新投票'),
                   ),
               ],
               if (k == 'chain') ...[
-                _Heading('已有 ${entries.length} 人接龙'),
-                for (final (i, e) in entries.indexed)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text('${i + 1}. ${label(e['user'])}'),
-                    subtitle: Text(e['note']),
-                  ),
+                const SizedBox(height: 14),
+                _SectionHeader('已有 ${entries.length} 人接龙'),
+                if (entries.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Text(
+                      '还没有成员参加，快来抢占第 1 位',
+                      style: TextStyle(color: p.textSecondary, fontSize: 13),
+                    ),
+                  )
+                else
+                  for (final (i, e) in entries.indexed)
+                    Container(
+                      padding: const EdgeInsets.symmetric(vertical: 9),
+                      decoration: i == entries.length - 1
+                          ? null
+                          : BoxDecoration(
+                              border: Border(
+                                bottom: BorderSide(
+                                  color: p.softChipBorder.withValues(
+                                    alpha: 0.6,
+                                  ),
+                                ),
+                              ),
+                            ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: 24,
+                            height: 24,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(8),
+                              color: accent.withValues(
+                                alpha: p.isDark ? 0.22 : 0.12,
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              '${i + 1}'.padLeft(2, '0'),
+                              style: TextStyle(
+                                color: accent,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w800,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  label(e['user']),
+                                  style: TextStyle(
+                                    color: p.textPrimary,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  e['note'],
+                                  style: TextStyle(
+                                    color: p.textSecondary,
+                                    fontSize: 13,
+                                    height: 1.4,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                 if (act) ...[
-                  _Field(note, '填写接龙内容'),
-                  FilledButton(
+                  const SizedBox(height: 8),
+                  _Field(note, '填写接龙内容', icon: Icons.edit_note_rounded),
+                  _PrimaryButton(
+                    joined ? '更新内容' : '参加接龙',
+                    icon: Icons.check_rounded,
                     onPressed: () {
                       if (note.text.trim().isNotEmpty) {
                         run('join', {'id': id, 'note': note.text});
                       }
                     },
-                    child: Text(joined ? '更新内容' : '参加接龙'),
                   ),
-                  if (joined)
-                    TextButton(
+                  if (joined) ...[
+                    const SizedBox(height: 8),
+                    _SecondaryButton(
+                      '退出接龙',
+                      danger: true,
                       onPressed: () => run('join', {'id': id, 'note': ''}),
-                      child: const Text('退出接龙'),
                     ),
+                  ],
                 ],
               ],
               if (k == 'draw') ...[
-                if (v['word'] != null) Text('谜底 · ${v["word"]}'),
+                const SizedBox(height: 10),
+                if (v['word'] != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: p.isDark ? 0.18 : 0.10),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      '谜底 · ${v["word"]}',
+                      style: TextStyle(
+                        color: accent,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ),
                 if (v['winner'] != null)
-                  Text('🎉 ${label(v["winner"])} 猜对了！')
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      '🎉 ${label(v["winner"])} 猜对了！',
+                      style: TextStyle(
+                        color: p.textPrimary,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                      ),
+                    ),
+                  )
                 else if (v['last'] != null)
-                  Text('${label(v["player"])} 猜了「${v["last"]}」'),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      '${label(v["player"])} 猜了「${v["last"]}」',
+                      style: TextStyle(color: p.textSecondary, fontSize: 13),
+                    ),
+                  ),
                 if (act && !owner) ...[
-                  _Field(note, '你的答案'),
-                  FilledButton(
+                  const SizedBox(height: 8),
+                  _Field(note, '输入你的答案', icon: Icons.lightbulb_outline_rounded),
+                  _PrimaryButton(
+                    '猜一猜',
+                    icon: Icons.send_rounded,
                     onPressed: () =>
                         run('guess', {'id': id, 'guess': note.text}),
-                    child: const Text('猜一猜'),
                   ),
                 ] else if (!ended)
-                  const Text('等待群友猜中，5 分钟后揭晓'),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      '等待群友猜中，5 分钟后自动揭晓谜底',
+                      style: TextStyle(color: p.textSecondary, fontSize: 13),
+                    ),
+                  ),
               ],
               if (act &&
                   (owner || admin) &&
-                  ['poll', 'chain', 'draw'].contains(k))
-                TextButton(
+                  ['poll', 'chain', 'draw'].contains(k)) ...[
+                const SizedBox(height: 10),
+                _SecondaryButton(
+                  '提前结束',
+                  danger: true,
                   onPressed: () async {
                     if (await showAppDialog<bool>(
                               context: context,
@@ -763,14 +2349,16 @@ class _DeskState extends State<_Desk> {
                       run('close', {'id': id});
                     }
                   },
-                  child: const Text('提前结束'),
                 ),
+              ],
             ],
           ),
         ),
       ),
       if (_games.contains(k) && !muted)
-        OutlinedButton.icon(
+        _SecondaryButton(
+          '再玩一局',
+          icon: Icons.replay_rounded,
           onPressed: () async {
             final item = await Navigator.push<Data>(
               context,
@@ -780,76 +2368,318 @@ class _DeskState extends State<_Desk> {
             share(item);
             await go(item);
           },
-          icon: const Icon(Icons.replay_rounded),
-          label: const Text('再玩一局'),
         ),
     ];
   }
 }
 
 class _Panel extends StatelessWidget {
-  const _Panel({required this.child});
+  const _Panel({required this.child, this.onTap, this.marginBottom = 10});
   final Widget child;
+  final VoidCallback? onTap;
+  final double marginBottom;
+  @override
+  Widget build(BuildContext c) {
+    final card = JadeGlassCard(
+      padding: EdgeInsets.zero,
+      child: Material(
+        color: Colors.transparent,
+        child: onTap != null
+            ? InkWell(
+                borderRadius: BorderRadius.circular(20),
+                onTap: onTap,
+                child: child,
+              )
+            : child,
+      ),
+    );
+    if (marginBottom <= 0) return card;
+    return Padding(
+      padding: EdgeInsets.only(bottom: marginBottom),
+      child: card,
+    );
+  }
+}
+
+class _ColorBadge extends StatelessWidget {
+  const _ColorBadge(
+    this.icon,
+    this.colors, {
+    this.size = 42,
+    this.iconSize = 21,
+    this.radius = 14,
+  });
+  final IconData icon;
+  final List<Color> colors;
+  final double size;
+  final double iconSize;
+  final double radius;
+  @override
+  Widget build(BuildContext c) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(radius),
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: colors,
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: colors.first.withValues(alpha: 0.28),
+          blurRadius: 10,
+          offset: const Offset(0, 4),
+        ),
+      ],
+    ),
+    child: Icon(icon, color: Colors.white, size: iconSize),
+  );
+}
+
+class _RankBadge extends StatelessWidget {
+  const _RankBadge(this.rank);
+  final int rank;
   @override
   Widget build(BuildContext c) {
     final p = JadeGlassPalette.of(c);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 9),
-      child: JadeGlassCard(
-        child: Material(
-          color: Colors.transparent,
-          child: Ink(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
+    final List<Color>? grad = switch (rank) {
+      1 => const [Color(0xFFFBBF24), Color(0xFFF59E0B)],
+      2 => const [Color(0xFF94A3B8), Color(0xFF64748B)],
+      3 => const [Color(0xFFFB923C), Color(0xFFEA580C)],
+      _ => null,
+    };
+    return Container(
+      width: 28,
+      height: 28,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(9),
+        color: grad == null ? p.softChipBg : null,
+        gradient: grad != null
+            ? LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [
-                  p.accentIcon.withValues(alpha: .09),
-                  Colors.transparent,
-                  p.softChipBg.withValues(alpha: .28),
-                ],
-              ),
-              border: Border(
-                top: BorderSide(
-                  color: Colors.white.withValues(alpha: p.isDark ? .15 : .65),
-                ),
-              ),
-            ),
-            child: child,
-          ),
+                colors: grad,
+              )
+            : null,
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        '$rank',
+        style: TextStyle(
+          color: grad != null ? Colors.white : p.textSecondary,
+          fontSize: 13,
+          fontWeight: FontWeight.w800,
+          fontFeatures: const [FontFeature.tabularFigures()],
         ),
       ),
     );
   }
 }
 
-class _Badge extends StatelessWidget {
-  const _Badge(this.icon);
-  final IconData icon;
+class _StatusPill extends StatelessWidget {
+  const _StatusPill(this.text, {required this.fg, required this.bg});
+  final String text;
+  final Color fg;
+  final Color bg;
+  @override
+  Widget build(BuildContext c) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
+    decoration: BoxDecoration(
+      color: bg,
+      borderRadius: BorderRadius.circular(999),
+    ),
+    child: Text(
+      text,
+      style: TextStyle(
+        color: fg,
+        fontSize: 11.5,
+        fontWeight: FontWeight.w700,
+        height: 1.15,
+      ),
+    ),
+  );
+}
+
+class _MiniTag extends StatelessWidget {
+  const _MiniTag(this.text);
+  final String text;
   @override
   Widget build(BuildContext c) {
-    final spec = ShopSkin.of(c).spec;
-    final ink = Color.lerp(spec.accentLight, Colors.black, .18)!;
+    final p = JadeGlassPalette.of(c);
     return Container(
-      width: 44,
-      height: 44,
+      padding: const EdgeInsets.symmetric(horizontal: 8.5, vertical: 3.5),
+      decoration: BoxDecoration(
+        color: p.softChipBg,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: p.textSecondary,
+          fontSize: 11.5,
+          fontWeight: FontWeight.w600,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+    );
+  }
+}
+
+class _PrimaryButton extends StatelessWidget {
+  const _PrimaryButton(
+    this.label, {
+    this.icon,
+    this.onPressed,
+    this.height = 48,
+  });
+  final String label;
+  final IconData? icon;
+  final VoidCallback? onPressed;
+  final double height;
+  @override
+  Widget build(BuildContext c) {
+    final p = JadeGlassPalette.of(c);
+    final spec = ShopSkin.of(c).spec;
+    final dark = p.isDark;
+    final accent = spec.accent(dark);
+    final accentEnd = dark ? spec.accentEndDark : spec.accentEndLight;
+    final onAccent =
+        ThemeData.estimateBrightnessForColor(accent) == Brightness.dark
+        ? Colors.white
+        : Colors.black;
+    final disabled = onPressed == null;
+    return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(15),
         gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color.lerp(ink, Colors.white, .32)!, ink, spec.deep],
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: disabled
+              ? [
+                  accent.withValues(alpha: 0.35),
+                  accentEnd.withValues(alpha: 0.35),
+                ]
+              : [accent, accentEnd],
         ),
-        border: Border.all(color: Colors.white38),
-        boxShadow: [
-          BoxShadow(
-            color: ink.withValues(alpha: .28),
-            blurRadius: 9,
-            offset: const Offset(0, 4),
+        boxShadow: disabled
+            ? null
+            : [
+                BoxShadow(
+                  color: accent.withValues(alpha: dark ? 0.30 : 0.24),
+                  blurRadius: 12,
+                  offset: const Offset(0, 5),
+                ),
+              ],
+      ),
+      child: FilledButton(
+        style: FilledButton.styleFrom(
+          backgroundColor: Colors.transparent,
+          disabledBackgroundColor: Colors.transparent,
+          shadowColor: Colors.transparent,
+          foregroundColor: onAccent,
+          disabledForegroundColor: onAccent.withValues(alpha: 0.72),
+          minimumSize: Size.fromHeight(height),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(15),
+          ),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+        ),
+        onPressed: onPressed,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 18),
+              const SizedBox(width: 6),
+            ],
+            Flexible(
+              child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SecondaryButton extends StatelessWidget {
+  const _SecondaryButton(
+    this.label, {
+    this.icon,
+    this.onPressed,
+    this.danger = false,
+  });
+  final String label;
+  final IconData? icon;
+  final VoidCallback? onPressed;
+  final bool danger;
+  @override
+  Widget build(BuildContext c) {
+    final p = JadeGlassPalette.of(c);
+    final accent = danger
+        ? p.dangerFg
+        : ShopSkin.of(c).spec.accent(p.isDark);
+    return OutlinedButton(
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size.fromHeight(44),
+        backgroundColor: danger
+            ? p.dangerFg.withValues(alpha: p.isDark ? 0.14 : 0.08)
+            : p.softChipBg,
+        foregroundColor: accent,
+        side: BorderSide(
+          color: accent.withValues(alpha: p.isDark ? 0.38 : 0.26),
+        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+      ),
+      onPressed: onPressed,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 17),
+            const SizedBox(width: 6),
+          ],
+          Flexible(
+            child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
           ),
         ],
       ),
-      child: Icon(icon, color: Colors.white, size: 24),
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader(this.text, {this.trailing});
+  final String text;
+  final String? trailing;
+  @override
+  Widget build(BuildContext c) {
+    final p = JadeGlassPalette.of(c);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(3, 10, 3, 9),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                color: p.textPrimary,
+                fontWeight: FontWeight.w800,
+                fontSize: 15.5,
+              ),
+            ),
+          ),
+          if (trailing != null)
+            Text(
+              trailing!,
+              style: TextStyle(color: p.textSecondary, fontSize: 11.5),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -858,29 +2688,40 @@ class _Heading extends StatelessWidget {
   const _Heading(this.text);
   final String text;
   @override
-  Widget build(BuildContext c) => Padding(
-    padding: const EdgeInsets.fromLTRB(4, 13, 4, 12),
-    child: Text(
-      text,
-      style: TextStyle(
-        color: JadeGlassPalette.of(c).textPrimary,
-        fontWeight: FontWeight.w800,
-        fontSize: 18,
-      ),
-    ),
-  );
+  Widget build(BuildContext c) => _SectionHeader(text);
 }
 
 class _Empty extends StatelessWidget {
   const _Empty(this.text);
   final String text;
   @override
-  Widget build(BuildContext c) => _Panel(
-    child: Padding(
-      padding: const EdgeInsets.all(22),
-      child: Center(child: Text(text)),
-    ),
-  );
+  Widget build(BuildContext c) {
+    final p = JadeGlassPalette.of(c);
+    return _Panel(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+        child: Column(
+          children: [
+            Icon(
+              Icons.inbox_rounded,
+              size: 32,
+              color: p.textSecondary.withValues(alpha: 0.55),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              text,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: p.textSecondary,
+                fontSize: 13,
+                height: 1.45,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _Field extends StatelessWidget {
@@ -889,25 +2730,45 @@ class _Field extends StatelessWidget {
     this.title, {
     this.lines = 1,
     this.hide = false,
+    this.icon,
   });
   final TextEditingController controller;
   final String title;
   final int lines;
   final bool hide;
+  final IconData? icon;
   @override
-  Widget build(BuildContext c) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 9),
-    child: TextField(
-      controller: controller,
-      minLines: lines,
-      maxLines: lines == 1 ? 1 : 12,
-      obscureText: hide,
-      decoration: InputDecoration(
-        labelText: title,
-        filled: true,
-        fillColor: JadeGlassPalette.of(c).softChipBg,
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+  Widget build(BuildContext c) {
+    final p = JadeGlassPalette.of(c);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: TextField(
+        controller: controller,
+        minLines: lines,
+        maxLines: lines == 1 ? 1 : 12,
+        obscureText: hide,
+        style: TextStyle(color: p.textPrimary, fontSize: 14.5),
+        decoration: InputDecoration(
+          labelText: title,
+          prefixIcon: icon != null
+              ? Icon(icon, size: 19, color: p.textSecondary)
+              : null,
+          filled: true,
+          fillColor: p.softChipBg,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 12,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide(color: p.softChipBorder),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide(color: p.softChipBorder),
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

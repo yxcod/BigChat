@@ -50,27 +50,47 @@ class _BoardState extends State<_Board> {
   }
 
   @override
-  Widget build(BuildContext c) => AspectRatio(
-    aspectRatio: 1.25,
-    child: LayoutBuilder(
-      builder: (c, b) {
-        final paint = ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: CustomPaint(
-            painter: _Paper(widget.lines),
-            child: const SizedBox.expand(),
-          ),
-        );
-        if (widget.color == null) return paint;
-        return GestureDetector(
-          onPanStart: (e) => point(e.localPosition, b.biggest, start: true),
-          onPanUpdate: (e) => point(e.localPosition, b.biggest),
-          onTapUp: (e) => point(e.localPosition, b.biggest, start: true),
-          child: paint,
-        );
-      },
-    ),
-  );
+  Widget build(BuildContext c) {
+    final p = JadeGlassPalette.of(c);
+    final accent = ShopSkin.of(c).spec.accent(p.isDark);
+    return AspectRatio(
+      aspectRatio: 1.25,
+      child: LayoutBuilder(
+        builder: (c, b) {
+          final paint = Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: accent.withValues(alpha: p.isDark ? 0.36 : 0.22),
+                width: 1.4,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: accent.withValues(alpha: p.isDark ? 0.14 : 0.08),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(16.5),
+              child: CustomPaint(
+                painter: _Paper(widget.lines),
+                child: const SizedBox.expand(),
+              ),
+            ),
+          );
+          if (widget.color == null) return paint;
+          return GestureDetector(
+            onPanStart: (e) => point(e.localPosition, b.biggest, start: true),
+            onPanUpdate: (e) => point(e.localPosition, b.biggest),
+            onTapUp: (e) => point(e.localPosition, b.biggest, start: true),
+            child: paint,
+          );
+        },
+      ),
+    );
+  }
 }
 
 class _Paper extends CustomPainter {

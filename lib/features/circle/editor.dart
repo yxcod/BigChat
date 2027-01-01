@@ -26,6 +26,7 @@ class _EditorState extends State<_Editor> {
   final strokes = <List<int>>[];
   int color = 0;
   String token = '';
+
   @override
   void initState() {
     super.initState();
@@ -141,15 +142,61 @@ class _EditorState extends State<_Editor> {
     }
   }
 
+  Widget _toggleRow({
+    required String title,
+    String? subtitle,
+    required bool value,
+    required ValueChanged<bool> onChanged,
+  }) {
+    final p = JadeGlassPalette.of(context);
+    final accent = ShopSkin.of(context).spec.accent(p.isDark);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    color: p.textPrimary,
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: TextStyle(color: p.textSecondary, fontSize: 12),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          Switch.adaptive(
+            value: value,
+            onChanged: onChanged,
+            activeTrackColor: accent,
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext c) {
+    final p = JadeGlassPalette.of(c);
+    final accent = ShopSkin.of(c).spec.accent(p.isDark);
     final name = _tools[k]!.$1;
     return JadeGlassPageScaffold(
       title: name,
       body: AbsorbPointer(
         absorbing: busy,
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 32),
           children: [
             _Panel(
               child: Padding(
@@ -163,8 +210,26 @@ class _EditorState extends State<_Editor> {
                         'result': 6,
                         'preview': true,
                       }),
-                      const _Heading('试试今天的手气'),
-                      const Text('掷出一颗六面骰，点数由服务器随机生成，全群看到相同结果。'),
+                      const SizedBox(height: 8),
+                      Text(
+                        '试试今天的手气',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: p.textPrimary,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '掷出一颗六面骰，点数由服务器随机生成，全群看到相同结果。',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: p.textSecondary,
+                          fontSize: 13,
+                          height: 1.5,
+                        ),
+                      ),
                     ],
                     if (k == 'poll' || k == 'chain' || k == 'notice')
                       _Field(
@@ -174,32 +239,38 @@ class _EditorState extends State<_Editor> {
                             : k == 'poll'
                             ? '投票主题'
                             : '接龙主题',
+                        icon: _tools[k]!.$2,
                       ),
                     if (k == 'notice') ...[
                       _Field(body, '公告内容', lines: 5),
-                      if (photo != null) _Picture(photo!),
-                      OutlinedButton.icon(
-                        icon: const Icon(Icons.image_outlined),
+                      if (photo != null) ...[
+                        const SizedBox(height: 6),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(14),
+                          child: _Picture(photo!),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                      _SecondaryButton(
+                        photo == null ? '从群相册选择配图' : '移除配图',
+                        icon: Icons.image_outlined,
+                        danger: photo != null,
                         onPressed: photo == null
                             ? pickPhoto
                             : () => setState(() => photo = null),
-                        label: Text(photo == null ? '从群相册选择配图' : '移除配图'),
                       ),
                     ],
                     if (k == 'poll') ...[
                       _Field(body, '每行一个选项，2 至 12 项', lines: 4),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('允许多选'),
+                      const SizedBox(height: 6),
+                      _toggleRow(
+                        title: '允许多选',
                         value: multi,
                         onChanged: (v) => setState(() => multi = v),
                       ),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: const Text('匿名投票'),
-                        subtitle: Text(
-                          anonymous ? '其他成员只能看到票数' : '群成员可查看每项的投票人',
-                        ),
+                      _toggleRow(
+                        title: '匿名投票',
+                        subtitle: anonymous ? '其他成员只能看到票数' : '群成员可查看每项的投票人',
                         value: anonymous,
                         onChanged: (v) => setState(() => anonymous = v),
                       ),
@@ -207,7 +278,8 @@ class _EditorState extends State<_Editor> {
                     if (k == 'poll' || k == 'chain') ...[
                       const _Heading('截止时间'),
                       Wrap(
-                        spacing: 6,
+                        spacing: 7,
+                        runSpacing: 6,
                         children: [
                           for (final entry in const {
                             10: '10 分钟',
@@ -219,87 +291,179 @@ class _EditorState extends State<_Editor> {
                             ChoiceChip(
                               label: Text(entry.value),
                               selected: minutes == entry.key,
+                              selectedColor: accent.withValues(
+                                alpha: p.isDark ? 0.28 : 0.15,
+                              ),
+                              labelStyle: TextStyle(
+                                color: minutes == entry.key
+                                    ? accent
+                                    : p.textPrimary,
+                                fontWeight: minutes == entry.key
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                fontSize: 12.5,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(999),
+                              ),
                               onSelected: (_) =>
                                   setState(() => minutes = entry.key),
                             ),
                         ],
                       ),
                     ],
-                    if (k == 'truth')
+                    if (k == 'truth') ...[
                       Wrap(
-                        spacing: 10,
+                        spacing: 8,
                         children: [
                           for (final t in ['真心话', '大冒险'])
                             ChoiceChip(
                               label: Text(t),
                               selected: mode == t,
+                              selectedColor: accent.withValues(
+                                alpha: p.isDark ? 0.28 : 0.16,
+                              ),
+                              labelStyle: TextStyle(
+                                color: mode == t ? accent : p.textPrimary,
+                                fontWeight: FontWeight.w700,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(999),
+                              ),
                               onSelected: (_) => setState(() => mode = t),
                             ),
                         ],
                       ),
+                      const SizedBox(height: 6),
+                    ],
                     if (k == 'truth' || k == 'wheel') ...[
                       _Field(options[mode]!, '自定义$mode', lines: 6),
-                      const Text('每行一个选项，2 至 12 项。全部内容群内可见，结果由服务器随机抽取。'),
-                      TextButton(
-                        onPressed: () =>
-                            options[mode]!.text = _prompts[mode]!.join('\n'),
-                        child: const Text('恢复默认内容'),
+                      Text(
+                        '每行一个选项，2 至 12 项。全部内容群内可见，结果由服务器随机抽取。',
+                        style: TextStyle(
+                          color: p.textSecondary,
+                          fontSize: 12,
+                          height: 1.45,
+                        ),
+                      ),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton.icon(
+                          onPressed: () =>
+                              options[mode]!.text = _prompts[mode]!.join('\n'),
+                          icon: const Icon(Icons.restore_rounded, size: 17),
+                          label: const Text('恢复默认内容'),
+                        ),
                       ),
                     ],
                     if (k == 'draw') ...[
-                      _Field(title, '谜底（猜中或结束后公开）', hide: true),
-                      const Text('在下方画出题目。提交后群友有 5 分钟猜答案。'),
-                      const SizedBox(height: 12),
+                      _Field(
+                        title,
+                        '谜底（猜中或结束后公开）',
+                        hide: true,
+                        icon: Icons.key_rounded,
+                      ),
+                      Text(
+                        '在下方画出题目，提交后群友有 5 分钟猜答案。',
+                        style: TextStyle(color: p.textSecondary, fontSize: 12),
+                      ),
+                      const SizedBox(height: 10),
                       _Board(strokes, color: color),
-                      Wrap(
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          for (final (i, ink) in _inks.indexed)
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: p.softChipBg,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: p.softChipBorder),
+                        ),
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 2,
+                          children: [
+                            for (final (i, ink) in _inks.indexed)
+                              IconButton(
+                                tooltip: '画笔 ${i + 1}',
+                                constraints: const BoxConstraints(
+                                  minWidth: 34,
+                                  minHeight: 34,
+                                ),
+                                padding: EdgeInsets.zero,
+                                onPressed: () => setState(() => color = i),
+                                icon: Container(
+                                  width: 22,
+                                  height: 22,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: ink,
+                                    border: Border.all(
+                                      color: color == i
+                                          ? Colors.white
+                                          : Colors.transparent,
+                                      width: 2.2,
+                                    ),
+                                    boxShadow: color == i
+                                        ? [
+                                            BoxShadow(
+                                              color: ink.withValues(alpha: 0.55),
+                                              blurRadius: 6,
+                                              spreadRadius: 1,
+                                            ),
+                                          ]
+                                        : null,
+                                  ),
+                                ),
+                              ),
                             IconButton(
-                              tooltip: '画笔 ${i + 1}',
-                              onPressed: () => setState(() => color = i),
+                              tooltip: '撤销',
+                              onPressed: () => setState(() {
+                                if (strokes.isNotEmpty) strokes.removeLast();
+                              }),
                               icon: Icon(
-                                color == i ? Icons.check_circle : Icons.circle,
-                                color: ink,
+                                Icons.undo_rounded,
+                                color: p.textPrimary,
+                                size: 20,
                               ),
                             ),
-                          IconButton(
-                            tooltip: '撤销',
-                            onPressed: () => setState(() {
-                              if (strokes.isNotEmpty) strokes.removeLast();
-                            }),
-                            icon: const Icon(Icons.undo),
-                          ),
-                          IconButton(
-                            tooltip: '清空',
-                            onPressed: () => setState(strokes.clear),
-                            icon: const Icon(Icons.delete_outline),
-                          ),
-                        ],
+                            IconButton(
+                              tooltip: '清空',
+                              onPressed: () => setState(strokes.clear),
+                              icon: Icon(
+                                Icons.delete_outline_rounded,
+                                color: p.dangerFg,
+                                size: 20,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ],
                 ),
               ),
             ),
-            FilledButton.icon(
+            const SizedBox(height: 6),
+            _PrimaryButton(
+              busy
+                  ? '正在发布…'
+                  : switch (k) {
+                      'dice' => '掷骰子',
+                      'wheel' => '转一下',
+                      'truth' => '抽一张',
+                      _ => '发布到群互动',
+                    },
+              icon: _tools[k]!.$2,
               onPressed: busy ? null : submit,
-              icon: Icon(_tools[k]!.$2),
-              label: Text(
-                busy
-                    ? '正在发布…'
-                    : switch (k) {
-                        'dice' => '掷骰子',
-                        'wheel' => '转一下',
-                        'truth' => '抽一张',
-                        _ => '发布到群互动',
-                      },
-              ),
             ),
             const SizedBox(height: 10),
-            const Text(
+            Text(
               '发布后全群可见。普通聊天模式在线时，会同步发送一条群消息。',
               textAlign: TextAlign.center,
+              style: TextStyle(color: p.textSecondary, fontSize: 12),
             ),
           ],
         ),
@@ -324,7 +488,6 @@ class _Picture extends StatelessWidget {
       image: ResizeImage.resizeIfNeeded(640, null, AppImageCache.provider(url)),
       height: 156,
       fit: BoxFit.contain,
-
       errorBuilder: (_, _, _) => const Text('图片暂不可用'),
     );
   }

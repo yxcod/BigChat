@@ -14,9 +14,11 @@ class ChatMoreActionsSheet extends StatelessWidget {
     super.key,
     this.onSelected,
     this.onTransfer,
+    this.onCircle,
     this.pointsLabel,
   });
   final VoidCallback? onTransfer;
+  final VoidCallback? onCircle;
   final String? pointsLabel;
 
   final ValueChanged<ChatMoreActionType>? onSelected;
@@ -65,6 +67,13 @@ class ChatMoreActionsSheet extends StatelessWidget {
           pointsLabel!,
           null,
           () => select(ChatMoreActionType.points),
+        ),
+      if (onCircle != null)
+        _GlassAction(
+          '群互动',
+          Icons.auto_awesome_mosaic_rounded,
+          onCircle!,
+          hint: '群投票、接龙、公告与群游戏',
         ),
       if (onTransfer != null)
         _GlassAction(

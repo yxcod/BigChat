@@ -72,9 +72,57 @@ void main() {
         'xp': 1380,
         'sign': {'done': op == 'sign', 'streak': 3},
         'users': [
-          {'name': '我', 'account': 'tom', 'score': 12000, 'xp': 216},
+          {'name': '我', 'account': 'tom', 'score': 12000, 'xp': 216, 'talk': 8, 'streak': 3},
         ],
-        'items': [],
+        'gameStats': {
+          'totalGames': 2,
+          'totalPlayers': 5,
+          'topKind': 'draw',
+          'lastGame': {
+            'id': 31,
+            'kind': 'draw',
+            'owner': 'tom',
+            'title': '你画我猜',
+            'at': 1800000000000,
+            'ended': true,
+            'players': 4,
+          },
+        },
+        if (op == 'games') ...{
+          'stats': {
+            'totalGames': 2,
+            'totalPlayers': 5,
+            'topKind': 'draw',
+          },
+          'items': [
+            if (b['filter'] == null || b['filter'] == 'draw')
+              {
+                'id': 31,
+                'kind': 'draw',
+                'owner': 'tom',
+                'title': '你画我猜',
+                'at': 1800000000000,
+                'ended': true,
+                'winner': 'sam',
+                'word': '星际飞船',
+                'players': 4,
+                'participants': ['tom', 'sam', 'amy', 'bob'],
+              },
+            if (b['filter'] == null || b['filter'] == 'dice')
+              {
+                'id': 30,
+                'kind': 'dice',
+                'owner': 'sam',
+                'title': '掷出了 6 点',
+                'result': 6,
+                'at': 1799999000000,
+                'ended': false,
+                'players': 1,
+                'participants': ['sam'],
+              },
+          ],
+        } else
+          'items': [],
         if (op == 'create' || op == 'item') 'item': saved,
         if (reacted)
           'reactions': {
@@ -193,12 +241,28 @@ void main() {
     expect(find.text('原消息与上下文'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
-  testWidgets('群荣誉、排行榜及键盘弹出', (t) async {
+  testWidgets('去除游戏排行榜、新增群游戏记录及键盘弹出', (t) async {
     await host(t, 0);
     await tap(t, '群互动');
+    expect(find.text('群游戏排行榜'), findsNothing);
     await tap(t, '签到与荣誉');
-    await tap(t, '消灭 BUG · 历史最高分');
-    expect(find.text('12000 分'), findsOneWidget);
+    expect(find.text('消灭 BUG · 历史最高分'), findsNothing);
+    expect(find.text('12000 分'), findsNothing);
+    await t.scrollUntilVisible(
+      find.text('成员成长等级'),
+      240,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('成员成长等级'), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    await tap(t, '群游戏记录');
+    expect(find.text('累计群游戏(局)'), findsOneWidget);
+    expect(find.textContaining('4 人参与'), findsOneWidget);
+    expect(find.text('12000 分'), findsNothing);
+    await t.tap(find.widgetWithText(ChoiceChip, '你画我猜'));
+    await t.pumpAndSettle();
+    expect(calls.any((b) => b['op'] == 'games' && b['filter'] == 'draw'), isTrue);
     await t.binding.handlePopRoute();
     await t.pumpAndSettle();
     await tap(t, '群投票');
