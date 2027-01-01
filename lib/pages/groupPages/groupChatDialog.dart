@@ -1669,42 +1669,43 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
                             },
                           )
                         else
-                          JadeMessageEntrance(
+                          CircleReaction(
+                            message,
                             key: ValueKey('group-msg-enter-${message.msgId}'),
-                            animate: message.timestamp >= _openedAtMs,
-                            isMe: message.isMe,
-                            child: GroupMessageBubble(
-                              message: message,
-                              currentUserAvatar:
-                                  globalUtil.userInfoModel.avatar,
-                              onReadStatusTap: () {
-                                _showReadStatusList(message);
-                              },
-                              unreadCount: unreadCount,
-                              groupMembers: members,
-                              localVideoPath: _localVideoPaths[message.msgId],
-                              videoUploadProgress:
-                                  _videoMessageProgress[message.msgId],
-                              videoUploadSpeed: _videoMessageSpeed[message.msgId]
-                                  ?.bytesPerSecond,
-                              videoUploadFailed: _failedVideoMessageIds
-                                  .contains(message.msgId),
-                              fileUploadProgress:
-                                  _fileMessageProgress[message.msgId],
-                              fileUploadSpeed: _fileMessageSpeed[message.msgId]
-                                  ?.bytesPerSecond,
-                              fileUploadFailed: _failedFileMessageIds.contains(
-                                message.msgId,
+                            child: JadeMessageEntrance(
+                              animate: message.timestamp >= _openedAtMs,
+                              isMe: message.isMe,
+                              child: GroupMessageBubble(
+                                message: message,
+                                currentUserAvatar:
+                                    globalUtil.userInfoModel.avatar,
+                                onReadStatusTap: () {
+                                  _showReadStatusList(message);
+                                },
+                                unreadCount: unreadCount,
+                                groupMembers: members,
+                                localVideoPath: _localVideoPaths[message.msgId],
+                                videoUploadProgress:
+                                    _videoMessageProgress[message.msgId],
+                                videoUploadSpeed: _videoMessageSpeed[message.msgId]
+                                    ?.bytesPerSecond,
+                                videoUploadFailed: _failedVideoMessageIds
+                                    .contains(message.msgId),
+                                fileUploadProgress:
+                                    _fileMessageProgress[message.msgId],
+                                fileUploadSpeed: _fileMessageSpeed[message.msgId]
+                                    ?.bytesPerSecond,
+                                fileUploadFailed: _failedFileMessageIds.contains(
+                                  message.msgId,
+                                ),
+                                onDelete: () => _deleteLocalMessage(message),
+                                onQuote: () => _quoteMessage(message),
+                                onMention: _mentionMember,
+                                onReplayEffect: (sticker) =>
+                                    _effectController.play(sticker, force: true),
                               ),
-                              onDelete: () => _deleteLocalMessage(message),
-                              onQuote: () => _quoteMessage(message),
-                              onMention: _mentionMember,
-                              onReplayEffect: (sticker) =>
-                                  _effectController.play(sticker, force: true),
-                            ),
                           ),
-                        if (message.groupSystemEvent == null)
-                          CircleReaction(message),
+                          ),
                       ],
                     );
                   },

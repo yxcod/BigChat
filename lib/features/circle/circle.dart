@@ -1,3 +1,9 @@
+import '../../core/cache/app_image_cache.dart';
+import '../../core/media/chat_file.dart';
+import '../chat/data/hidden_messages_store.dart';
+import 'package:dio/dio.dart' show Options;
+import '../../core/network/large_transfer.dart' show transferAccountKey;
+import '../../shared/widgets/message_action_menu.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -34,8 +40,11 @@ const _types = ['全部', '文字', '图片', '语音', '视频', '文件'];
 String _date(dynamic ms) => DateFormat(
   'MM月dd日 HH:mm',
 ).format(DateTime.fromMillisecondsSinceEpoch(ms as int));
-String _summary(Data m) =>
-    m['type'] == 1 ? m['body'] : '[${_types[m['type']]}]';
+String _summary(Data m) => m['type'] == 5
+    ? '[文件] ${ChatFilePayload.parse(m['body']).originalName}'
+    : m['type'] == 1
+    ? m['body']
+    : '[${_types[m['type']]}]';
 List<Data> _rows(dynamic list) => (list as List? ?? []).cast<Data>();
 String get _me => GlobalUtil().userName ?? '';
 void _toast(BuildContext c, String msg) {
@@ -62,7 +71,13 @@ class _Api {
     try {
       result = circleOverride != null
           ? await circleOverride!(body)
-          : Data.from((await HttpUtil().post('/api/circle', data: body)).data);
+          : Data.from(
+              (await HttpUtil().post(
+                '/api/circle',
+                data: body,
+                options: Options(extra: {transferAccountKey: actor}),
+              )).data,
+            );
     } catch (_) {
       throw '暂时无法连接群互动服务，请稍后重试';
     }
@@ -77,6 +92,28 @@ class _Api {
         429 => '操作太快，请稍后再试',
         _ => '互动服务暂不可用，请稍后再试',
       };
+    }
+    if (group != null &&
+        (result.containsKey('messages') ||
+            result.containsKey('pin') ||
+            result.containsKey('star') ||
+            result['item']?['photo'] != null)) {
+      final hidden = HiddenMessagesStore().load(
+        actor,
+        GlobalUtil.groupConversationKey(group!),
+      );
+      if (hidden.isNotEmpty) {
+        for (final key in ['messages', 'pin', 'star']) {
+          final rows = _rows(result[key]);
+          if (key == 'messages' && rows.length == 30) {
+            result['next'] = rows.last['id'];
+          }
+          result[key] = rows.where((m) => !hidden.contains(m['id'])).toList();
+        }
+        if (hidden.contains(result['item']?['photo']?['id'])) {
+          result['item'].remove('photo');
+        }
+      }
     }
     return result;
   }
@@ -202,7 +239,8 @@ class CircleBar extends StatelessWidget {
                 ),
               Expanded(
                 child: InkWell(
-                  onTap: () => s.open(a),
+                  onTap: () =>
+                      s.open(a ?? (pins.isEmpty ? null : {'kind': 'marks'})),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 10),
                     child: Text(
@@ -237,7 +275,8 @@ class CircleBar extends StatelessWidget {
 }
 
 class CircleReaction extends StatefulWidget {
-  const CircleReaction(this.message, {super.key});
+  const CircleReaction(this.message, {super.key, required this.child});
+  final Widget child;
   final Message message;
   @override
   State<CircleReaction> createState() => _Reaction();
@@ -350,7 +389,13 @@ class _Reaction extends State<CircleReaction> {
                 ),
           ],
         );
-    if (!mounted || action == null || registered != id || working) return;
+    if (!mounted ||
+        action == null ||
+        registered != id ||
+        key != ref ||
+        working) {
+      return;
+    }
     working = true;
     try {
       if (action == 'pin' || action == 'star') {
@@ -390,51 +435,68 @@ class _Reaction extends State<CircleReaction> {
 
   @override
   Widget build(BuildContext c) {
-    if (registered == null) return const SizedBox.shrink();
     final p = JadeGlassPalette.of(c);
     return ValueListenableBuilder<Data>(
       valueListenable: chat.data,
       builder: (c, d, _) {
-        if (d['code'] != 100) return const SizedBox.shrink();
-        final Data icons = d['reactions']?[ref] ?? <String, dynamic>{};
-        return Align(
-          alignment: widget.message.isMe
-              ? Alignment.centerRight
-              : Alignment.centerLeft,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 46),
-            child: Wrap(
-              spacing: 4,
-              children: [
-                for (final e in icons.entries)
-                  ActionChip(
-                    visualDensity: VisualDensity.compact,
-                    backgroundColor: e.value[_me] == true
-                        ? p.emeraldTileBg
-                        : p.softChipBg,
-                    label: Text(
-                      '${_faces[int.parse(e.key)]} ${e.value.length}',
-                    ),
-                    onPressed: () => respond(icons, int.parse(e.key)),
-                  ),
-                IconButton(
-                  tooltip: '消息互动',
-                  icon: Icon(
-                    Icons.add_reaction_outlined,
-                    size: 17,
-                    color: p.textSecondary,
-                  ),
-                  visualDensity: VisualDensity.compact,
-                  constraints: const BoxConstraints(
-                    minHeight: 32,
-                    minWidth: 36,
-                  ),
-                  padding: EdgeInsets.zero,
-                  onPressed: () => respond(icons),
-                ),
-              ],
+        final available = registered != null && d['code'] == 100;
+        final Data icons = available
+            ? (d['reactions']?[ref] ?? <String, dynamic>{})
+            : <String, dynamic>{};
+        void open() {
+          if (mounted && registered != null) respond(icons);
+        }
+
+        return Column(
+          children: [
+            MessageInteractionScope(
+              open: available ? open : null,
+              child: GestureDetector(
+                onLongPress: available ? open : null,
+                child: widget.child,
+              ),
             ),
-          ),
+            if (icons.isNotEmpty)
+              Align(
+                alignment: widget.message.isMe
+                    ? Alignment.centerRight
+                    : Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 46),
+                  child: Wrap(
+                    spacing: 4,
+                    children: [
+                      for (final e in icons.entries)
+                        ActionChip(
+                          visualDensity: VisualDensity.compact,
+                          backgroundColor: e.value[_me] == true
+                              ? p.emeraldTileBg
+                              : p.softChipBg,
+                          label: Text(
+                            '${_faces[int.parse(e.key)]} ${e.value.length}',
+                          ),
+                          onPressed: () => respond(icons, int.parse(e.key)),
+                        ),
+                      IconButton(
+                        tooltip: '消息互动',
+                        icon: Icon(
+                          Icons.add_reaction_outlined,
+                          size: 17,
+                          color: p.textSecondary,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints(
+                          minHeight: 32,
+                          minWidth: 36,
+                        ),
+                        padding: EdgeInsets.zero,
+                        onPressed: () => respond(icons),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
         );
       },
     );

@@ -320,11 +320,11 @@ class _Picture extends StatelessWidget {
       isMine: m['sender'] == _me,
       buildServerUrl: GlobalUtil().getImageURL,
     );
-    return Image.network(
-      url,
+    return Image(
+      image: ResizeImage.resizeIfNeeded(640, null, AppImageCache.provider(url)),
       height: 156,
       fit: BoxFit.contain,
-      cacheWidth: 640,
+
       errorBuilder: (_, _, _) => const Text('图片暂不可用'),
     );
   }

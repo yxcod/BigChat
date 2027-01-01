@@ -57,7 +57,9 @@ class _DeskState extends State<_Desk> {
   Future<void> refresh({bool quiet = false, bool append = false}) async {
     if (append) timer?.cancel();
     final key = collection ? 'items' : 'messages';
-    final before = append ? _rows(result?[key]).last['id'] : null;
+    final before = append
+        ? (result?['next'] ?? _rows(result?[key]).last['id'])
+        : null;
     await run(
       id != null
           ? 'item'
@@ -107,8 +109,9 @@ class _DeskState extends State<_Desk> {
         }
         if ((op == 'join' &&
                 (body['note'] == '' || note.text == body['note'])) ||
-            (op == 'guess' && note.text == body['guess']))
+            (op == 'guess' && note.text == body['guess'])) {
           note.clear();
+        }
         if (op == 'remind') {
           _toast(context, '已在未确认成员的群聊顶部提醒');
         }
@@ -116,7 +119,7 @@ class _DeskState extends State<_Desk> {
       if (collection || kind == 'search') {
         final key = collection ? 'items' : 'messages';
         final list = _rows(data[key]);
-        more = list.length == (collection ? 12 : 30);
+        more = data['next'] != null || list.length == (collection ? 12 : 30);
         if (append) data[key] = [..._rows(result?[key]), ...list];
       }
       setState(() {
@@ -212,7 +215,7 @@ class _DeskState extends State<_Desk> {
                     for (final k in ['pin', 'star']) ...[
                       _Heading(k == 'pin' ? '置顶消息' : '群精华'),
                       if (_rows(result![k]).isEmpty)
-                        _Empty('点消息下方的笑脸，由群主或管理员添加'),
+                        _Empty('群主或管理员可长按消息，选择「互动」添加'),
                       for (final m in _rows(result![k])) message(m, k),
                     ],
                   ] else if (kind == 'search')
@@ -388,6 +391,15 @@ class _DeskState extends State<_Desk> {
             },
           ),
         ],
+        _Panel(
+          child: ListTile(
+            onTap: () => go({'kind': 'rank'}),
+            leading: const _Badge(Icons.emoji_events_rounded),
+            title: const Text('群游戏排行榜'),
+            subtitle: const Text('消灭 BUG · 你画我猜'),
+            trailing: const Icon(Icons.chevron_right),
+          ),
+        ),
       ] else ...[
         const _Heading('群荣誉墙'),
         for (final badge in [
@@ -406,6 +418,7 @@ class _DeskState extends State<_Desk> {
             ),
         for (final table in [
           ('score', '消灭 BUG · 历史最高分'),
+          ('wins', '你画我猜 · 猜中次数'),
           ('xp', '成员等级榜'),
           ('signed', '今日签到顺序'),
         ]) ...[
@@ -433,6 +446,8 @@ class _DeskState extends State<_Desk> {
                               ? _date(u['signed'])
                               : table.$1 == 'xp'
                               ? 'Lv.${1 + u['xp'] ~/ 100}  ·  ${u['xp']} 经验'
+                              : table.$1 == 'wins'
+                              ? '${u['wins']} 次'
                               : '${u['score']} 分',
                         ),
                       ),
@@ -531,6 +546,12 @@ class _DeskState extends State<_Desk> {
         try {
           final d = await api.call('search', {'around': m['id']});
           if (!mounted) return;
+          final target = GlobalKey();
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (target.currentContext != null) {
+              Scrollable.ensureVisible(target.currentContext!, alignment: .45);
+            }
+          });
           await showAppSheet<void>(
             context: context,
             builder: (c) => AppSheet(
@@ -539,6 +560,7 @@ class _DeskState extends State<_Desk> {
                 children: [
                   for (final row in _rows(d['messages']).reversed)
                     ListTile(
+                      key: row['id'] == m['id'] ? target : null,
                       selected: row['id'] == m['id'],
                       selectedTileColor: JadeGlassPalette.of(c).softChipBg,
                       title: Text(

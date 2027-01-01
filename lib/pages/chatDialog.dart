@@ -1610,32 +1610,33 @@ class _ChatDialogPageState extends State<ChatDialogPage>
                             onRemove: () => _removeTransfer(message),
                           )
                         else
-                          JadeMessageEntrance(
+                          CircleReaction(
+                            message,
                             key: ValueKey('msg-enter-${message.msgId}'),
-                            animate: message.timestamp >= _openedAtMs,
-                            isMe: message.isMe,
-                            child: MessageBubble(
-                              message: message,
-                              friendInfo: friendInfo,
-                              currentUserAvatar:
-                                  globalUtil.userInfoModel.avatar,
-                              onProfileUpdated: () {
-                                if (mounted) _fetchFriendInfo();
-                              },
-                              localVideoPath: _localVideoPaths[message.msgId],
-                              videoUploadFailed: _failedVideoMessageIds
-                                  .contains(message.msgId),
-                              fileUploadFailed: _failedFileMessageIds.contains(
-                                message.msgId,
+                            child: JadeMessageEntrance(
+                              animate: message.timestamp >= _openedAtMs,
+                              isMe: message.isMe,
+                              child: MessageBubble(
+                                message: message,
+                                friendInfo: friendInfo,
+                                currentUserAvatar:
+                                    globalUtil.userInfoModel.avatar,
+                                onProfileUpdated: () {
+                                  if (mounted) _fetchFriendInfo();
+                                },
+                                localVideoPath: _localVideoPaths[message.msgId],
+                                videoUploadFailed: _failedVideoMessageIds
+                                    .contains(message.msgId),
+                                fileUploadFailed: _failedFileMessageIds.contains(
+                                  message.msgId,
+                                ),
+                                onDelete: () => _deleteLocalMessage(message),
+                                onQuote: () => _quoteMessage(message),
+                                onReplayEffect: (sticker) =>
+                                    _effectController.play(sticker, force: true),
                               ),
-                              onDelete: () => _deleteLocalMessage(message),
-                              onQuote: () => _quoteMessage(message),
-                              onReplayEffect: (sticker) =>
-                                  _effectController.play(sticker, force: true),
-                            ),
                           ),
-                        if (message is! LanRecord)
-                          CircleReaction(message),
+                          ),
                         if (message.isFriendVerification)
                           const FriendVerificationDivider(),
                       ],

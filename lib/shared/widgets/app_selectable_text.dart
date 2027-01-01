@@ -24,7 +24,7 @@ class AppSelectableText extends StatelessWidget {
       style: style,
       contextMenuBuilder: (context, editableTextState) {
         final items = <ContextMenuButtonItem>[
-          ...editableTextState.contextMenuButtonItems,
+          ...editableTextState.contextMenuButtonItems.take(1),
           if (open != null)
             ContextMenuButtonItem(
               label: '互动',
@@ -33,6 +33,7 @@ class AppSelectableText extends StatelessWidget {
                 open();
               },
             ),
+          ...editableTextState.contextMenuButtonItems.skip(1),
           if (onQuote != null)
             ContextMenuButtonItem(
               label: '引用',

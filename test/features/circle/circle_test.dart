@@ -7,7 +7,17 @@ import 'package:flutter_base/model/messageModel.dart';
 import 'package:flutter_base/utils/gloabl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:flutter_base/utils/storageUtil.dart';
+import 'package:flutter_base/features/chat/data/hidden_messages_store.dart';
+import 'package:flutter_base/shared/widgets/app_selectable_text.dart';
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
+    await StorageUtil.init();
+  });
+
   late List<Data> calls;
   late Data saved;
   setUp(() {
@@ -40,8 +50,25 @@ void main() {
         'code': 100,
         'admin': true,
         'pin': [
-          {'type': 1, 'body': '置顶'},
+          {
+            'id': 2,
+            'type': 1,
+            'body': '置顶',
+            'sender': 'tom',
+            'at': 1800000000000,
+          },
         ],
+        if (op == 'search')
+          'messages': [
+            for (final id in [23, 24])
+              {
+                'id': id,
+                'sender': 'tom',
+                'at': 1800000000000,
+                'type': 1,
+                'body': '测试记录$id',
+              },
+          ],
         'xp': 1380,
         'sign': {'done': op == 'sign', 'streak': 3},
         'users': [
@@ -94,6 +121,9 @@ void main() {
                       isRead: false,
                       conversationId: '1',
                     ),
+                    child: i == 2
+                        ? AppSelectableText('测试消息$id')
+                        : Text('测试消息$id'),
                   ),
               ],
             ),
@@ -107,9 +137,9 @@ void main() {
 
   Future<void> tap(WidgetTester t, String text) async {
     final f = find.text(text).last;
-    if (f.evaluate().isEmpty) {
+    if (find.text(text).evaluate().isEmpty) {
       await t.scrollUntilVisible(
-        f,
+        find.text(text),
         270,
         scrollable: find.byType(Scrollable).first,
       );
@@ -124,7 +154,7 @@ void main() {
     testWidgets('回应仅包含普通消息 private=$private', (t) async {
       await host(t, 1, private: private);
       expect(calls.first['ids'], [42]);
-      await t.tap(find.byTooltip('消息互动'));
+      await t.longPress(find.text('测试消息42'));
       await t.pumpAndSettle();
       await tap(t, '👍');
       expect(calls.any((b) => b['op'] == 'react' && b['on'] == true), isTrue);
@@ -134,6 +164,53 @@ void main() {
       await t.pumpWidget(const SizedBox());
     });
   }
+  testWidgets('文字长按选择工具条可打开互动菜单', (t) async {
+    await host(t, 2);
+    await t.longPress(find.byType(SelectableText).first);
+    await t.pumpAndSettle();
+    await tap(t, '互动');
+    expect(find.text('加入群精华'), findsOneWidget);
+    await tap(t, '置顶消息');
+    expect(
+      calls.any(
+        (b) => b['op'] == 'mark' && b['kind'] == 'pin' && b['id'] == 42,
+      ),
+      isTrue,
+    );
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets('本机删除的消息不在搜索与上下文中显示，窄屏日期面板可用', (t) async {
+    await HiddenMessagesStore().hide('tom', 'group:1', 23);
+    await host(t, 0);
+    await t.tap(find.byTooltip('搜索群消息'));
+    await t.pumpAndSettle();
+    await tap(t, '选择日期');
+    expect(find.byType(CalendarDatePicker), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    await tap(t, '测试记录24');
+    expect(find.text('测试记录23'), findsNothing);
+    expect(find.text('原消息与上下文'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+  testWidgets('群荣誉、排行榜及键盘弹出', (t) async {
+    await host(t, 0);
+    await tap(t, '群互动');
+    await tap(t, '签到与荣誉');
+    await tap(t, '消灭 BUG · 历史最高分');
+    expect(find.text('12000 分'), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await t.pumpAndSettle();
+    await tap(t, '群投票');
+    await tap(t, '发起群投票');
+    t.view.viewInsets = const FakeViewPadding(bottom: 275);
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).first, '聚餐');
+    await t.enterText(find.byType(TextField).last, 'a\na');
+    await tap(t, '发布到群互动');
+    expect(calls.any((b) => b['op'] == 'create'), isFalse);
+    await t.pumpWidget(const SizedBox());
+  });
   for (int i = 0; i < 8; i++) {
     testWidgets('套装$i 互动与游戏', (t) async {
       await host(t, i);
