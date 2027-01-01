@@ -1,3 +1,4 @@
+import 'package:flutter_base/features/flash/flash.dart';
 import 'package:flutter_base/features/circle/circle.dart';
 import 'package:flutter_base/features/drive/drive.dart' show isDriveCard, DriveCard, saveChatToDrive;
 import "package:flutter_base/features/plans/plans.dart";
@@ -1616,6 +1617,8 @@ class _GroupChatDialogPageState extends State<GroupChatDialogPage>
                   ),
                 ),
               ),
+              if (widget.groupId >= 10000000)
+                FlashArchiveBar(widget.groupId),
               const CircleBar(),
               Expanded(
                 child: TopAlignedReversedList(

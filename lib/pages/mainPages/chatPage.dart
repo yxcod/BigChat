@@ -1,3 +1,4 @@
+import 'package:flutter_base/features/flash/flash.dart';
 import 'package:flutter_base/features/drive/drive.dart' show isDriveCard;
 import 'package:flutter_base/features/plans/plans.dart' show isPlanCard;
 import '../../features/star_shop/skin.dart';
@@ -107,6 +108,8 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    flash.addListener(_notifyUnreadCountChanged);
+    if (widget.autoRefresh) unawaited(flash.sync());
     _inbox = SystemInbox(
       globalUtil.userName ?? '',
       request: widget.loadNotices,
@@ -139,7 +142,10 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
     });
 
     _noticeConnection = WebSocketManager().addStatusListener((status) {
-      if (status == WebSocketStatus.connected) _inbox.invalidate();
+      if (status == WebSocketStatus.connected) {
+        _inbox.invalidate();
+        if (widget.autoRefresh) unawaited(flash.sync());
+      }
     });
     _messageSubscription = WebSocketManager().addMessageListener(
       handleWebSocketMessage,
@@ -382,6 +388,7 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    flash.removeListener(_notifyUnreadCountChanged);
     globalUtil.privacyMessagesRevision.removeListener(_refreshPrivacyMessages);
     _groupNotificationSettings.removeListener(
       _handleGroupNotificationSettingsChanged,
@@ -404,6 +411,7 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed || !widget.autoRefresh) return;
     _inbox.invalidate();
+    unawaited(flash.sync());
     // 后台期间 WebSocket 可能被系统挂起；恢复后立即从服务端补拉，
     // 保证文件、视频等大消息不会看起来像“被吞掉”。
     unawaited(fetchConversations());
@@ -795,7 +803,7 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
 
   int _calculateTotalUnreadCount() {
     return _chats.fold(
-      _inbox.active ? _inbox.unread : 0,
+      (_inbox.active ? _inbox.unread : 0) + flash.unread,
       (sum, chat) => sum + chat.unreadCount,
     );
   }
@@ -2165,7 +2173,20 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
         ? -1
         : _chats.indexWhere((chat) => chat.updateTime <= last.at);
     final position = indexOfOlder < 0 ? _chats.length : indexOfOlder;
-    if (_chats.isEmpty && last == null) {
+    final entries = <(int, Widget Function())>[
+      for (final chat in _chats)
+        (chat.updateTime, () => _buildConversationTile(chat, palette)),
+    ];
+    if (last != null) entries.insert(position, (last.at, () => _noticeTile(last, palette)));
+    for (final room in flash.tiles) {
+      if (room['state'] == 'formal' && _chats.any((chat) =>
+          chat.isGroup && chat.userName == room['id'].toString())) continue;
+      final stamp = (room['updated'] ?? room['created']) as int;
+      final at = entries.indexWhere((entry) => entry.$1 < stamp);
+      entries.insert(at < 0 ? entries.length : at, (stamp,
+          () => FlashTile(room, key: ValueKey("flash-row-${room['id']}"))));
+    }
+    if (entries.isEmpty) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -2201,7 +2222,7 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
     return RefreshIndicator(
       color: palette.accentIcon,
       onRefresh: () async {
-        await Future.wait([fetchConversations(), _inbox.refresh()]);
+        await Future.wait([fetchConversations(), _inbox.refresh(), flash.sync()]);
       },
       child: ListView.separated(
         key: const ValueKey('chat_conversation_list'),
@@ -2214,17 +2235,9 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
           10,
           MediaQuery.paddingOf(context).bottom + 18,
         ),
-        itemCount: _chats.length + (last == null ? 0 : 1),
+        itemCount: entries.length,
         separatorBuilder: (_, _) => const SizedBox(height: 9),
-        itemBuilder: (context, index) {
-          if (last != null && index == position) {
-            return _noticeTile(last, palette);
-          }
-          return _buildConversationTile(
-            _chats[last != null && index > position ? index - 1 : index],
-            palette,
-          );
-        },
+        itemBuilder: (context, index) => entries[index].$2(),
       ),
     );
   }
@@ -2255,8 +2268,14 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-                  child: Center(
-                    child: Text(
+                  child: Stack(alignment: Alignment.center, children: [
+                    Align(alignment: Alignment.centerRight, child: IconButton(
+                      tooltip: '发起闪聊',
+                      icon: Icon(Icons.bolt_rounded, color: palette.accentIcon),
+                      onPressed: () => Navigator.push(context,
+                          MaterialPageRoute(builder: (_) => const FlashCreatePage())),
+                    )),
+                    Text(
                       '聊天',
                       style: TextStyle(
                         color: palette.textPrimary,
@@ -2265,7 +2284,7 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
                         letterSpacing: 0.4,
                       ),
                     ),
-                  ),
+                  ]),
                 ),
                 _buildSearchBar(palette),
                 if (!searching) _buildUnreadSummary(palette),
@@ -2274,7 +2293,10 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
                     key: const ValueKey('chat_list_surface'),
                     child: searching
                         ? _buildSearchResults(palette)
-                        : _buildConversationList(palette),
+                        : ListenableBuilder(
+                            listenable: flash,
+                            builder: (_, _) => _buildConversationList(palette),
+                          ),
                   ),
                 ),
               ],

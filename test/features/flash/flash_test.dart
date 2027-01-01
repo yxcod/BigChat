@@ -1,0 +1,260 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_base/app/theme/app_theme.dart';
+import 'package:flutter_base/features/star_shop/skin.dart';
+import 'package:flutter_base/features/flash/flash.dart';
+import 'package:flutter_base/utils/gloabl.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_base/utils/storageUtil.dart';
+
+const id = 10000005;
+FlashData makeRoom(String state) => {
+  'state': state,
+  'id': id,
+  'name': '周末骑行',
+  'owner': 'tom',
+  'members': {
+    'tom': {'name': '阿森'},
+    'jan': {'name': '小雨'},
+  },
+  'expires': DateTime.now().millisecondsSinceEpoch + 86000000,
+  'created': 1,
+};
+Future<void> allowIO(WidgetTester t) async {
+  for (int i = 0; i < 45; i++) {
+    await t.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 3)),
+    );
+    await t.pump(const Duration(milliseconds: 10));
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
+    await StorageUtil.init();
+    GlobalUtil().userName = 'tom';
+  });
+  late Directory temp;
+  late List<FlashData> calls;
+  late FlashStore store;
+  late String state;
+  int seq = 0;
+  Future<FlashData> request(FlashData data) async {
+    calls.add(data);
+    final op = data['op'];
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final key = (++seq).toString().padLeft(64, '0');
+    return {
+      'code': 100,
+      'now': now,
+      if (op == 'list') 'rooms': [makeRoom(state)],
+      if (op == 'create') 'room': makeRoom(state),
+      if (op == 'send')
+        'packet': {
+          'type': 'flashPacket',
+          'raw': jsonEncode({
+            ...data,
+            'sender': 'tom',
+            'room': id,
+            'key': key,
+            'at': now,
+          }),
+          'mac': 'test',
+        },
+    };
+  }
+
+  FlashStore fresh() => FlashStore()
+    ..testPath = temp
+    ..request = request
+    ..testAccount = 'tom';
+  setUp(() {
+    FlutterSecureStorage.setMockInitialValues({});
+    temp = Directory.systemTemp.createTempSync('flash-test');
+    calls = [];
+    state = 'live';
+    store = fresh();
+  });
+  tearDown(() {
+    if (temp.existsSync()) temp.deleteSync(recursive: true);
+  });
+  test('本地加密、重启保留、退出登录隔离、右划删除后迟到数据不可复活', () async {
+    await store.action('create');
+    expect(calls.first['temporary'], true);
+    await store.send(id, {'kind': 'text', 'body': 'private-body-146'});
+    expect(calls.where((v) => v['op'] == 'import'), isEmpty);
+    for (final f in temp.listSync(recursive: true).whereType<File>()) {
+      expect(
+        utf8.decode(f.readAsBytesSync(), allowMalformed: true),
+        isNot(contains('private-body-146')),
+      );
+    }
+    await expectLater(store.erase(id), throwsA(isA<String>()));
+    store = fresh();
+    await store.bind();
+    await store.local(id);
+    expect(store.records[id]!.single['body'], 'private-body-146');
+    final packet = store.records[id]!.single['proof'];
+    store.testAccount = 'other';
+    await store.bind();
+    expect(store.rooms, isEmpty);
+    store.testAccount = 'tom';
+    await store.bind();
+    state = 'closed';
+    await store.sync();
+    expect(store.tiles.single['state'], 'closed');
+    await expectLater(
+      store.send(id, {'kind': 'text', 'body': 'x'}),
+      throwsA(isA<String>()),
+    );
+    await store.erase(id);
+    state = 'live';
+    store = fresh();
+    await store.sync();
+    await store.receive({...packet, 'type': 'flashPacket'});
+    expect(store.rooms, isEmpty);
+    expect(
+      temp.listSync(recursive: true).whereType<File>().single.path,
+      endsWith('.gone'),
+    );
+  });
+  test('仅正式群补交，失败重试，重启不重复提交', () async {
+    await store.sync();
+    await store.send(id, {'kind': 'text', 'body': 'hello'});
+    expect(calls.last['op'], 'send');
+    state = 'formal';
+    store.request = (b) async =>
+        b['op'] == 'import' ? {'code': 503} : request(b);
+    await store.sync();
+    while (store.syncing.isNotEmpty) {
+      await Future<void>.delayed(const Duration(milliseconds: 2));
+    }
+    expect(store.failed, contains(id));
+    store.request = request;
+    await store.migrate(id);
+    expect(store.failed, isEmpty);
+    store = fresh();
+    await store.bind();
+    await store.migrate(id);
+    expect(calls.where((v) => v['op'] == 'import').length, 1);
+  });
+  test('分片附件在手机重组且完整性校验通过', () async {
+    await store.sync();
+    final bytes = Uint8List.fromList(List.generate(50000, (i) => i % 251));
+    store.request = (b) async {
+      final r = await request(b);
+      if (b['op'] == 'send') {
+        final p = r['packet'];
+        p['raw'] = jsonEncode({...jsonDecode(p['raw']), 'key': 'a' * 64});
+      }
+      return r;
+    };
+    await store.send(id, {'kind': 'image', 'body': 'test.jpg'}, bytes: bytes);
+    await store.local(id);
+    expect(await store.media(id, store.records[id]!.single), bytes);
+    expect(calls.where((v) => v['op'] == 'import'), isEmpty);
+  });
+  testWidgets('已解散群保留会话，点击永久删除后不再出现', (t) async {
+    await t.runAsync(() async {
+      flash.testPath = temp;
+      flash.request = request;
+      await flash.sync();
+      await flash.send(id, {'kind': 'text', 'body': '明早八点集合'});
+      state = 'closed';
+      await flash.sync();
+    });
+    await t.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: Scaffold(
+          body: ListenableBuilder(
+            listenable: flash,
+            builder: (c, _) => ListView(
+              children: [for (final room in flash.tiles) FlashTile(room)],
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('已解散'), findsOneWidget);
+    await t.tap(find.text('周末骑行'));
+    await t.pumpAndSettle();
+    await allowIO(t);
+    await t.pump();
+    expect(find.text('明早八点集合'), findsOneWidget);
+    expect(find.text('仅可浏览本机历史聊天记录'), findsOneWidget);
+    expect(find.byTooltip('发送'), findsNothing);
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await t.drag(find.byType(Dismissible), const Offset(780, 0));
+    await t.pumpAndSettle();
+    await t.tap(find.text('永久删除'));
+    await t.pumpAndSettle();
+    await allowIO(t);
+    await t.pumpAndSettle();
+    expect(find.text('周末骑行'), findsNothing);
+    expect(flash.tiles, isEmpty);
+    flash.request = null;
+    flash.testPath = null;
+  });
+  for (int i = 0; i < 8; i++) {
+    testWidgets('套装$i 建群、四位码、归档删除确认', (t) async {
+      t.view.physicalSize = const Size(320, 640);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      final theme = ShopSkin(
+        List.filled(5, i),
+      ).apply(i.isEven ? AppTheme.dark : AppTheme.light);
+      Widget host(Widget child) => MaterialApp(
+        theme: theme,
+        builder: (c, w) => MediaQuery(
+          data: MediaQuery.of(
+            c,
+          ).copyWith(textScaler: TextScaler.linear(i == 0 ? 1.45 : 1)),
+          child: w!,
+        ),
+        home: child,
+      );
+      await t.pumpWidget(
+        host(FlashCreatePage(normal: (_) => const SizedBox.shrink())),
+      );
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('面对面建群'));
+      await t.tap(find.text('面对面建群'));
+      await t.pumpAndSettle();
+      for (final key in ['8', '6', '2', '5']) {
+        final k = find.widgetWithText(TextButton, key);
+        await t.ensureVisible(k);
+        await t.tap(k);
+        await t.pumpAndSettle();
+      }
+      expect(
+        t
+            .widget<FilledButton>(find.widgetWithText(FilledButton, '进入等待大厅'))
+            .onPressed,
+        isNotNull,
+      );
+      await t.pageBack();
+      await t.pumpAndSettle();
+      final r = makeRoom('closed');
+      await t.pumpWidget(
+        host(Scaffold(body: ListView(children: [FlashTile(r)]))),
+      );
+      await t.pumpAndSettle();
+      await t.drag(find.byType(Dismissible), const Offset(310, 0));
+      await t.pumpAndSettle();
+      expect(find.textContaining('删除后无法恢复'), findsOneWidget);
+      await t.tap(find.text('取消'));
+      await t.pumpAndSettle();
+      expect(find.text('周末骑行'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+  }
+}

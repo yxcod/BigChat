@@ -1,3 +1,4 @@
+import 'package:flutter_base/features/flash/flash.dart';
 import 'package:flutter/material.dart';
 import '../pages/LoginPages/loginWidget.dart';
 import '../pages/mainPages/chatMainWidget.dart';
@@ -118,7 +119,7 @@ Route<dynamic>? generateRoute(RouteSettings settings) {
         ),
       );
     case '/groupCreatePage':
-      return MaterialPageRoute(builder: (context) => GroupCreatePage());
+      return MaterialPageRoute(builder: (context) => FlashCreatePage(normal: (_) => const GroupCreatePage()));
     case '/groupMembersPage':
       final groupData = settings.arguments as Map<String, dynamic>? ?? {};
       return MaterialPageRoute(

@@ -1,3 +1,4 @@
+import 'package:flutter_base/features/flash/flash.dart';
 import 'package:flutter_base/features/star_shop/skin.dart';
 import 'package:flutter_base/features/star_shop/shop.dart';
 import 'package:flutter_base/features/spark/spark_store.dart';
@@ -276,6 +277,10 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
   void _handleGlobalGroupEvent(dynamic rawMessage) {
     if (rawMessage is! Map<String, dynamic>) return;
+    if (rawMessage['type'] == 'flashPacket' || rawMessage['type'] == 'flashChanged') {
+      unawaited(flash.receive(rawMessage));
+      return;
+    }
     final terminationEvent = SessionTerminationEvent.parse(rawMessage);
     if (terminationEvent != null) {
       unawaited(_terminateReplacedSession(terminationEvent,
