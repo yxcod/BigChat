@@ -2825,7 +2825,11 @@ class _DeskState extends State<_Desk> {
                     )
                   else
                     _StatusPill(
-                      ended ? '已结束' : '进行中',
+                      const {'dice', 'wheel', 'truth'}.contains(k)
+                          ? '已完成'
+                          : ended
+                          ? '已结束'
+                          : '进行中',
                       fg: ended ? p.textSecondary : accent,
                       bg: ended
                           ? p.softChipBg

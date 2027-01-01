@@ -1,4 +1,5 @@
 import 'package:flutter_base/core/network/media_capacity.dart';
+import 'dart:async';
 import 'dart:typed_data';
 import 'dart:io';
 import '../core/network/large_transfer.dart';
@@ -90,18 +91,30 @@ class HttpUtil {
         },
         onError: (DioException e, handler) {
           final code = e.response?.statusCode;
-          if (const {
-                DioExceptionType.connectionError,
-                DioExceptionType.connectionTimeout,
-                DioExceptionType.sendTimeout,
-                DioExceptionType.receiveTimeout,
-                DioExceptionType.badCertificate,
-              }.contains(e.type) ||
-              const {502, 503, 504}.contains(code)) {
+          final gateway = const {
+            502,
+            503,
+            504,
+            520,
+            521,
+            522,
+            523,
+            524,
+            530,
+          }.contains(code);
+          if (gateway && AppConfig.autoRoute) {
+            unawaited(AppConfig.routes.gatewayFailed(e.requestOptions.uri));
+          } else if (const {
+            DioExceptionType.connectionError,
+            DioExceptionType.connectionTimeout,
+            DioExceptionType.sendTimeout,
+            DioExceptionType.receiveTimeout,
+            DioExceptionType.badCertificate,
+          }.contains(e.type)) {
             // Affect subsequent requests only. Never replay this operation.
             AppConfig.routes.failed(e.requestOptions.uri);
           }
-          if (e.response != null) {
+          if (e.response != null && !gateway) {
             AppConnectionMonitor.instance.reportHttpReachable();
             if (e.response?.statusCode == 423 &&
                 e.response?.data is Map &&

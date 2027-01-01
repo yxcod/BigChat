@@ -5,6 +5,23 @@ import 'package:flutter_base/core/network/direct_routes.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('网关连续异常时只重新探测一次，启用已验证的业务直连', () async {
+    var probes = 0;
+    final routes = DirectRoutes(
+      probe: (r) async {
+        probes++;
+        return r == DirectRoute.business;
+      },
+    );
+    final api = Uri.parse('https://app.quanxinapp.com/api/flash');
+    await routes.gatewayFailed(api);
+    await routes.gatewayFailed(api);
+    expect(probes, DirectRoute.values.length);
+    expect(routes.uses(DirectRoute.business), isTrue);
+    await routes.gatewayFailed(Uri.parse(DirectRoute.business.origin));
+    expect(routes.uses(DirectRoute.business), isFalse);
+    routes.dispose();
+  });
   const cloud = 'https://app.quanxinapp.com';
   const path = '/api/file/download?name=a%2fb&v=1&v=2&sig=a%2Bb%3d';
   const file = '$cloud$path';

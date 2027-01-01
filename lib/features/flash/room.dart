@@ -429,6 +429,17 @@ class _RoomState extends State<_Room> {
             icon: const Icon(Icons.qr_code),
             label: const Text('让朋友扫码加入'),
           ),
+          if (members.length == 1) ...[
+            Text(
+              '同码却看不到对方？定位可能有偏差，请一人展示二维码，另一人扫码。',
+              style: TextStyle(color: p.textSecondary),
+            ),
+            TextButton.icon(
+              onPressed: busy ? null : () => _scan(c),
+              icon: const Icon(Icons.qr_code_scanner_rounded),
+              label: const Text('扫描朋友的入群码'),
+            ),
+          ],
         ],
       ],
     );
@@ -639,7 +650,9 @@ class _RoomState extends State<_Room> {
                     ),
                   )
                 : Text(
-                    widget.cloud
+                    items.isEmpty && query.isNotEmpty
+                        ? '已加载的记录中没有匹配消息，请更换关键词'
+                        : widget.cloud
                         ? '升级前 · 已补交的历史记录'
                         : flash.ended(room)
                         ? '记录仅保存在这台设备上。右划删除会话后无法恢复。'

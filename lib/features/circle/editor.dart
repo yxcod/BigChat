@@ -252,7 +252,7 @@ class _EditorState extends State<_Editor> {
     }
 
     final existing = _selectedEditableServerTemplate;
-    final result = await showDialog<({String name, bool overwrite})>(
+    final result = await showAppDialog<({String name, bool overwrite})>(
       context: context,
       builder: (ctx) => _SaveTemplateDialog(
         kindLabel: k == 'wheel' ? '幸运转盘' : mode,
@@ -524,7 +524,7 @@ class _EditorState extends State<_Editor> {
 
   Future<void> _editWheelOption(int index) async {
     if (index < 0 || index >= _wheelItems.length) return;
-    final edited = await showDialog<String>(
+    final edited = await showAppDialog<String>(
       context: context,
       builder: (ctx) => _WheelEditOptionDialog(
         initialValue: _wheelItems[index],
@@ -642,7 +642,7 @@ class _EditorState extends State<_Editor> {
   Future<void> _editTruthOption(int index) async {
     final deck = _currentTruthDeck;
     if (index < 0 || index >= deck.length) return;
-    final edited = await showDialog<String>(
+    final edited = await showAppDialog<String>(
       context: context,
       builder: (ctx) => _TruthEditOptionDialog(
         initialValue: deck[index],
@@ -2165,9 +2165,7 @@ class _SaveTemplateDialogState extends State<_SaveTemplateDialog> {
     final canOverwrite =
         widget.existingName != null && widget.existingName!.trim().isNotEmpty;
 
-    return AlertDialog(
-      backgroundColor: p.glassCardBg,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+    return AppDialog(
       title: Row(
         children: [
           Icon(Icons.bookmark_add_rounded, color: accent, size: 20),
@@ -2214,51 +2212,41 @@ class _SaveTemplateDialogState extends State<_SaveTemplateDialog> {
                 borderSide: BorderSide(color: accent, width: 1.5),
               ),
             ),
-            onSubmitted: (v) => Navigator.pop(
-              context,
-              (name: v.trim(), overwrite: false),
-            ),
+            onSubmitted: (v) =>
+                Navigator.pop(context, (name: v.trim(), overwrite: false)),
           ),
           const SizedBox(height: 6),
           Text(
             '将保存当前 ${widget.itemCount} 个选项到服务器，本群成员下次可直接复用。',
-            style: TextStyle(
-              color: p.textSecondary,
-              fontSize: 12,
-              height: 1.4,
-            ),
+            style: TextStyle(color: p.textSecondary, fontSize: 12, height: 1.4),
           ),
         ],
       ),
       actions: [
-        TextButton(
+        AppModalAction(
+          secondary: true,
           onPressed: () => Navigator.pop(context),
           child: Text('取消', style: TextStyle(color: p.textSecondary)),
         ),
         if (canOverwrite)
-          TextButton(
+          AppModalAction(
+            secondary: true,
             key: const ValueKey('tpl_overwrite_btn'),
-            onPressed: () => Navigator.pop(
-              context,
-              (name: _ctrl.text.trim(), overwrite: true),
-            ),
+            onPressed: () => Navigator.pop(context, (
+              name: _ctrl.text.trim(),
+              overwrite: true,
+            )),
             child: Text(
               '更新原模板',
               style: TextStyle(color: accent, fontWeight: FontWeight.w700),
             ),
           ),
-        FilledButton(
+        AppModalAction(
           key: const ValueKey('tpl_save_confirm_btn'),
-          style: FilledButton.styleFrom(
-            backgroundColor: accent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
-          onPressed: () => Navigator.pop(
-            context,
-            (name: _ctrl.text.trim(), overwrite: false),
-          ),
+          onPressed: () => Navigator.pop(context, (
+            name: _ctrl.text.trim(),
+            overwrite: false,
+          )),
           child: Text(canOverwrite ? '另存新模板' : '保存模板'),
         ),
       ],
@@ -2294,9 +2282,7 @@ class _WheelEditOptionDialogState extends State<_WheelEditOptionDialog> {
   Widget build(BuildContext context) {
     final p = JadeGlassPalette.of(context);
     final accent = ShopSkin.of(context).spec.accent(p.isDark);
-    return AlertDialog(
-      backgroundColor: p.glassCardBg,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+    return AppDialog(
       title: Row(
         children: [
           Container(
@@ -2345,17 +2331,12 @@ class _WheelEditOptionDialogState extends State<_WheelEditOptionDialog> {
         onSubmitted: (v) => Navigator.pop(context, v.trim()),
       ),
       actions: [
-        TextButton(
+        AppModalAction(
+          secondary: true,
           onPressed: () => Navigator.pop(context),
           child: Text('取消', style: TextStyle(color: p.textSecondary)),
         ),
-        FilledButton(
-          style: FilledButton.styleFrom(
-            backgroundColor: accent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
+        AppModalAction(
           onPressed: () => Navigator.pop(context, _ctrl.text.trim()),
           child: const Text('保存'),
         ),
@@ -2396,9 +2377,7 @@ class _TruthEditOptionDialogState extends State<_TruthEditOptionDialog> {
   Widget build(BuildContext context) {
     final p = JadeGlassPalette.of(context);
     final accent = widget.badgeColor;
-    return AlertDialog(
-      backgroundColor: p.glassCardBg,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+    return AppDialog(
       title: Row(
         children: [
           Container(
@@ -2458,17 +2437,12 @@ class _TruthEditOptionDialogState extends State<_TruthEditOptionDialog> {
         onSubmitted: (v) => Navigator.pop(context, v.trim()),
       ),
       actions: [
-        TextButton(
+        AppModalAction(
+          secondary: true,
           onPressed: () => Navigator.pop(context),
           child: Text('取消', style: TextStyle(color: p.textSecondary)),
         ),
-        FilledButton(
-          style: FilledButton.styleFrom(
-            backgroundColor: accent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
-          ),
+        AppModalAction(
           onPressed: () => Navigator.pop(context, _ctrl.text.trim()),
           child: const Text('保存'),
         ),

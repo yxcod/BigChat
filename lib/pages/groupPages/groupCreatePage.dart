@@ -102,7 +102,7 @@ class _GroupCreatePageState extends State<GroupCreatePage> {
       _globalUtil.userName!,
       int.parse(groupId),
       groupName,
-      'This is a new group',
+      '欢迎加入群聊',
       200,
       1,
       avatarName,
@@ -170,7 +170,7 @@ class _GroupCreatePageState extends State<GroupCreatePage> {
       _showMessage('群聊创建成功');
       Navigator.of(context).pop(true);
     } catch (_) {
-      if (mounted) _showMessage('创建群聊失败，请稍后重试');
+      if (mounted) _showMessage('暂时无法确认建群结果，请检查网络并刷新群列表后再试');
     } finally {
       if (mounted) setState(() => _isCreating = false);
     }

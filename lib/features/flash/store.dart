@@ -173,6 +173,10 @@ class FlashStore extends ChangeNotifier {
                 options: Options(extra: {transferAccountKey: a}),
               )).data,
             );
+    } on DioException catch (error) {
+      final status = error.response?.statusCode;
+      if (status != null) throw '闪聊服务暂不可用（$status），请稍后重试';
+      throw '网络连接异常，请检查网络后重试';
     } catch (_) {
       throw '连接闪聊服务失败，请检查网络及服务端版本';
     }

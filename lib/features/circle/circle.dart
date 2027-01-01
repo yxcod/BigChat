@@ -7,6 +7,7 @@ import '../../shared/widgets/message_action_menu.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart' show EagerGestureRecognizer;
 import 'package:intl/intl.dart' show DateFormat;
 import '../../core/media/app_media_url.dart';
 import '../../model/messageModel.dart';

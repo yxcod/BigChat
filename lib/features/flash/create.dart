@@ -62,12 +62,15 @@ class FlashCreatePage extends StatelessWidget {
         padding: const EdgeInsets.all(18),
         children: [
           if (normal != null)
-            option(
-              Icons.groups_rounded,
-              '普通群聊',
-              '长期使用，保留完整群功能',
-              () => push(normal!),
-            ),
+            option(Icons.groups_rounded, '普通群聊', '长期使用，保留完整群功能', () async {
+              final created = await Navigator.push<bool>(
+                context,
+                MaterialPageRoute<bool>(builder: normal!),
+              );
+              if (created == true && context.mounted) {
+                Navigator.pop(context, true);
+              }
+            }),
           option(
             Icons.bolt_rounded,
             '创建闪聊群',
@@ -286,11 +289,7 @@ class _InviteState extends State<_Invite> {
           ? IconButton(
               key: const ValueKey('flash_rule_icon_btn'),
               tooltip: '闪聊规则说明',
-              icon: Icon(
-                Icons.help_outline_rounded,
-                color: accent,
-                size: 21,
-              ),
+              icon: Icon(Icons.help_outline_rounded, color: accent, size: 21),
               onPressed: _showFlashRules,
             )
           : null,
@@ -849,10 +848,7 @@ class _InviteState extends State<_Invite> {
                       userName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: p.textSecondary,
-                        fontSize: 12,
-                      ),
+                      style: TextStyle(color: p.textSecondary, fontSize: 12),
                     ),
                   ],
                 ),
@@ -909,6 +905,39 @@ Widget _avatar(String user, String file) => UserAvatar(
   radius: 19,
 );
 
+Future<Position?> selectLobbyFix(
+  Stream<Position> fixes, {
+  Future<void>? cancel,
+  Duration limit = const Duration(seconds: 15),
+}) async {
+  final result = Completer<Position?>();
+  cancel?.then((_) {
+    if (!result.isCompleted) result.complete(null);
+  });
+  final subscription = fixes.listen(
+    (p) {
+      if (result.isCompleted) return;
+      if (p.accuracy > 0 &&
+          p.accuracy <= 50 &&
+          DateTime.now().difference(p.timestamp).abs() <=
+              const Duration(seconds: 10)) {
+        result.complete(p);
+      }
+    },
+    onError: (Object e) {
+      if (!result.isCompleted) result.completeError(e);
+    },
+    onDone: () {
+      if (!result.isCompleted) result.complete(null);
+    },
+  );
+  try {
+    return await result.future.timeout(limit, onTimeout: () => null);
+  } finally {
+    await subscription.cancel();
+  }
+}
+
 class _Face extends StatefulWidget {
   const _Face();
   @override
@@ -916,6 +945,14 @@ class _Face extends StatefulWidget {
 }
 
 class _FaceState extends State<_Face> {
+  final _disposed = Completer<void>();
+
+  @override
+  void dispose() {
+    _disposed.complete();
+    super.dispose();
+  }
+
   String pin = '';
   bool busy = false;
   Future<void> join() async {
@@ -932,12 +969,16 @@ class _FaceState extends State<_Face> {
       ].contains(perm)) {
         throw '未获得定位权限，也可以扫码加入';
       }
-      final pos = await Geolocator.getCurrentPosition(
+      if (!mounted) return;
+      // A cached network fix may place two adjacent phones in different lobbies.
+      // Stop listening after the first fresh, precise fix or the deadline.
+      final fixes = Geolocator.getPositionStream(
         locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 15),
+          accuracy: LocationAccuracy.best,
         ),
       );
+      final pos = await selectLobbyFix(fixes, cancel: _disposed.future);
+      if (pos == null) throw '定位精度不足，请开启精确定位后重试，或扫码加入';
       if (!mounted) return;
       final result = await flash.action('create', {
         'pin': pin,
@@ -975,7 +1016,7 @@ class _FaceState extends State<_Face> {
           ),
           const SizedBox(height: 8),
           Text(
-            '使用一次定位，在附近 100 米内匹配。等待大厅有效期 5 分钟，请核对成员后再建群。',
+            '仅在匹配时使用精确定位，在附近 100 米内匹配。等待大厅有效期 5 分钟，请核对成员后再建群。',
             textAlign: TextAlign.center,
             style: TextStyle(color: p.textSecondary, height: 1.5),
           ),
