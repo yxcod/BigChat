@@ -292,11 +292,19 @@ class _DirectoryState extends State<HubDirectory> {
   Sq data = {};
   String query = '', filter = '推荐', error = '';
   bool busy = false;
+  final _searchCtrl = TextEditingController();
+
   @override
   void initState() {
     super.initState();
     if (widget.game) filter = '游戏';
     load();
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> load() async {
@@ -319,20 +327,63 @@ class _DirectoryState extends State<HubDirectory> {
   }
 
   Future<void> enter(Sq h) async {
-    final cmd = await _menu(context, h['name'], [
-      if (h['state'] == 0 && h['role'] != 'blocked') ...[
-        if (_joined(h) || h['closed'] != true) '浏览星圈',
-        if (!_joined(h) && h['role'] != 'request')
-          h['role'] == 'invite'
-              ? '接受邀请'
-              : h['approval'] == true
-              ? '申请加入'
-              : '加入星圈',
-        if (h['role'] == 'request') '撤销申请',
-        h['muted'] == true ? '取消屏蔽' : '屏蔽星圈',
+    final p = _p(context);
+    final joinLabel = h['role'] == 'invite'
+        ? '接受邀请'
+        : h['approval'] == true
+        ? '申请加入'
+        : '加入星圈';
+    final muteLabel = h['muted'] == true ? '取消屏蔽' : '屏蔽星圈';
+    final cmd = await _showSqActionSheet(
+      context,
+      title: (h['name'] ?? '星圈操作').toString(),
+      quick: [
+        if (h['state'] == 0 && h['role'] != 'blocked') ...[
+          if (_joined(h) || h['closed'] != true)
+            const _SqSheetAction(
+              id: '浏览星圈',
+              label: '浏览星圈',
+              icon: Icons.explore_rounded,
+              tint: Color(0xFF0EA5E9),
+            ),
+          if (!_joined(h) && h['role'] != 'request')
+            _SqSheetAction(
+              id: joinLabel,
+              label: joinLabel,
+              icon: Icons.group_add_rounded,
+              tint: const Color(0xFF10B981),
+            ),
+          if (h['role'] == 'request')
+            const _SqSheetAction(
+              id: '撤销申请',
+              label: '撤销申请',
+              icon: Icons.undo_rounded,
+              tint: Color(0xFFF59E0B),
+            ),
+        ],
       ],
-      '反馈与申诉',
-    ]);
+      rows: [
+        if (h['state'] == 0 && h['role'] != 'blocked')
+          _SqSheetAction(
+            id: muteLabel,
+            label: muteLabel,
+            subtitle: h['muted'] == true
+                ? '恢复在星广场接收该星圈推荐'
+                : '不再在广场首页看到该星圈内容',
+            icon: h['muted'] == true
+                ? Icons.visibility_rounded
+                : Icons.visibility_off_rounded,
+            tint: const Color(0xFF8B5CF6),
+          ),
+        _SqSheetAction(
+          id: '反馈与申诉',
+          label: '反馈与申诉',
+          subtitle: '向平台管理员反馈异常或提交申诉',
+          icon: Icons.support_agent_rounded,
+          tint: p.accentIcon,
+        ),
+      ],
+    );
     if (!mounted || cmd == null) return;
     if (cmd == '浏览星圈') {
       await visit(_hubPage(h));
@@ -429,31 +480,101 @@ class _DirectoryState extends State<HubDirectory> {
                       ],
                     ),
                     const SizedBox(height: 10),
-                    _sqGlassBox(
-                      c,
-                      radius: 999,
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
-                      child: TextFormField(
-                        initialValue: query,
-                        style: TextStyle(color: p.textPrimary),
-                        onChanged: (s) => setState(() => query = s.trim()),
-                        decoration: InputDecoration(
-                          prefixIcon: Icon(
-                            Icons.search_rounded,
-                            size: 20,
-                            color: accent,
-                          ),
-                          prefixIconConstraints: const BoxConstraints(
-                            minWidth: 34,
-                            minHeight: 34,
-                          ),
-                          hintText: '搜索圈名、标签或编号',
-                          hintStyle: TextStyle(
-                            color: p.textSecondary,
-                            fontSize: 13.5,
-                          ),
-                          border: InputBorder.none,
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(999),
+                        color: p.isDark
+                            ? Colors.white.withValues(alpha: 0.08)
+                            : Colors.white.withValues(alpha: 0.78),
+                        border: Border.all(
+                          color: query.isNotEmpty
+                              ? accent.withValues(alpha: 0.55)
+                              : _sqFrostedBorder(c),
+                          width: query.isNotEmpty ? 1.4 : 1,
                         ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: query.isNotEmpty
+                                ? accent.withValues(alpha: 0.14)
+                                : Colors.black.withValues(
+                                    alpha: p.isDark ? 0.18 : 0.04,
+                                  ),
+                            blurRadius: query.isNotEmpty ? 12 : 6,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 30,
+                            height: 30,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: accent.withValues(
+                                alpha: p.isDark ? 0.22 : 0.12,
+                              ),
+                            ),
+                            child: Icon(
+                              Icons.search_rounded,
+                              size: 17,
+                              color: accent,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextFormField(
+                              controller: _searchCtrl,
+                              style: TextStyle(
+                                color: p.textPrimary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                              ),
+                              onChanged: (s) =>
+                                  setState(() => query = s.trim()),
+                              onTapOutside: (_) =>
+                                  FocusManager.instance.primaryFocus?.unfocus(),
+                              decoration: InputDecoration(
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  vertical: 9,
+                                ),
+                                hintText: '搜索圈名、标签或编号',
+                                hintStyle: TextStyle(
+                                  color: p.textSecondary,
+                                  fontSize: 13.5,
+                                ),
+                                border: InputBorder.none,
+                              ),
+                            ),
+                          ),
+                          if (query.isNotEmpty)
+                            GestureDetector(
+                              onTap: () {
+                                _searchCtrl.clear();
+                                setState(() => query = '');
+                              },
+                              child: Container(
+                                width: 24,
+                                height: 24,
+                                margin: const EdgeInsets.only(right: 2),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: p.textSecondary.withValues(alpha: 0.16),
+                                ),
+                                child: Icon(
+                                  Icons.close_rounded,
+                                  size: 14,
+                                  color: p.textSecondary,
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -761,40 +882,94 @@ class _EditHub extends State<_HubEditor> {
       String? hint,
       bool list = false,
       int maxLines = 3,
-    }) => Padding(
-      padding: const EdgeInsets.only(top: 10),
-      child: _sqGlassBox(
-        c,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        radius: 15,
-        child: TextFormField(
-          initialValue: list ? (d[k] as List? ?? []).join(' ') : d[k] ?? '',
-          maxLength: n,
-          minLines: 1,
-          maxLines: maxLines,
-          style: TextStyle(color: p.textPrimary),
-          decoration: InputDecoration(
-            labelText: label,
-            hintText: hint,
-            labelStyle: TextStyle(color: p.textSecondary),
-            hintStyle: TextStyle(
-              color: p.textSecondary.withValues(alpha: 0.72),
-              fontSize: 13,
+    }) {
+      final currentText = list
+          ? (d[k] as List? ?? []).join(' ')
+          : (d[k] ?? '').toString();
+      final count = currentText.length;
+      return Padding(
+        padding: const EdgeInsets.only(top: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: p.textSecondary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Text(
+                  '$count / $n',
+                  style: TextStyle(
+                    color: count >= n
+                        ? const Color(0xFFF59E0B)
+                        : p.textSecondary.withValues(alpha: 0.72),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
             ),
-            border: InputBorder.none,
-          ),
-          onChanged: (v) => setState(
-            () => d[k] = list
-                ? v
-                      .split(RegExp(r'[，,\s]+'))
-                      .where((s) => s.isNotEmpty)
-                      .toSet()
-                      .toList()
-                : v.trim(),
-          ),
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(15),
+                color: p.isDark
+                    ? Colors.white.withValues(alpha: 0.06)
+                    : Colors.white.withValues(alpha: 0.72),
+                border: Border.all(
+                  color: count > 0
+                      ? accent.withValues(alpha: 0.34)
+                      : _sqFrostedBorder(c),
+                ),
+              ),
+              child: TextFormField(
+                initialValue: currentText,
+                maxLength: n,
+                minLines: 1,
+                maxLines: maxLines,
+                style: TextStyle(
+                  color: p.textPrimary,
+                  fontSize: 14,
+                  height: 1.45,
+                ),
+                onTapOutside: (_) =>
+                    FocusManager.instance.primaryFocus?.unfocus(),
+                decoration: InputDecoration(
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 2),
+                  hintText: hint ?? '请输入$label',
+                  hintStyle: TextStyle(
+                    color: p.textSecondary.withValues(alpha: 0.68),
+                    fontSize: 13.5,
+                  ),
+                  counterText: '',
+                  border: InputBorder.none,
+                ),
+                onChanged: (v) => setState(
+                  () => d[k] = list
+                      ? v
+                            .split(RegExp(r'[，,\s]+'))
+                            .where((s) => s.isNotEmpty)
+                            .toSet()
+                            .toList()
+                      : v.trim(),
+                ),
+              ),
+            ),
+          ],
         ),
-      ),
-    );
+      );
+    }
 
     Widget flag(String k, String label, {String? sub}) => SwitchListTile(
       contentPadding: EdgeInsets.zero,
@@ -1263,7 +1438,85 @@ class _Members extends State<_Roster> {
     };
     if (actions.isEmpty) return;
     final label = _memberLabel(x);
-    final cmd = await _menu(context, label, actions.keys.toList());
+    final p = _p(context);
+    final quick = <_SqSheetAction>[
+      if (x['role'] == 'request') ...const [
+        _SqSheetAction(
+          id: '同意加入',
+          label: '同意加入',
+          icon: Icons.check_circle_rounded,
+          tint: Color(0xFF10B981),
+        ),
+        _SqSheetAction(
+          id: '拒绝申请',
+          label: '拒绝申请',
+          icon: Icons.cancel_rounded,
+          tint: Color(0xFFF97316),
+        ),
+      ],
+      if (x['role'] == 'blocked')
+        const _SqSheetAction(
+          id: '解除拉黑',
+          label: '解除拉黑',
+          icon: Icons.lock_open_rounded,
+          tint: Color(0xFF10B981),
+        ),
+      if (_joined(x)) ...[
+        const _SqSheetAction(
+          id: '设置头衔',
+          label: '设置头衔',
+          icon: Icons.workspace_premium_rounded,
+          tint: Color(0xFF8B5CF6),
+        ),
+        const _SqSheetAction(
+          id: '禁言设置',
+          label: '禁言设置',
+          icon: Icons.volume_off_rounded,
+          tint: Color(0xFFF59E0B),
+        ),
+        if (h['role'] == 'owner')
+          _SqSheetAction(
+            id: x['role'] == 'mod' ? '取消管理员' : '任命管理员',
+            label: x['role'] == 'mod' ? '取消管理' : '设为管理',
+            icon: Icons.shield_rounded,
+            tint: const Color(0xFF0EA5E9),
+          ),
+      ],
+    ];
+    final rows = <_SqSheetAction>[
+      if (_joined(x) && h['role'] == 'owner')
+        const _SqSheetAction(
+          id: '转让圈主',
+          label: '转让圈主',
+          subtitle: '将本星圈的最高管理权移交给对方',
+          icon: Icons.swap_horiz_rounded,
+          tint: Color(0xFFF97316),
+        ),
+      if (_joined(x)) ...[
+        _SqSheetAction(
+          id: '移出星圈',
+          label: '移出星圈',
+          subtitle: '移出后对方可重新申请加入',
+          icon: Icons.person_remove_rounded,
+          tint: p.dangerFg,
+          danger: true,
+        ),
+        _SqSheetAction(
+          id: '移出并拉黑',
+          label: '移出并拉黑',
+          subtitle: '移出且禁止再次加入本星圈',
+          icon: Icons.block_rounded,
+          tint: p.dangerFg,
+          danger: true,
+        ),
+      ],
+    ];
+    final cmd = await _showSqActionSheet(
+      context,
+      title: label,
+      quick: quick,
+      rows: rows,
+    );
     if (!mounted || cmd == null) return;
     final k = actions[cmd]!;
     if (k == 'title') {
@@ -1284,7 +1537,66 @@ class _Members extends State<_Roster> {
         '7 天': 168,
         '30 天': 720,
       };
-      final t = await _menu(context, cmd, hours.keys.toList());
+      final t = await showAppSheet<String>(
+        context: context,
+        builder: (s) {
+          final sp = _p(s);
+          return AppSheet(
+            title: Row(
+              children: [
+                _sqGlowSquircle(
+                  icon: Icons.volume_off_rounded,
+                  tint: const Color(0xFFF59E0B),
+                  tintEnd: const Color(0xFFEA580C),
+                  size: 30,
+                  iconSize: 16,
+                  radius: 10,
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    '禁言时长 · $label',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: sp.textPrimary,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+                JadeGlassCircleButton(
+                  icon: Icons.close_rounded,
+                  size: 32,
+                  iconSize: 17,
+                  tooltip: '关闭',
+                  onPressed: () => Navigator.pop(s),
+                ),
+              ],
+            ),
+            content: Wrap(
+              spacing: 9,
+              runSpacing: 9,
+              children: [
+                for (final e in hours.entries)
+                  _chip(
+                    s,
+                    e.key,
+                    () => Navigator.pop(s, e.key),
+                    active: e.value == 0,
+                    icon: e.value == 0
+                        ? Icons.volume_up_rounded
+                        : Icons.schedule_rounded,
+                    iconColor: e.value == 0
+                        ? const Color(0xFF10B981)
+                        : const Color(0xFFF59E0B),
+                    fontSize: 13.5,
+                  ),
+              ],
+            ),
+          );
+        },
+      );
       if (t != null) await act(k, user: user, hours: hours[t]!);
       return;
     }
@@ -1464,117 +1776,205 @@ class _Members extends State<_Roster> {
                   builder: (_) {
                     final joined = _joined(x);
                     final rankIdx = joined ? members.indexOf(x) : -1;
-                    final medalColor = switch (rankIdx) {
-                      0 => const Color(0xFFF59E0B),
-                      1 => const Color(0xFF94A3B8),
-                      2 => const Color(0xFFD97706),
-                      _ => p.textSecondary,
+                    final topXp = members.isNotEmpty
+                        ? ((members.first['xp'] as num?)?.toDouble() ?? 1.0)
+                        : 1.0;
+                    final myXp = ((x['xp'] as num?)?.toDouble() ?? 0.0);
+                    final ratio = topXp <= 0
+                        ? 0.08
+                        : (myXp / topXp).clamp(0.08, 1.0);
+                    final medalGrad = switch (rankIdx) {
+                      0 => const [Color(0xFFFBBF24), Color(0xFFD97706)],
+                      1 => const [Color(0xFFCBD5E1), Color(0xFF64748B)],
+                      2 => const [Color(0xFFF59E0B), Color(0xFF9A3412)],
+                      _ => null,
                     };
+                    final isTopOne = joined && rankIdx == 0;
                     return Padding(
-                      padding: const EdgeInsets.only(bottom: 9),
-                      child: JadeGlassCard(
-                        radius: 18,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(14),
-                          onTap: () => _open(
-                            c,
-                            SquarePage(
-                              title: x['name'],
-                              channel: 'author',
-                              user: x['user'],
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              if (joined) ...[
-                                Container(
-                                  width: 26,
-                                  height: 26,
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(8),
-                                    color: rankIdx < 3
-                                        ? medalColor.withValues(alpha: 0.20)
-                                        : _sqFrostedFill(c),
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Container(
+                        decoration: isTopOne
+                            ? BoxDecoration(
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: const Color(0xFFF59E0B).withValues(
+                                    alpha: p.isDark ? 0.50 : 0.42,
                                   ),
-                                  child: Text(
-                                    '${rankIdx + 1}',
-                                    style: TextStyle(
-                                      color: medalColor,
-                                      fontWeight: FontWeight.w900,
-                                      fontSize: 12.5,
-                                    ),
-                                  ),
+                                  width: 1.3,
                                 ),
-                                const SizedBox(width: 9),
-                              ],
-                              _avatar(c, x, size: 38),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Wrap(
-                                      spacing: 5,
-                                      runSpacing: 4,
-                                      crossAxisAlignment:
-                                          WrapCrossAlignment.center,
-                                      children: [
-                                        Text(
-                                          _memberLabel(x),
-                                          style: TextStyle(
-                                            color: p.textPrimary,
-                                            fontWeight: FontWeight.w700,
-                                            fontSize: 14.5,
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: const Color(0xFFF59E0B).withValues(
+                                      alpha: p.isDark ? 0.16 : 0.12,
+                                    ),
+                                    blurRadius: 14,
+                                    offset: const Offset(0, 4),
+                                  ),
+                                ],
+                              )
+                            : null,
+                        child: JadeGlassCard(
+                          radius: 19,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 11,
+                          ),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () => _open(
+                              c,
+                              SquarePage(
+                                title: x['name'],
+                                channel: 'author',
+                                user: x['user'],
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                if (joined) ...[
+                                  Container(
+                                    width: 30,
+                                    height: 30,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(10),
+                                      gradient: medalGrad != null
+                                          ? LinearGradient(
+                                              begin: Alignment.topLeft,
+                                              end: Alignment.bottomRight,
+                                              colors: medalGrad,
+                                            )
+                                          : null,
+                                      color: medalGrad == null
+                                          ? _sqFrostedFill(c)
+                                          : null,
+                                      boxShadow: medalGrad != null
+                                          ? [
+                                              BoxShadow(
+                                                color: medalGrad.first
+                                                    .withValues(alpha: 0.34),
+                                                blurRadius: 8,
+                                                offset: const Offset(0, 2),
+                                              ),
+                                            ]
+                                          : null,
+                                    ),
+                                    child: rankIdx == 0
+                                        ? const Icon(
+                                            Icons.workspace_premium_rounded,
+                                            size: 17,
+                                            color: Colors.white,
+                                          )
+                                        : Text(
+                                            '${rankIdx + 1}',
+                                            style: TextStyle(
+                                              color: medalGrad != null
+                                                  ? Colors.white
+                                                  : p.textSecondary,
+                                              fontWeight: FontWeight.w900,
+                                              fontSize: 13,
+                                            ),
+                                          ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                ],
+                                _avatar(c, x, size: 40),
+                                const SizedBox(width: 11),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Wrap(
+                                        spacing: 5,
+                                        runSpacing: 4,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          Text(
+                                            _memberLabel(x),
+                                            style: TextStyle(
+                                              color: p.textPrimary,
+                                              fontWeight: FontWeight.w800,
+                                              fontSize: 14.5,
+                                            ),
+                                          ),
+                                          if (_roles[x['role']] != null)
+                                            _sqBadge(
+                                              c,
+                                              _roles[x['role']]!,
+                                              color: x['role'] == 'owner'
+                                                  ? const Color(0xFFF59E0B)
+                                                  : accent,
+                                            ),
+                                          if ((x['hubTitle'] ?? '') != '')
+                                            _sqBadge(
+                                              c,
+                                              x['hubTitle'].toString(),
+                                              color: const Color(0xFF8B5CF6),
+                                            ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        joined
+                                            ? 'Lv.${x['level']} · ${x['xp']} 经验 · ${x['medal']}'
+                                            : _maskedUser(x),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: p.textSecondary,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      if (joined) ...[
+                                        const SizedBox(height: 6),
+                                        ClipRRect(
+                                          borderRadius: BorderRadius.circular(
+                                            999,
+                                          ),
+                                          child: Container(
+                                            height: 4.5,
+                                            color: p.textSecondary.withValues(
+                                              alpha: p.isDark ? 0.16 : 0.12,
+                                            ),
+                                            alignment: Alignment.centerLeft,
+                                            child: FractionallySizedBox(
+                                              widthFactor: ratio,
+                                              child: Container(
+                                                decoration: BoxDecoration(
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                        999,
+                                                      ),
+                                                  gradient: LinearGradient(
+                                                    colors: medalGrad ?? grad,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
                                           ),
                                         ),
-                                        if (_roles[x['role']] != null)
-                                          _sqBadge(
-                                            c,
-                                            _roles[x['role']]!,
-                                            color: x['role'] == 'owner'
-                                                ? const Color(0xFFF59E0B)
-                                                : accent,
-                                          ),
-                                        if ((x['hubTitle'] ?? '') != '')
-                                          _sqBadge(
-                                            c,
-                                            x['hubTitle'].toString(),
-                                            color: const Color(0xFF8B5CF6),
-                                          ),
                                       ],
-                                    ),
-                                    const SizedBox(height: 3),
-                                    Text(
-                                      joined
-                                          ? 'Lv.${x['level']} · ${x['xp']} 经验 · ${x['medal']}'
-                                          : _maskedUser(x),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: p.textSecondary,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              if (_staff(h) &&
-                                  x['user'] != _me &&
-                                  x['role'] != 'owner')
-                                IconButton(
-                                  tooltip: widget.requests ? '审核申请' : '成员操作',
-                                  icon: Icon(
-                                    widget.requests ? Icons.how_to_reg_rounded : Icons.more_horiz_rounded,
-                                    color: p.textSecondary,
+                                    ],
                                   ),
-                                  onPressed: () => manage(x),
                                 ),
-                            ],
+                                if (_staff(h) &&
+                                    x['user'] != _me &&
+                                    x['role'] != 'owner')
+                                  IconButton(
+                                    tooltip: widget.requests ? '审核申请' : '成员操作',
+                                    icon: Icon(
+                                      widget.requests
+                                          ? Icons.how_to_reg_rounded
+                                          : Icons.more_horiz_rounded,
+                                      color: p.textSecondary,
+                                    ),
+                                    onPressed: () => manage(x),
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
                       ),

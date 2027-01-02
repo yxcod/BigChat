@@ -19,12 +19,41 @@ Future<void> _report(BuildContext c, {int? id, String? user}) async {
 Future<void> _follow(BuildContext c, Sq a, VoidCallback refresh) async {
   var v = 'normal';
   if (a['follow'] != '') {
-    final action = await _menu(c, '关注与提醒', [
-      '特别关注 · 系统和站内提醒',
-      '仅站内提醒',
-      '只看关注频道',
-      '取消关注',
-    ]);
+    final p = _p(c);
+    final action = await _showSqActionSheet(
+      c,
+      title: '关注与提醒',
+      quick: const [
+        _SqSheetAction(
+          id: '特别关注 · 系统和站内提醒',
+          label: '特别关注',
+          icon: Icons.star_rounded,
+          tint: Color(0xFFF59E0B),
+        ),
+        _SqSheetAction(
+          id: '仅站内提醒',
+          label: '站内提醒',
+          icon: Icons.notifications_active_rounded,
+          tint: Color(0xFF0EA5E9),
+        ),
+        _SqSheetAction(
+          id: '只看关注频道',
+          label: '安静关注',
+          icon: Icons.visibility_rounded,
+          tint: Color(0xFF14B8A6),
+        ),
+      ],
+      rows: [
+        _SqSheetAction(
+          id: '取消关注',
+          label: '取消关注',
+          subtitle: '取消后将不再在关注页看到对方动态',
+          icon: Icons.person_remove_rounded,
+          tint: p.dangerFg,
+          danger: true,
+        ),
+      ],
+    );
     if (!c.mounted || action == null) return;
     v = action.startsWith('特别')
         ? 'special'
@@ -1167,14 +1196,120 @@ class _PostState extends State<_Post> {
                   ),
                   GestureDetector(
                     onLongPress: () async {
-                      final v = await _menu(c, '选择回应', [
-                        '❤️ 喜欢',
-                        '😂 哈哈',
-                        '👍 赞同',
-                        '😮 惊讶',
-                        '😢 难过',
-                        '🔥 太强了',
-                      ]);
+                      const reactions = <(String, String, String, Color)>[
+                        ('❤️ 喜欢', '❤️', '喜欢', Color(0xFFEC4899)),
+                        ('😂 哈哈', '😂', '哈哈', Color(0xFFF59E0B)),
+                        ('👍 赞同', '👍', '赞同', Color(0xFF0EA5E9)),
+                        ('😮 惊讶', '😮', '惊讶', Color(0xFF8B5CF6)),
+                        ('😢 难过', '😢', '难过', Color(0xFF6366F1)),
+                        ('🔥 太强了', '🔥', '太强了', Color(0xFFF97316)),
+                      ];
+                      final v = await showAppSheet<String>(
+                        context: c,
+                        builder: (s) {
+                          final sp = _p(s);
+                          final current = d['liked']?.toString() ?? '';
+                          return AppSheet(
+                            title: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '选择回应',
+                                    style: TextStyle(
+                                      color: sp.textPrimary,
+                                      fontSize: 17.5,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                ),
+                                JadeGlassCircleButton(
+                                  icon: Icons.close_rounded,
+                                  size: 32,
+                                  iconSize: 17,
+                                  tooltip: '关闭',
+                                  onPressed: () => Navigator.pop(s),
+                                ),
+                              ],
+                            ),
+                            content: LayoutBuilder(
+                              builder: (_, box) {
+                                final w = (box.maxWidth - 18) / 3;
+                                return Wrap(
+                                  spacing: 9,
+                                  runSpacing: 9,
+                                  children: [
+                                    for (final r in reactions)
+                                      SizedBox(
+                                        width: w,
+                                        child: Material(
+                                          color: Colors.transparent,
+                                          child: InkWell(
+                                            borderRadius: BorderRadius.circular(
+                                              16,
+                                            ),
+                                            onTap: () => Navigator.pop(s, r.$1),
+                                            child: Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    vertical: 12,
+                                                    horizontal: 6,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                borderRadius:
+                                                    BorderRadius.circular(16),
+                                                color: current == r.$1
+                                                    ? r.$4.withValues(
+                                                        alpha: sp.isDark
+                                                            ? 0.28
+                                                            : 0.16,
+                                                      )
+                                                    : _sqFrostedFill(s),
+                                                border: Border.all(
+                                                  color: current == r.$1
+                                                      ? r.$4
+                                                      : _sqFrostedBorder(s),
+                                                  width: current == r.$1
+                                                      ? 1.5
+                                                      : 1.0,
+                                                ),
+                                              ),
+                                              child: Column(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Text(
+                                                    r.$2,
+                                                    style: const TextStyle(
+                                                      fontSize: 26,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(height: 5),
+                                                  Text(
+                                                    r.$3,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      color: current == r.$1
+                                                          ? r.$4
+                                                          : sp.textPrimary,
+                                                      fontSize: 12.5,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                );
+                              },
+                            ),
+                          );
+                        },
+                      );
                       if (v != null && mounted) act('like', v);
                     },
                     child: action(
@@ -1304,105 +1439,299 @@ Future<void> _comment(
   final ok = await showAppSheet<bool>(
     context: c,
     builder: (s) => StatefulBuilder(
-      builder: (s, update) => AppSheet(
-        title: Text(reply == null ? '写评论' : '回复 ${_squareName(reply['author']['name'], reply['author']['user'])}'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _sqGlassBox(
-              s,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              child: TextField(
-                autofocus: true,
-                maxLength: 400,
-                maxLines: 4,
-                onChanged: (v) => value = v,
-                decoration: const InputDecoration(
-                  hintText: '友善交流，分享你的看法',
-                  border: InputBorder.none,
+      builder: (s, update) {
+        final sp = _p(s);
+        final accent = _sqAccentFg(s);
+        final grad = _sqActionGradient(s);
+        final replyLabel = reply == null
+            ? '写评论'
+            : '回复 ${_squareName(reply['author']['name'], reply['author']['user'])}';
+        final canSend = !busy && (path.isNotEmpty || value.trim().isNotEmpty);
+
+        return AppSheet(
+          title: Row(
+            children: [
+              _sqGlowSquircle(
+                icon: reply == null
+                    ? Icons.chat_bubble_rounded
+                    : Icons.reply_rounded,
+                tint: grad.first,
+                tintEnd: grad.last,
+                size: 30,
+                iconSize: 15.5,
+                radius: 10,
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  replyLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: sp.textPrimary,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w900,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: _chip(
-                s,
-                path.isEmpty ? '附加图片' : '移除已选图片',
-                busy
-                    ? () {}
-                    : () async {
-                        if (path != '') {
-                          update(() => path = '');
-                          return;
-                        }
-                        try {
-                          final f = await ImagePicker().pickImage(
-                            source: ImageSource.gallery,
-                            imageQuality: 80,
-                            maxWidth: 1600,
-                          );
-                          if (f != null && s.mounted) {
-                            update(() => path = f.path);
-                          }
-                        } catch (_) {
-                          if (s.mounted) update(() => error = '未能选择图片');
-                        }
-                      },
-                active: path.isNotEmpty,
-                icon: Icons.image_outlined,
+              JadeGlassCircleButton(
+                icon: Icons.close_rounded,
+                size: 32,
+                iconSize: 17,
+                tooltip: '取消',
+                onPressed: busy ? null : () => Navigator.pop(s),
               ),
-            ),
-            if (error != '')
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(error, style: TextStyle(color: _p(s).dangerFg)),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.fromLTRB(13, 10, 13, 8),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  color: sp.isDark
+                      ? Colors.black.withValues(alpha: 0.24)
+                      : Colors.white.withValues(alpha: 0.86),
+                  border: Border.all(
+                    color: accent.withValues(alpha: sp.isDark ? 0.36 : 0.28),
+                    width: 1.2,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    TextField(
+                      autofocus: true,
+                      maxLength: 400,
+                      minLines: 3,
+                      maxLines: 5,
+                      onTapOutside: (_) =>
+                          FocusManager.instance.primaryFocus?.unfocus(),
+                      onChanged: (v) => update(() => value = v),
+                      style: TextStyle(
+                        color: sp.textPrimary,
+                        fontSize: 14.5,
+                        height: 1.5,
+                      ),
+                      decoration: InputDecoration(
+                        hintText: '友善交流，分享你的看法…',
+                        hintStyle: TextStyle(
+                          color: sp.textSecondary.withValues(alpha: 0.85),
+                        ),
+                        counterText: '',
+                        border: InputBorder.none,
+                        isDense: true,
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        if (path.isNotEmpty)
+                          Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: Image.file(
+                                  File(path),
+                                  width: 56,
+                                  height: 56,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, _, _) => Container(
+                                    width: 56,
+                                    height: 56,
+                                    color: _sqFrostedFill(s),
+                                    child: Icon(
+                                      Icons.image_rounded,
+                                      color: accent,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                top: -6,
+                                right: -6,
+                                child: GestureDetector(
+                                  onTap: busy
+                                      ? null
+                                      : () => update(() => path = ''),
+                                  child: Container(
+                                    width: 20,
+                                    height: 20,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: Colors.black.withValues(
+                                        alpha: 0.72,
+                                      ),
+                                      border: Border.all(
+                                        color: Colors.white,
+                                        width: 1.2,
+                                      ),
+                                    ),
+                                    child: const Icon(
+                                      Icons.close_rounded,
+                                      size: 12,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        const Spacer(),
+                        Text(
+                          '${value.length} / 400',
+                          style: TextStyle(
+                            color: sp.textSecondary,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-          ],
-        ),
-        actions: [
-          AppModalAction(
-            secondary: true,
-            onPressed: busy ? null : () => Navigator.pop(s),
-            child: const Text('取消'),
+              if (error != '')
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    error,
+                    style: TextStyle(color: sp.dangerFg, fontSize: 12.5),
+                  ),
+                ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  _chip(
+                    s,
+                    path.isEmpty ? '附加图片' : '移除已选图片',
+                    busy
+                        ? () {}
+                        : () async {
+                            if (path != '') {
+                              update(() => path = '');
+                              return;
+                            }
+                            try {
+                              final f = await ImagePicker().pickImage(
+                                source: ImageSource.gallery,
+                                imageQuality: 80,
+                                maxWidth: 1600,
+                              );
+                              if (f != null && s.mounted) {
+                                update(() => path = f.path);
+                              }
+                            } catch (_) {
+                              if (s.mounted) update(() => error = '未能选择图片');
+                            }
+                          },
+                    active: path.isNotEmpty,
+                    icon: Icons.image_rounded,
+                    iconColor: const Color(0xFF10B981),
+                  ),
+                  const Spacer(),
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(18),
+                      onTap: !canSend
+                          ? null
+                          : () async {
+                              update(() => busy = true);
+                              try {
+                                final files = [
+                                  if (path != '')
+                                    await _upload(path, false, owner, (_) {}),
+                                ];
+                                if (!s.mounted || owner != _me) return;
+                                final res = await _api('comment', {
+                                  'body': value.trim(),
+                                  'media': files,
+                                  'id': post['id'],
+                                  'reply': ?reply?['id'],
+                                  'nonce': nonce,
+                                });
+                                if (s.mounted) {
+                                  if (res['pending'] == true) {
+                                    _toast(s, '已提交审核');
+                                  }
+                                  Navigator.pop(s, true);
+                                }
+                              } catch (e) {
+                                if (s.mounted) {
+                                  update(() {
+                                    error = e.toString();
+                                    busy = false;
+                                  });
+                                }
+                              }
+                            },
+                      child: Ink(
+                        height: 38,
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(18),
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: canSend
+                                ? grad
+                                : [
+                                    grad.first.withValues(alpha: 0.42),
+                                    grad.last.withValues(alpha: 0.42),
+                                  ],
+                          ),
+                          boxShadow: [
+                            if (canSend)
+                              BoxShadow(
+                                color: grad.first.withValues(alpha: 0.30),
+                                blurRadius: 10,
+                                offset: const Offset(0, 4),
+                              ),
+                          ],
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (busy)
+                              const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            else
+                              const Icon(
+                                Icons.send_rounded,
+                                size: 15,
+                                color: Colors.white,
+                              ),
+                            const SizedBox(width: 6),
+                            Text(
+                              busy ? '发布中…' : '发布',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
-          AppModalAction(
-            onPressed: busy
-                ? null
-                : () async {
-                    if (path.isEmpty && value.trim().isEmpty) return;
-                    update(() => busy = true);
-                    try {
-                      final files = [
-                        if (path != '')
-                          await _upload(path, false, owner, (_) {}),
-                      ];
-                      if (!s.mounted || owner != _me) return;
-                      final res = await _api('comment', {
-                        'body': value.trim(),
-                        'media': files,
-                        'id': post['id'],
-                        'reply': ?reply?['id'],
-                        'nonce': nonce,
-                      });
-                      if (s.mounted) {
-                        if (res['pending'] == true) _toast(s, '已提交审核');
-                        Navigator.pop(s, true);
-                      }
-                    } catch (e) {
-                      if (s.mounted) {
-                        update(() {
-                          error = e.toString();
-                          busy = false;
-                        });
-                      }
-                    }
-                  },
-            child: Text(busy ? '发布中…' : '发布'),
-          ),
-        ],
-      ),
+        );
+      },
     ),
   );
   if (ok == true && c.mounted) reload();
@@ -1468,12 +1797,38 @@ class _DetailState extends State<_Detail> {
   }
 
   Future<void> floors() async {
-    final choice = await _menu(context, '楼层浏览', [
-      only ? '显示全部' : '只看楼主',
-      asc ? '倒序浏览' : '正序浏览',
-      '跳转楼层',
-      if (marker.isNotEmpty) '继续阅读',
-    ]);
+    final choice = await _showSqActionSheet(
+      context,
+      title: '楼层浏览',
+      quick: [
+        _SqSheetAction(
+          id: only ? '显示全部' : '只看楼主',
+          label: only ? '显示全部' : '只看楼主',
+          icon: only ? Icons.forum_rounded : Icons.person_pin_rounded,
+          tint: const Color(0xFF0EA5E9),
+        ),
+        _SqSheetAction(
+          id: asc ? '倒序浏览' : '正序浏览',
+          label: asc ? '倒序浏览' : '正序浏览',
+          icon: Icons.swap_vert_rounded,
+          tint: const Color(0xFF8B5CF6),
+        ),
+        const _SqSheetAction(
+          id: '跳转楼层',
+          label: '跳转楼层',
+          icon: Icons.layers_rounded,
+          tint: Color(0xFFF59E0B),
+        ),
+        if (marker.isNotEmpty)
+          const _SqSheetAction(
+            id: '继续阅读',
+            label: '继续阅读',
+            icon: Icons.bookmark_added_rounded,
+            tint: Color(0xFF10B981),
+          ),
+      ],
+      rows: const [],
+    );
     if (choice == null || !mounted) return;
     if (choice == '跳转楼层' || choice == '继续阅读') {
       jump = choice == '继续阅读'
