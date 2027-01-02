@@ -9,6 +9,7 @@ import '../documents/preview.dart';
 import '../../app/theme/app_colors.dart';
 import '../../core/media/chat_file.dart';
 import '../../shared/widgets/app_video_player.dart';
+import '../../shared/widgets/jade_glass_effects.dart';
 import '../../shared/widgets/jade_glass_scaffold.dart';
 import '../../utils/gloabl.dart';
 import '../privacy/application/privacy_settings_service.dart';
@@ -537,91 +538,290 @@ class LanBubble extends StatelessWidget {
     final image = ['jpg', 'jpeg', 'png', 'heic', 'webp', 'gif'].contains(ext);
     final video = ['mp4', 'mov', 'm4v', 'webm'].contains(ext);
     final path = record.file.path;
-    final theme = Theme.of(context);
+    final palette = JadeGlassPalette.of(context);
+    final grad = image
+        ? const [Color(0xFF0EA5E9), Color(0xFF06B6D4)]
+        : video
+        ? const [Color(0xFF6366F1), Color(0xFF8B5CF6)]
+        : jadePrimaryGradientColors(context);
+    final icon = image
+        ? Icons.photo_outlined
+        : video
+        ? Icons.movie_outlined
+        : Icons.description_outlined;
+
     return Align(
       alignment: record.isMe ? Alignment.centerRight : Alignment.centerLeft,
-      child: Card(
-        margin: const EdgeInsets.symmetric(vertical: 5, horizontal: 12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 12),
         child: SizedBox(
-          width: 264,
-          child: ListTile(
-            title: Text(
-              record.content,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-            ),
-            leading: Icon(
-              image
-                  ? Icons.photo_outlined
-                  : video
-                  ? Icons.movie_outlined
-                  : Icons.description_outlined,
-              color: theme.colorScheme.primary,
-            ),
-            subtitle: Text(
-              '局域网 · ${record.isMe ? '已发送' : '已接收'} · ${formatFileSize(record.size)}${record.expires == 0 ? '' : ' · 定时销毁'}',
-              style: TextStyle(fontSize: 12, color: theme.colorScheme.primary),
-            ),
-            onLongPress: onRemove,
-            onTap: () async {
-              if (!await record.file.exists() || !context.mounted) return;
-              if (image || video) {
-                final navigator = Navigator.of(context);
-                final route = MaterialPageRoute<void>(
-                  builder: (_) => video
-                      ? AppVideoPlayerPage(
-                          source: path,
-                          isLocal: true,
-                          allowSave: record.expires == 0,
-                        )
-                      : Scaffold(
-                          appBar: AppBar(),
-                          body: Center(
-                            child: InteractiveViewer(
-                              child: Image.file(
-                                record.file,
-                                errorBuilder: (_, _, _) => const Text('图片无法预览'),
+          width: 268,
+          child: JadeGlassCard(
+            radius: 18,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(18),
+                onLongPress: onRemove,
+                onTap: () async {
+                  if (!await record.file.exists() || !context.mounted) return;
+                  if (image || video) {
+                    final navigator = Navigator.of(context);
+                    final route = MaterialPageRoute<void>(
+                      builder: (_) => video
+                          ? AppVideoPlayerPage(
+                              source: path,
+                              isLocal: true,
+                              allowSave: record.expires == 0,
+                              fileName: record.content,
+                            )
+                          : _LanImageViewer(
+                              file: record.file,
+                              fileName: record.content,
+                              ephemeral: record.expires > 0,
+                            ),
+                    );
+                    Timer? expiry;
+                    if (record.expires > 0) {
+                      final duration = DateTime.fromMillisecondsSinceEpoch(
+                        record.expires,
+                      ).difference(DateTime.now());
+                      if (duration <= Duration.zero) return;
+                      expiry = Timer(duration, () {
+                        if (navigator.mounted && route.isActive) {
+                          navigator.removeRoute(route);
+                        }
+                      });
+                    }
+                    try {
+                      await navigator.push(route);
+                    } finally {
+                      expiry?.cancel();
+                      if (image && record.expires > 0) {
+                        await FileImage(record.file).evict();
+                      }
+                    }
+                  } else {
+                    await previewDocument(
+                      context,
+                      DocumentSource(
+                        name: record.content,
+                        localPath: path,
+                        expires: record.expires,
+                        size: record.size,
+                        account: GlobalUtil().userName ?? '',
+                      ),
+                    );
+                  }
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 11,
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: grad,
+                          ),
+                          borderRadius: BorderRadius.circular(13),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.34),
+                            width: 0.9,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: grad.first.withValues(alpha: 0.28),
+                              blurRadius: 10,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: Icon(icon, color: Colors.white, size: 22),
+                      ),
+                      const SizedBox(width: 11),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              record.content,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: palette.textPrimary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                height: 1.3,
                               ),
+                            ),
+                            const SizedBox(height: 5),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  '局域网 · ${record.isMe ? '已发送' : '已接收'} · ${formatFileSize(record.size)}',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: palette.textSecondary,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                                if (record.expires != 0)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color:
+                                          (palette.isDark
+                                                  ? const Color(0xFFFBBF24)
+                                                  : const Color(0xFFD97706))
+                                              .withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      '定时销毁',
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: palette.isDark
+                                            ? const Color(0xFFFCD34D)
+                                            : const Color(0xFFB45309),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LanImageViewer extends StatelessWidget {
+  const _LanImageViewer({
+    required this.file,
+    required this.fileName,
+    required this.ephemeral,
+  });
+
+  final File file;
+  final String fileName;
+  final bool ephemeral;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF0A0D12),
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: InteractiveViewer(
+              maxScale: 5,
+              child: Center(
+                child: Image.file(
+                  file,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => const Text(
+                    '图片无法预览',
+                    style: TextStyle(color: Colors.white70),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0xB8000000), Color(0x00000000)],
+                ),
+              ),
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+                  child: Row(
+                    children: [
+                      JadeGlassCircleButton(
+                        icon: Icons.arrow_back_ios_new_rounded,
+                        iconSize: 17,
+                        darkOverlay: true,
+                        onPressed: () => Navigator.maybePop(context),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          fileName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      if (ephemeral) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(
+                              0xFFF59E0B,
+                            ).withValues(alpha: 0.24),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: const Color(
+                                0xFFFCD34D,
+                              ).withValues(alpha: 0.45),
+                            ),
+                          ),
+                          child: const Text(
+                            '定时销毁',
+                            style: TextStyle(
+                              color: Color(0xFFFDE68A),
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
-                );
-                Timer? expiry;
-                if (record.expires > 0) {
-                  final duration = DateTime.fromMillisecondsSinceEpoch(
-                    record.expires,
-                  ).difference(DateTime.now());
-                  if (duration <= Duration.zero) return;
-                  expiry = Timer(duration, () {
-                    if (navigator.mounted && route.isActive) {
-                      navigator.removeRoute(route);
-                    }
-                  });
-                }
-                try {
-                  await navigator.push(route);
-                } finally {
-                  expiry?.cancel();
-                  if (image && record.expires > 0) {
-                    await FileImage(record.file).evict();
-                  }
-                }
-              } else {
-                await previewDocument(
-                  context,
-                  DocumentSource(
-                    name: record.content,
-                    localPath: path,
-                    expires: record.expires,
-                    size: record.size,
-                    account: GlobalUtil().userName ?? '',
+                      ],
+                    ],
                   ),
-                );
-              }
-            },
+                ),
+              ),
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

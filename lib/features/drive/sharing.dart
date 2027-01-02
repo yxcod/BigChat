@@ -510,41 +510,162 @@ class _PhotosState extends State<_Photos> {
   }
 
   @override
-  Widget build(BuildContext c) => Scaffold(
-    backgroundColor: Colors.black,
-    appBar: AppBar(
-      backgroundColor: Colors.black,
-      foregroundColor: Colors.white,
-      title: Text('${i + 1} / ${widget.items.length}'),
-    ),
-    body: PageView.builder(
-      controller: controller,
-      itemCount: widget.items.length,
-      onPageChanged: (v) => setState(() => i = v),
-      itemBuilder: (_, n) {
-        final f = widget.items[n];
-        const bad = Center(
-          child: Text('图片无法预览，请检查格式或大小', style: TextStyle(color: Colors.white)),
-        );
-        return FutureBuilder<ImageProvider>(
-          future: loaded.putIfAbsent(f.id, () => photo(f)),
-          builder: (_, s) => s.hasError
-              ? bad
-              : !s.hasData
-              ? const Center(child: CircularProgressIndicator())
-              : InteractiveViewer(
-                  maxScale: 6,
-                  child: Image(
-                    image: s.data!,
-                    fit: BoxFit.contain,
-                    errorBuilder: (_, _, _) => bad,
-                    frameBuilder: (_, child, frame, _) => frame == null
-                        ? const Center(child: CircularProgressIndicator())
-                        : child,
+  Widget build(BuildContext c) {
+    final current = widget.items.isNotEmpty
+        ? widget.items[i.clamp(0, widget.items.length - 1)]
+        : widget.first;
+    return Scaffold(
+      backgroundColor: const Color(0xFF0A0D12),
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: PageView.builder(
+              controller: controller,
+              itemCount: widget.items.length,
+              onPageChanged: (v) => setState(() => i = v),
+              itemBuilder: (_, n) {
+                final f = widget.items[n];
+                const bad = Center(
+                  child: Text(
+                    '图片无法预览，请检查格式或大小',
+                    style: TextStyle(color: Colors.white70),
+                  ),
+                );
+                return FutureBuilder<ImageProvider>(
+                  future: loaded.putIfAbsent(f.id, () => photo(f)),
+                  builder: (_, s) => s.hasError
+                      ? bad
+                      : !s.hasData
+                      ? const Center(
+                          child: CircularProgressIndicator(color: Colors.white),
+                        )
+                      : InteractiveViewer(
+                          maxScale: 6,
+                          child: Center(
+                            child: Image(
+                              image: s.data!,
+                              fit: BoxFit.contain,
+                              errorBuilder: (_, _, _) => bad,
+                              frameBuilder: (_, child, frame, _) => frame == null
+                                  ? const Center(
+                                      child: CircularProgressIndicator(
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : child,
+                            ),
+                          ),
+                        ),
+                );
+              },
+            ),
+          ),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0xB8000000), Color(0x00000000)],
+                ),
+              ),
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.14),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.24),
+                          ),
+                        ),
+                        child: IconButton(
+                          padding: EdgeInsets.zero,
+                          onPressed: () => Navigator.maybePop(c),
+                          icon: const Icon(
+                            Icons.arrow_back_ios_new_rounded,
+                            size: 17,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                      const Spacer(),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 13,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.22),
+                          ),
+                        ),
+                        child: Text(
+                          '${i + 1} / ${widget.items.length}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const Spacer(),
+                      const SizedBox(width: 38),
+                    ],
                   ),
                 ),
-        );
-      },
-    ),
-  );
+              ),
+            ),
+          ),
+          if (current.name.trim().isNotEmpty)
+            Positioned(
+              left: 20,
+              right: 20,
+              bottom: 0,
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.52),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.16),
+                        ),
+                      ),
+                      child: Text(
+                        current.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }

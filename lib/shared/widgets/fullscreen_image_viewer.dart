@@ -147,23 +147,100 @@ class FullscreenImageViewer extends StatelessWidget {
       key: const ValueKey('fullscreen_image_viewer'),
       color: Colors.black,
       child: SafeArea(
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => Navigator.of(context).maybePop(),
-          onLongPress: () => _showActions(context),
-          child: InteractiveViewer(
-            minScale: 0.8,
-            maxScale: 5,
-            boundaryMargin: const EdgeInsets.all(80),
-            clipBehavior: Clip.none,
-            child: SizedBox.expand(
-              child: Center(
-                child: heroTag == null
-                    ? image
-                    : Hero(tag: heroTag!, child: image),
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => Navigator.of(context).maybePop(),
+                onLongPress: () => _showActions(context),
+                child: InteractiveViewer(
+                  minScale: 0.8,
+                  maxScale: 5,
+                  boundaryMargin: const EdgeInsets.all(80),
+                  clipBehavior: Clip.none,
+                  child: SizedBox.expand(
+                    child: Center(
+                      child: heroTag == null
+                          ? image
+                          : Hero(tag: heroTag!, child: image),
+                    ),
+                  ),
+                ),
               ),
             ),
-          ),
+            Positioned(
+              top: 12,
+              left: 16,
+              child: Material(
+                color: Colors.black.withValues(alpha: 0.45),
+                shape: CircleBorder(
+                  side: BorderSide(
+                    color: Colors.white.withValues(alpha: 0.24),
+                    width: 1,
+                  ),
+                ),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () => Navigator.of(context).maybePop(),
+                  child: const SizedBox(
+                    width: 38,
+                    height: 38,
+                    child: Icon(
+                      Icons.close_rounded,
+                      color: Colors.white,
+                      size: 20,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            if (onSave != null)
+              Positioned(
+                right: 16,
+                bottom: 18,
+                child: Material(
+                  color: Colors.black.withValues(alpha: 0.52),
+                  shape: StadiumBorder(
+                    side: BorderSide(
+                      color: Colors.white.withValues(alpha: 0.24),
+                      width: 1,
+                    ),
+                  ),
+                  child: InkWell(
+                    key: const Key('fullscreen_image_save_button'),
+                    customBorder: const StadiumBorder(),
+                    onTap: () => onSave?.call(),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.download_rounded,
+                            color: Colors.white,
+                            size: 18,
+                          ),
+                          SizedBox(width: 6),
+                          Text(
+                            '保存图片',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              decoration: TextDecoration.none,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );
