@@ -239,27 +239,65 @@ class _GameTitlePageState extends State<GameTitlePage> {
       BugHunterCover(onEnter: _opening == null ? () => _play('solo') : null);
 
   Widget _arenaTitle() {
-    Widget mode(String key, String title, Color color) => FilledButton(
-      style: FilledButton.styleFrom(
-        minimumSize: const Size(184, 46),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-          side: const BorderSide(color: Colors.white54),
-        ),
-        backgroundColor: color,
-        foregroundColor: Colors.white,
-      ),
-      onPressed: _opening == null ? () => _play(key) : null,
-      child: _opening == key
-          ? const SizedBox.square(
-              dimension: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : Text(
-              title,
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
+    Widget mode(String key, String title, List<Color> colors, IconData icon) =>
+        Container(
+          width: 212,
+          height: 50,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: _opening == null
+                  ? colors
+                  : colors.map((c) => c.withValues(alpha: 0.55)).toList(),
             ),
-    );
+            borderRadius: BorderRadius.circular(15),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.42),
+              width: 1.1,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: colors.first.withValues(alpha: 0.48),
+                blurRadius: 16,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(15),
+              onTap: _opening == null ? () => _play(key) : null,
+              child: Center(
+                child: _opening == key
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(icon, color: Colors.white, size: 19),
+                          const SizedBox(width: 8),
+                          Text(
+                            title,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 16.5,
+                              letterSpacing: 0.8,
+                            ),
+                          ),
+                        ],
+                      ),
+              ),
+            ),
+          ),
+        );
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
@@ -272,10 +310,10 @@ class _GameTitlePageState extends State<GameTitlePage> {
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   colors: [
-                    Colors.transparent,
+                    Color(0x0004081b),
                     Color(0x8804081b),
                     Color(0x8804081b),
-                    Colors.transparent,
+                    Color(0x0004081b),
                   ],
                   stops: [0, .34, .66, 1],
                 ),
@@ -305,9 +343,20 @@ class _GameTitlePageState extends State<GameTitlePage> {
                         ),
                       ),
                       const SizedBox(height: 18),
-                      mode('solo', '人机对战', const Color(0xffba351d)),
-                      const SizedBox(height: 10),
-                      mode('online', '联网对战', const Color(0xff175690)),
+                      mode(
+                        'solo',
+                        '人机对战',
+                        const [Color(0xFFEA580C), Color(0xFFB91C1C)],
+                        Icons.sports_martial_arts_rounded,
+                      ),
+                      const SizedBox(height: 12),
+                      mode(
+                        'online',
+                        '联网对战',
+                        const [Color(0xFF38BDF8), Color(0xFF4F46E5)],
+                        Icons.bolt_rounded,
+                      ),
+                      const SizedBox(height: 6),
                       _titleActions(),
                     ],
                   ),

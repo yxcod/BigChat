@@ -82,41 +82,99 @@ class _CalculatorDecoyPageState extends State<CalculatorDecoyPage> {
           Expanded(
             flex: key == '0' ? 2 : 1,
             child: Padding(
-              padding: const EdgeInsets.all(5),
-              child: SizedBox.expand(
-                child: FilledButton(
-                  key: ValueKey('calc_$key'),
-                  onPressed: () => tap(key),
-                  style: FilledButton.styleFrom(
-                    padding: EdgeInsets.zero,
-                    minimumSize: Size.zero,
-                    backgroundColor: '÷×−+='.contains(key)
-                        ? const Color(0xFFFFA526)
-                        : 'C⌫'.contains(key)
-                        ? const Color(0xFF53565E)
-                        : const Color(0xFF282A30),
-                    foregroundColor: '÷×−+='.contains(key)
-                        ? Colors.black
-                        : Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(32),
-                    ),
-                  ),
-                  child: FittedBox(
-                    child: key == '⌫'
-                        ? const Icon(
-                            Icons.backspace_outlined,
-                            semanticLabel: '退格',
-                          )
-                        : Text(
-                            key,
-                            style: const TextStyle(
-                              fontSize: 28,
-                              fontWeight: FontWeight.w500,
+              padding: const EdgeInsets.all(6),
+              child: LayoutBuilder(
+                builder: (_, constraints) {
+                  final isOp = '÷×−+='.contains(key);
+                  final isActiveOp = isOp && key != '=' && op == key && entry.isEmpty;
+                  final isFn = 'C⌫'.contains(key);
+                  final isZero = key == '0';
+                  final diameter = isZero
+                      ? constraints.maxHeight
+                      : constraints.maxWidth < constraints.maxHeight
+                      ? constraints.maxWidth
+                      : constraints.maxHeight;
+                  final List<Color> bgGradient = isActiveOp
+                      ? const [Color(0xFFFFFFFF), Color(0xFFF3F4F6)]
+                      : isOp
+                      ? const [Color(0xFFFFB23D), Color(0xFFF58A07)]
+                      : isFn
+                      ? const [Color(0xFFB4B6BC), Color(0xFF96989E)]
+                      : const [Color(0xFF3A3C42), Color(0xFF282A30)];
+                  final Color fg = isActiveOp
+                      ? const Color(0xFFF58A07)
+                      : isFn
+                      ? const Color(0xFF101115)
+                      : Colors.white;
+                  return Center(
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 140),
+                      width: isZero ? constraints.maxWidth : diameter,
+                      height: diameter,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: bgGradient,
+                        ),
+                        borderRadius: BorderRadius.circular(diameter / 2),
+                        border: Border.all(
+                          color: isActiveOp
+                              ? const Color(0xFFF58A07).withValues(alpha: 0.45)
+                              : Colors.white.withValues(alpha: 0.12),
+                          width: isActiveOp ? 1.5 : 0.8,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: isActiveOp
+                                ? Colors.white.withValues(alpha: 0.22)
+                                : Colors.black.withValues(alpha: 0.35),
+                            blurRadius: isActiveOp ? 14 : 8,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          key: ValueKey('calc_$key'),
+                          borderRadius: BorderRadius.circular(diameter / 2),
+                          onTap: () => tap(key),
+                          child: Align(
+                            alignment: isZero
+                                ? Alignment.centerLeft
+                                : Alignment.center,
+                            child: Padding(
+                              padding: isZero
+                                  ? const EdgeInsets.only(left: 28)
+                                  : EdgeInsets.zero,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: key == '⌫'
+                                    ? Icon(
+                                        Icons.backspace_outlined,
+                                        semanticLabel: '退格',
+                                        color: fg,
+                                        size: 26,
+                                      )
+                                    : Text(
+                                        key,
+                                        style: TextStyle(
+                                          color: fg,
+                                          fontSize: isOp ? 32 : 28,
+                                          fontWeight: isFn
+                                              ? FontWeight.w600
+                                              : FontWeight.w500,
+                                        ),
+                                      ),
+                              ),
                             ),
                           ),
-                  ),
-                ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
               ),
             ),
           ),

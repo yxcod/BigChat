@@ -118,25 +118,74 @@ class _CapacityShopState extends State<_CapacityShop> {
     final p = JadeGlassPalette.of(context);
     final data = state;
     final products = (data?['products'] as List? ?? const []).cast<Data>();
-    final accent = ShopSkin.of(context).spec.accent(p.isDark);
+    final skin = ShopSkin.of(context);
+    final accent = skin.spec.accent(p.isDark);
+    final accentEnd = p.isDark
+        ? skin.spec.accentEndDark
+        : skin.spec.accentEndLight;
+    final extraGB = (data?['extraGB'] as int?) ?? 0;
+    final maxExtraGB = max(1, (data?['maxExtraGB'] as int?) ?? 1);
+    final progress = (extraGB / maxExtraGB).clamp(0.0, 1.0);
+
     return JadeGlassPageScaffold(
       title: '星贝扩容',
-      trailing: IconButton(
-        tooltip: '刷新容量',
-        onPressed: busy ? null : refresh,
-        icon: Icon(Icons.refresh_rounded, color: p.textPrimary),
+      trailing: Tooltip(
+        message: '刷新容量',
+        child: Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: p.glassCardBg,
+            shape: BoxShape.circle,
+            border: Border.all(color: p.glassCardBorder, width: 1),
+            boxShadow: [
+              BoxShadow(
+                color: p.glassShadow,
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Material(
+            color: Colors.transparent,
+            shape: const CircleBorder(),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: busy ? null : refresh,
+              child: Icon(
+                Icons.refresh_rounded,
+                size: 19,
+                color: busy
+                    ? p.textSecondary.withValues(alpha: 0.45)
+                    : p.textPrimary,
+              ),
+            ),
+          ),
+        ),
       ),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 36),
           children: [
-            if (busy) LinearProgressIndicator(color: accent),
+            if (busy)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: LinearProgressIndicator(
+                    minHeight: 4,
+                    color: accent,
+                    backgroundColor: p.divider,
+                  ),
+                ),
+              ),
             if (error.isNotEmpty)
               JadeGlassCard(
                 padding: const EdgeInsets.all(18),
                 child: Column(
                   children: [
                     Text(error, style: TextStyle(color: p.textPrimary)),
+                    const SizedBox(height: 6),
                     TextButton(
                       onPressed: busy ? null : refresh,
                       child: const Text('刷新容量和商品'),
@@ -145,8 +194,36 @@ class _CapacityShopState extends State<_CapacityShop> {
                 ),
               ),
             if (data != null) ...[
-              JadeGlassCard(
+              Container(
                 padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      Color.alphaBlend(
+                        accent.withValues(alpha: p.isDark ? 0.20 : 0.12),
+                        p.glassCardBg,
+                      ),
+                      Color.alphaBlend(
+                        accentEnd.withValues(alpha: p.isDark ? 0.14 : 0.08),
+                        p.glassCardBg,
+                      ),
+                    ],
+                  ),
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(
+                    color: accent.withValues(alpha: p.isDark ? 0.34 : 0.26),
+                    width: 1,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: p.glassShadow,
+                      blurRadius: 18,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -156,43 +233,130 @@ class _CapacityShopState extends State<_CapacityShop> {
                           icon: Icons.cloud_done_outlined,
                           background: p.emeraldTileBg,
                           color: accent,
-                          size: 46,
-                          iconSize: 25,
-                          radius: 15,
+                          size: 42,
+                          iconSize: 22,
+                          radius: 13,
                         ),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: 10),
                         Expanded(
-                          child: Text(
-                            '当前总容量',
-                            style: TextStyle(
-                              color: p.textSecondary,
-                              fontSize: 15,
-                            ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '当前总容量',
+                                style: TextStyle(
+                                  color: p.textSecondary,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                              const SizedBox(height: 1),
+                              Text(
+                                sizeText(data['quota']),
+                                style: TextStyle(
+                                  fontSize: 26,
+                                  fontWeight: FontWeight.w800,
+                                  color: p.textPrimary,
+                                  height: 1.15,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: p.isDark
+                            ? const Color(0x2E3B2C12)
+                            : Colors.white.withValues(alpha: 0.88),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: const Color(0xFFF59E0B).withValues(alpha: 0.38),
+                          width: 1,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.auto_awesome_rounded,
+                            size: 14,
+                            color: Color(0xFFD97706),
+                          ),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              "可用星贝 ${data['balance']}",
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: p.isDark
+                                    ? const Color(0xFFFCD34D)
+                                    : const Color(0xFFB45309),
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                     const SizedBox(height: 12),
-                    Text(
-                      sizeText(data['quota']),
-                      style: TextStyle(
-                        fontSize: 30,
-                        fontWeight: FontWeight.w800,
-                        color: p.textPrimary,
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(999),
+                      child: SizedBox(
+                        height: 8,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            ColoredBox(
+                              color: p.isDark
+                                  ? Colors.white.withValues(alpha: 0.10)
+                                  : Colors.black.withValues(alpha: 0.06),
+                            ),
+                            FractionallySizedBox(
+                              alignment: Alignment.centerLeft,
+                              widthFactor: progress.clamp(0.06, 1.0),
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    colors: [accent, accentEnd],
+                                  ),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                    Text(
-                      "基础 5 GB   ·   已扩容 ${data['extraGB']} GB",
-                      style: TextStyle(color: p.textSecondary),
-                    ),
-                    Divider(height: 28, color: p.divider),
-                    Text(
-                      "可用星贝  ${data['balance']}",
-                      style: TextStyle(
-                        color: accent,
-                        fontSize: 17,
-                        fontWeight: FontWeight.bold,
-                      ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 4,
+                      alignment: WrapAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          "基础 5 GB · 已扩容 $extraGB GB",
+                          style: TextStyle(
+                            color: p.textSecondary,
+                            fontSize: 12,
+                          ),
+                        ),
+                        Text(
+                          "扩容上限 ${data['maxExtraGB']} GB",
+                          style: TextStyle(
+                            color: p.textSecondary,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -201,7 +365,7 @@ class _CapacityShopState extends State<_CapacityShop> {
               Text(
                 '永久扩容包',
                 style: TextStyle(
-                  fontSize: 18,
+                  fontSize: 17,
                   fontWeight: FontWeight.w700,
                   color: p.textPrimary,
                 ),
@@ -209,7 +373,11 @@ class _CapacityShopState extends State<_CapacityShop> {
               const SizedBox(height: 6),
               Text(
                 "购买后立即生效，容量随账号同步，可累计增加 ${data['maxExtraGB']} GB。单个文件最大 5 GB。",
-                style: TextStyle(height: 1.5, color: p.textSecondary),
+                style: TextStyle(
+                  height: 1.5,
+                  fontSize: 13,
+                  color: p.textSecondary,
+                ),
               ),
               if (products.isEmpty)
                 Padding(
@@ -223,7 +391,7 @@ class _CapacityShopState extends State<_CapacityShop> {
               for (final item in products)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
-                  child: productCard(item, data, p, accent),
+                  child: productCard(item, data, p, accent, accentEnd),
                 ),
             ],
           ],
@@ -232,10 +400,23 @@ class _CapacityShopState extends State<_CapacityShop> {
     );
   }
 
-  Widget productCard(Data item, Data data, JadeGlassPalette p, Color accent) {
+  Widget productCard(
+    Data item,
+    Data data,
+    JadeGlassPalette p,
+    Color accent,
+    Color accentEnd,
+  ) {
     final insufficient = data['balance'] < item['price'];
     final exceeds = data['extraGB'] + item['gb'] > data['maxExtraGB'];
+    final disabled = busy || exceeds || insufficient;
+    final label = exceeds
+        ? '超过扩容上限'
+        : insufficient
+        ? '星贝不足'
+        : '立即扩容';
     return JadeGlassCard(
+      radius: 20,
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -244,43 +425,91 @@ class _CapacityShopState extends State<_CapacityShop> {
             item['name'],
             style: TextStyle(
               color: p.textPrimary,
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
+              fontSize: 15.5,
+              fontWeight: FontWeight.w700,
             ),
           ),
           const SizedBox(height: 6),
           Wrap(
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 12,
+            spacing: 10,
+            runSpacing: 6,
             children: [
               Text(
                 "+${item['gb']} GB",
                 style: TextStyle(
                   color: accent,
-                  fontSize: 24,
+                  fontSize: 23,
                   fontWeight: FontWeight.w800,
+                  height: 1.15,
                 ),
               ),
-              Text(
-                "${item['price']} 星贝",
-                style: TextStyle(
-                  color: p.textPrimary,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 16,
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 9,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: p.softChipBg,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Text(
+                  "${item['price']} 星贝",
+                  style: TextStyle(
+                    color: p.textPrimary,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
+                  ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 12),
-          FilledButton(
-            onPressed: busy || exceeds || insufficient ? null : () => buy(item),
-            child: Text(
-              exceeds
-                  ? '超过扩容上限'
-                  : insufficient
-                  ? '星贝不足'
-                  : '立即扩容',
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: disabled
+                    ? [p.slateTileBg, p.slateTileBg]
+                    : [accent, accentEnd],
+              ),
+              borderRadius: BorderRadius.circular(14),
+              boxShadow: disabled
+                  ? const []
+                  : [
+                      BoxShadow(
+                        color: accent.withValues(alpha: 0.28),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+            ),
+            child: FilledButton(
+              onPressed: disabled ? null : () => buy(item),
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.transparent,
+                disabledBackgroundColor: Colors.transparent,
+                shadowColor: Colors.transparent,
+                foregroundColor: Colors.white,
+                disabledForegroundColor: p.textSecondary,
+                minimumSize: const Size(double.infinity, 44),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 11,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              child: Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             ),
           ),
         ],

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../api/getInfoAPI.dart';
 import '../core/notifications/push_notification_service.dart';
+import '../shared/widgets/jade_glass_effects.dart';
 import '../shared/widgets/jade_glass_scaffold.dart';
 import '../utils/WebSocketManager.dart';
 import '../utils/gloabl.dart';
@@ -36,6 +37,9 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
   final _currentPasswordFocusNode = FocusNode();
 
   bool _isSubmitting = false;
+  bool _showCurrentPassword = false;
+  bool _showNewPassword = false;
+  bool _showConfirmPassword = false;
 
   @override
   void dispose() {
@@ -129,6 +133,8 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
     required Color iconBg,
     required Color iconColor,
     required JadeGlassPalette palette,
+    required bool visible,
+    required VoidCallback onToggleVisible,
     FocusNode? focusNode,
     TextInputAction textInputAction = TextInputAction.next,
     VoidCallback? onSubmitted,
@@ -152,7 +158,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
               controller: controller,
               focusNode: focusNode,
               autofocus: focusNode != null,
-              obscureText: true,
+              obscureText: !visible,
               enableSuggestions: false,
               autocorrect: false,
               textInputAction: textInputAction,
@@ -169,6 +175,18 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                 contentPadding: const EdgeInsets.symmetric(vertical: 12),
               ),
               style: TextStyle(color: palette.textPrimary, fontSize: 16),
+            ),
+          ),
+          IconButton(
+            onPressed: onToggleVisible,
+            tooltip: visible ? '隐藏密码' : '显示密码',
+            visualDensity: VisualDensity.compact,
+            color: visible ? palette.accentIcon : palette.textSecondary,
+            icon: Icon(
+              visible
+                  ? Icons.visibility_rounded
+                  : Icons.visibility_off_rounded,
+              size: 20,
             ),
           ),
         ],
@@ -198,33 +216,17 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
           ),
         ),
       ),
-      trailing: SizedBox(
+      trailing: JadePrimaryButton(
+        key: const Key('change_password_complete_button'),
         height: 34,
-        child: FilledButton(
-          key: const Key('change_password_complete_button'),
-          onPressed: _isSubmitting ? null : _submit,
-          style: FilledButton.styleFrom(
-            backgroundColor: const Color(0xFF10B981),
-            foregroundColor: Colors.white,
-            minimumSize: const Size(58, 34),
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(17),
-            ),
-          ),
-          child: _isSubmitting
-              ? const SizedBox.square(
-                  dimension: 16,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: Colors.white,
-                  ),
-                )
-              : const Text(
-                  '完成',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-                ),
+        borderRadius: 17,
+        expand: false,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        loading: _isSubmitting,
+        onPressed: _isSubmitting ? null : _submit,
+        child: const Text(
+          '完成',
+          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
         ),
       ),
       body: SingleChildScrollView(
@@ -261,6 +263,10 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                     iconBg: palette.emeraldTileBg,
                     iconColor: palette.accentIcon,
                     palette: palette,
+                    visible: _showCurrentPassword,
+                    onToggleVisible: () => setState(
+                      () => _showCurrentPassword = !_showCurrentPassword,
+                    ),
                   ),
                   Divider(
                     height: 1,
@@ -276,6 +282,9 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                     iconBg: palette.tealTileBg,
                     iconColor: palette.tealIcon,
                     palette: palette,
+                    visible: _showNewPassword,
+                    onToggleVisible: () =>
+                        setState(() => _showNewPassword = !_showNewPassword),
                   ),
                   Divider(
                     height: 1,
@@ -291,6 +300,10 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                     iconBg: palette.jadeTileBg,
                     iconColor: palette.jadeIcon,
                     palette: palette,
+                    visible: _showConfirmPassword,
+                    onToggleVisible: () => setState(
+                      () => _showConfirmPassword = !_showConfirmPassword,
+                    ),
                     textInputAction: TextInputAction.done,
                     onSubmitted: _submit,
                   ),

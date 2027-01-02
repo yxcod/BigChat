@@ -1308,3 +1308,195 @@ class JadeCardListSkeleton extends StatelessWidget {
     );
   }
 }
+
+/// Returns the active suite's primary gradient colors (or Jade Emerald default).
+List<Color> jadePrimaryGradientColors(BuildContext context) {
+  final skin = ShopSkin.of(context);
+  final dark = Theme.of(context).brightness == Brightness.dark;
+  if (skin.suite != 0) {
+    final spec = skin.spec;
+    return [
+      spec.accent(dark),
+      dark ? spec.accentEndDark : spec.accentEndLight,
+    ];
+  }
+  return dark
+      ? const [Color(0xFF10B981), Color(0xFF0D9488)]
+      : const [Color(0xFF10B981), Color(0xFF059669)];
+}
+
+/// Returns the leading accent color for the active suite or default Jade theme.
+Color jadePrimaryAccent(BuildContext context) =>
+    jadePrimaryGradientColors(context).first;
+
+/// Unified tactile gradient primary button that adapts to the active Star Shop
+/// suite (or falls back to the Jade Emerald gradient).
+class JadePrimaryButton extends StatelessWidget {
+  const JadePrimaryButton({
+    super.key,
+    required this.onPressed,
+    required this.child,
+    this.height = 50,
+    this.borderRadius = 16,
+    this.padding = const EdgeInsets.symmetric(horizontal: 18),
+    this.loading = false,
+    this.expand = true,
+    this.gradientColors,
+  });
+
+  final VoidCallback? onPressed;
+  final Widget child;
+  final double height;
+  final double borderRadius;
+  final EdgeInsetsGeometry padding;
+  final bool loading;
+  final bool expand;
+  final List<Color>? gradientColors;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
+    final colors = gradientColors ?? jadePrimaryGradientColors(context);
+    final enabled = onPressed != null && !loading;
+    final effectiveColors = enabled
+        ? colors
+        : colors
+            .map((c) => c.withValues(alpha: palette.isDark ? 0.36 : 0.42))
+            .toList(growable: false);
+
+    final content = loading
+        ? const SizedBox.square(
+            dimension: 20,
+            child: CircularProgressIndicator(
+              strokeWidth: 2.2,
+              color: Colors.white,
+            ),
+          )
+        : DefaultTextStyle.merge(
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.3,
+            ),
+            child: IconTheme.merge(
+              data: const IconThemeData(color: Colors.white, size: 18),
+              child: child,
+            ),
+          );
+
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        height: height,
+        width: expand ? double.infinity : null,
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: effectiveColors,
+          ),
+          borderRadius: BorderRadius.circular(borderRadius),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: enabled ? 0.28 : 0.12),
+            width: 0.9,
+          ),
+          boxShadow: enabled
+              ? [
+                  BoxShadow(
+                    color: colors.first.withValues(
+                      alpha: palette.isDark ? 0.34 : 0.28,
+                    ),
+                    blurRadius: 16,
+                    offset: const Offset(0, 6),
+                  ),
+                ]
+              : const [],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(borderRadius),
+            onTap: enabled ? onPressed : null,
+            child: Padding(
+              padding: padding,
+              child: Center(widthFactor: expand ? null : 1, child: content),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Standard 36x36 Jade Glass circular icon button used in page headers.
+class JadeGlassCircleButton extends StatelessWidget {
+  const JadeGlassCircleButton({
+    super.key,
+    required this.icon,
+    required this.onPressed,
+    this.tooltip,
+    this.iconSize = 19,
+    this.size = 36,
+    this.color,
+    this.darkOverlay = false,
+  });
+
+  final IconData icon;
+  final VoidCallback? onPressed;
+  final String? tooltip;
+  final double iconSize;
+  final double size;
+  final Color? color;
+  final bool darkOverlay;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
+    final bg = darkOverlay
+        ? Colors.white.withValues(alpha: 0.14)
+        : palette.glassCardBg;
+    final border = darkOverlay
+        ? Colors.white.withValues(alpha: 0.24)
+        : palette.glassCardBorder;
+    final fg = color ?? (darkOverlay ? Colors.white : palette.textPrimary);
+
+    final button = Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: bg,
+        shape: BoxShape.circle,
+        border: Border.all(color: border, width: 1),
+        boxShadow: darkOverlay
+            ? const []
+            : [
+                BoxShadow(
+                  color: palette.glassShadow,
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onPressed,
+          child: Center(
+            child: Icon(
+              icon,
+              size: iconSize,
+              color: onPressed == null ? fg.withValues(alpha: 0.45) : fg,
+            ),
+          ),
+        ),
+      ),
+    );
+    if (tooltip == null || tooltip!.isEmpty) return button;
+    return Tooltip(message: tooltip!, child: button);
+  }
+}

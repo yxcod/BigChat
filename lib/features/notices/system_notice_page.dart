@@ -3,7 +3,7 @@ import '../../shared/widgets/star_shell.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../chat/domain/chat_time_formatter.dart';
-import '../../app/theme/app_colors.dart';
+import '../../shared/widgets/jade_glass_effects.dart';
 import '../../shared/widgets/jade_glass_scaffold.dart';
 import '../points/point_gift.dart';
 import '../points/points_page.dart';
@@ -12,23 +12,33 @@ import 'system_inbox.dart';
 class NoticeAvatar extends StatelessWidget {
   const NoticeAvatar({super.key});
   @override
-  Widget build(BuildContext context) => Container(
-    width: 52,
-    height: 52,
-    decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(15),
-      gradient: const LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [Color(0xff28b885), Color(0xff057969)],
+  Widget build(BuildContext context) {
+    final grad = jadePrimaryGradientColors(context);
+    return Container(
+      width: 52,
+      height: 52,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(15),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: grad,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: grad.first.withValues(alpha: 0.28),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
-    ),
-    child: const Icon(
-      Icons.notifications_rounded,
-      color: Colors.white,
-      size: 30,
-    ),
-  );
+      child: const Icon(
+        Icons.notifications_rounded,
+        color: Colors.white,
+        size: 30,
+      ),
+    );
+  }
 }
 
 class SystemNoticePage extends StatefulWidget {
@@ -128,13 +138,13 @@ class _SystemNoticePageState extends State<SystemNoticePage> {
             return Column(
               children: [
                 if (inbox.loading)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 14),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
                     child: ClipRRect(
-                      borderRadius: BorderRadius.all(Radius.circular(2)),
+                      borderRadius: const BorderRadius.all(Radius.circular(2)),
                       child: LinearProgressIndicator(
                         minHeight: 2.5,
-                        color: AppColors.primary,
+                        color: palette.accentIcon,
                       ),
                     ),
                   ),
@@ -236,22 +246,35 @@ class _SystemNoticePageState extends State<SystemNoticePage> {
                               Positioned(
                                 right: 16,
                                 bottom: 12,
-                                child: FilledButton.icon(
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: AppColors.primary,
-                                    foregroundColor: Colors.white,
-                                    shape: const StadiumBorder(),
+                                child: JadePrimaryButton(
+                                  height: 40,
+                                  borderRadius: 999,
+                                  expand: false,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
                                   ),
                                   onPressed: () => scroll.animateTo(
                                     0,
                                     duration: const Duration(milliseconds: 240),
                                     curve: Curves.easeOut,
                                   ),
-                                  icon: const Icon(
-                                    Icons.arrow_downward_rounded,
-                                    size: 18,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(
+                                        Icons.arrow_downward_rounded,
+                                        size: 17,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        '${inbox.unread} 条新通知',
+                                        style: const TextStyle(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                  label: Text('${inbox.unread} 条新通知'),
                                 ),
                               ),
                           ],
@@ -388,12 +411,49 @@ class _NoticeCard extends StatelessWidget {
                     ),
                   ),
                 ),
-              if (n.kind.startsWith('plan_'))
-                TextButton.icon(
-                  onPressed: () => openPlan(context, n.reference, station: n.amount),
-                  icon: const Icon(Icons.route_outlined),
-                  label: Text(n.kind == 'plan_invite' ? '查看邀请' : '查看计划'),
+              if (n.kind.startsWith('plan_')) ...[
+                Divider(color: palette.divider, height: 20),
+                Material(
+                  color: Colors.transparent,
+                  borderRadius: BorderRadius.circular(12),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () =>
+                        openPlan(context, n.reference, station: n.amount),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 7,
+                        horizontal: 2,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.route_outlined,
+                            color: accent,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 7),
+                          Expanded(
+                            child: Text(
+                              n.kind == 'plan_invite' ? '查看邀请' : '查看计划',
+                              style: TextStyle(
+                                color: accent,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14.5,
+                              ),
+                            ),
+                          ),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            color: accent,
+                            size: 20,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
+              ],
               if (n.isOfficial || n.isGift) ...[
                 Divider(color: palette.divider, height: 20),
                 Material(

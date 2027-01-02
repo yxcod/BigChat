@@ -72,7 +72,6 @@ import '../../shared/widgets/app_selectable_text.dart';
 import '../../shared/widgets/chat_photo_message.dart';
 import '../../core/media/chat_media_saver.dart';
 import '../../shared/utils/chat_file_save_ui.dart';
-import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_theme_context.dart';
 import '../../features/privacy/application/privacy_settings_service.dart';
 import '../../features/privacy/domain/privacy_message_policy.dart';
@@ -2317,8 +2316,8 @@ class GroupSystemMessageTile extends StatelessWidget {
                         ),
                         TextSpan(
                           text: nickname,
-                          style: const TextStyle(
-                            color: AppColors.primary,
+                          style: TextStyle(
+                            color: JadeGlassPalette.of(context).accentIcon,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -2672,7 +2671,7 @@ class GroupMessageBubble extends StatelessWidget {
                       child: Text(
                         '有人@我',
                         style: TextStyle(
-                          color: AppColors.primary,
+                          color: JadeGlassPalette.of(context).accentIcon,
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
                         ),
@@ -2780,7 +2779,7 @@ class GroupMessageBubble extends StatelessWidget {
           if (message.isMe)
             Padding(
               padding: const EdgeInsets.only(top: 4, right: 50),
-              child: _buildMessageStatus(),
+              child: _buildMessageStatus(context),
             ),
           // 未读消息提示
           if (message.isMe &&
@@ -2980,21 +2979,28 @@ class GroupMessageBubble extends StatelessWidget {
   );
 
   // 构建消息状态
-  Widget _buildMessageStatus() {
+  Widget _buildMessageStatus(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
     if (message.messageType == MessageType.image &&
         message.status == MessageStatus.sending) {
-      return const Text(
+      return Text(
         '发送中',
-        style: TextStyle(fontSize: 10, color: Colors.grey),
+        style: TextStyle(fontSize: 10, color: palette.textSecondary),
       );
     }
     switch (message.status) {
       case MessageStatus.sent:
-        return Text('已发送', style: TextStyle(fontSize: 10, color: Colors.grey));
+        return Text(
+          '已发送',
+          style: TextStyle(fontSize: 10, color: palette.textSecondary),
+        );
       case MessageStatus.failed:
-        return Text('发送失败', style: TextStyle(fontSize: 10, color: Colors.red));
+        return Text(
+          '发送失败',
+          style: TextStyle(fontSize: 10, color: palette.dangerFg),
+        );
       default:
-        return SizedBox();
+        return const SizedBox();
     }
   }
 

@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../../app/theme/app_colors.dart';
 import '../../../shared/widgets/jade_glass_effects.dart';
 import '../../../shared/widgets/jade_glass_scaffold.dart';
 import '../data/merchant_reviews_repository.dart';
@@ -222,8 +221,8 @@ class _NearbyMerchantsPageState extends State<NearbyMerchantsPage> {
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(21),
-                    borderSide: const BorderSide(
-                      color: Color(0xFF10B981),
+                    borderSide: BorderSide(
+                      color: palette.accentIcon,
                       width: 1.2,
                     ),
                   ),
@@ -309,7 +308,7 @@ class _NearbyMerchantsPageState extends State<NearbyMerchantsPage> {
     final merchants = _result?.merchants ?? const <NearbyMerchant>[];
     if (merchants.isEmpty) {
       return RefreshIndicator(
-        color: AppColors.primary,
+        color: palette.accentIcon,
         onRefresh: _load,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -346,7 +345,7 @@ class _NearbyMerchantsPageState extends State<NearbyMerchantsPage> {
     return Stack(
       children: [
         RefreshIndicator(
-          color: AppColors.primary,
+          color: palette.accentIcon,
           onRefresh: _load,
           child: ListView.separated(
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -381,13 +380,13 @@ class _NearbyMerchantsPageState extends State<NearbyMerchantsPage> {
           ),
         ),
         if (_loading)
-          const Positioned(
+          Positioned(
             top: 0,
             left: 0,
             right: 0,
             child: LinearProgressIndicator(
               minHeight: 2,
-              color: AppColors.primary,
+              color: palette.accentIcon,
             ),
           ),
       ],
@@ -482,7 +481,7 @@ class _MerchantReviewSwipeCellState extends State<_MerchantReviewSwipeCell>
                   child: Material(
                     color: widget.alreadyAdded
                         ? const Color(0xFFAEB3B8)
-                        : AppColors.primary,
+                        : jadePrimaryAccent(context),
                     child: InkWell(
                       key: ValueKey(
                         widget.alreadyAdded

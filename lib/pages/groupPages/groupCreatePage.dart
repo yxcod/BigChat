@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../api/getGroupInfoAPI.dart';
-import '../../app/theme/app_colors.dart';
+import '../../shared/widgets/jade_glass_effects.dart';
 import '../../shared/widgets/jade_glass_scaffold.dart';
 import '../../utils/gloabl.dart';
 import '../../utils/http.dart';
@@ -262,35 +262,63 @@ class _GroupCreatePageState extends State<GroupCreatePage> {
   }
 
   Widget _buildCreateButton() {
-    return SizedBox(
-      width: double.infinity,
-      height: 52,
-      child: FilledButton(
-        key: const ValueKey('create_group_button'),
-        onPressed: _canCreate ? _createGroup : null,
-        style: FilledButton.styleFrom(
-          backgroundColor: AppColors.primary,
-          disabledBackgroundColor: AppColors.primary.withValues(alpha: 0.38),
-          foregroundColor: Colors.white,
-          disabledForegroundColor: Colors.white.withValues(alpha: 0.85),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-          ),
-          elevation: 0,
+    final grad = jadePrimaryGradientColors(context);
+    final enabled = _canCreate;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: enabled
+              ? grad
+              : grad.map((c) => c.withValues(alpha: 0.42)).toList(),
         ),
-        child: _isCreating
-            ? const SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: enabled ? 0.28 : 0.12),
+          width: 0.9,
+        ),
+        boxShadow: enabled
+            ? [
+                BoxShadow(
+                  color: grad.first.withValues(alpha: 0.28),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
                 ),
-              )
-            : const Text(
-                '创建群聊',
-                style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600),
-              ),
+              ]
+            : const [],
+      ),
+      child: SizedBox(
+        width: double.infinity,
+        height: 52,
+        child: FilledButton(
+          key: const ValueKey('create_group_button'),
+          onPressed: enabled ? _createGroup : null,
+          style: FilledButton.styleFrom(
+            backgroundColor: Colors.transparent,
+            disabledBackgroundColor: Colors.transparent,
+            shadowColor: Colors.transparent,
+            foregroundColor: Colors.white,
+            disabledForegroundColor: Colors.white.withValues(alpha: 0.85),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(18),
+            ),
+            elevation: 0,
+          ),
+          child: _isCreating
+              ? const SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Text(
+                  '创建群聊',
+                  style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600),
+                ),
+        ),
       ),
     );
   }

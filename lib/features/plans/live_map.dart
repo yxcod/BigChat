@@ -92,14 +92,48 @@ class _PlanMapState extends State<_PlanMap> with AutomaticKeepAliveClientMixin {
       children: [
         if (j > 0 && ready == true)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
+            padding: const EdgeInsets.fromLTRB(4, 2, 4, 6),
             child: Row(
               children: [
-                TextButton.icon(
-                  onPressed: () => change(prev),
-                  icon: Icon(_modeIcon[trip.modeAt(prev)], size: 17),
-                  label: Text('${trip.modeAt(prev).label} ▾'),
+                Material(
+                  color: _p(context).softChipBg,
+                  shape: StadiumBorder(
+                    side: BorderSide(
+                      color: _p(context).softChipBorder,
+                      width: 0.9,
+                    ),
+                  ),
+                  child: InkWell(
+                    customBorder: const StadiumBorder(),
+                    onTap: () => change(prev),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _modeIcon[trip.modeAt(prev)],
+                            size: 15,
+                            color: _p(context).accentIcon,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            '${trip.modeAt(prev).label} ▾',
+                            style: TextStyle(
+                              color: _p(context).accentIcon,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
+                const SizedBox(width: 8),
                 Expanded(
                   child: _small(
                     context,
@@ -110,61 +144,125 @@ class _PlanMapState extends State<_PlanMap> with AutomaticKeepAliveClientMixin {
             ),
           ),
         JadeGlassCard(
-          child: ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-            leading: CircleAvatar(
-              radius: 16,
-              backgroundColor: _stopColor(context, n),
-              foregroundColor: Colors.white,
-              child: Text(
-                '${i + 1}',
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
+          radius: 18,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(18),
+              onTap: () => widget.select(i),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 11,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        color: _stopColor(context, n),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        '${i + 1}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 11),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _place(n),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: _p(context).textPrimary,
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${_status(n)} · ${n["title"]}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: _p(context).textSecondary,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (ready == true || j > 0) const SizedBox(width: 8),
+                    if (ready == true)
+                      Tooltip(
+                        message: '地图定位',
+                        child: Material(
+                          color: _p(context).softChipBg,
+                          borderRadius: BorderRadius.circular(10),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () {
+                              final state = mapKey.currentState;
+                              if (state != null) {
+                                Scrollable.ensureVisible(
+                                  state.context,
+                                  alignment: .15,
+                                  duration: const Duration(milliseconds: 260),
+                                );
+                                state.focus(trip.stops[j].point);
+                              }
+                            },
+                            child: SizedBox(
+                              width: 34,
+                              height: 34,
+                              child: Icon(
+                                Icons.place_outlined,
+                                size: 18,
+                                color: _p(context).accentIcon,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (ready == true && j > 0) const SizedBox(width: 6),
+                    if (j > 0)
+                      Tooltip(
+                        message: '从上一站出发',
+                        child: Material(
+                          color: _p(context).softChipBg,
+                          borderRadius: BorderRadius.circular(10),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () => _directions(
+                              context,
+                              widget.nodes[trip.stops[prev].index],
+                              n,
+                            ),
+                            child: SizedBox(
+                              width: 34,
+                              height: 34,
+                              child: Icon(
+                                Icons.directions_rounded,
+                                size: 18,
+                                color: _p(context).accentIcon,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
-            ),
-            title: Text(
-              _place(n),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.bold),
-            ),
-            subtitle: Text(
-              '${_status(n)} · ${n["title"]}',
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-            onTap: () => widget.select(i),
-            trailing: Wrap(
-              children: [
-                if (ready == true)
-                  IconButton(
-                    tooltip: '地图定位',
-                    icon: const Icon(Icons.place_outlined),
-                    onPressed: () {
-                      final state = mapKey.currentState;
-                      if (state != null) {
-                        Scrollable.ensureVisible(
-                          state.context,
-                          alignment: .15,
-                          duration: const Duration(milliseconds: 260),
-                        );
-                        state.focus(trip.stops[j].point);
-                      }
-                    },
-                  ),
-                if (j > 0)
-                  IconButton(
-                    tooltip: '从上一站出发',
-                    icon: const Icon(Icons.directions_rounded),
-                    onPressed: () => _directions(
-                      context,
-                      widget.nodes[trip.stops[prev].index],
-                      n,
-                    ),
-                  ),
-              ],
             ),
           ),
         ),
@@ -252,29 +350,117 @@ class _TravelBar extends StatelessWidget {
   final TripPlanner trip;
   @override
   Widget build(BuildContext c) {
+    final p = _p(c);
+    final skin = ShopSkin.of(c);
+    final accent = skin.spec.accent(p.isDark);
+    final accentEnd = p.isDark
+        ? skin.spec.accentEndDark
+        : skin.spec.accentEndLight;
     final done = trip.completed + trip.errors.length == trip.count;
     final total = trip.total;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(
-          spacing: 5,
-          alignment: WrapAlignment.spaceBetween,
-          children: [
-            for (final mode in TripMode.values)
-              ChoiceChip(
-                showCheckmark: false,
-                visualDensity: VisualDensity.compact,
-                labelPadding: const EdgeInsets.symmetric(horizontal: 3),
-                avatar: Icon(_modeIcon[mode], size: 17),
-                label: Text(mode.label, style: const TextStyle(fontSize: 13)),
-                selected: !trip.mixed && trip.mode == mode,
-                onSelected: (selected) {
-                  if (selected) trip.calculate(travel: mode);
-                },
+        Container(
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: p.glassCardBg,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: p.glassCardBorder, width: 1),
+            boxShadow: [
+              BoxShadow(
+                color: p.glassShadow,
+                blurRadius: 12,
+                offset: const Offset(0, 4),
               ),
-          ],
+            ],
+          ),
+          child: Row(
+            children: [
+              for (final mode in TripMode.values)
+                Expanded(
+                  child: Builder(
+                    builder: (_) {
+                      final selected = !trip.mixed && trip.mode == mode;
+                      return Semantics(
+                        key: ValueKey('travel_mode_${mode.label}'),
+                        button: true,
+                        selected: selected,
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          decoration: BoxDecoration(
+                            gradient: selected
+                                ? LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [accent, accentEnd],
+                                  )
+                                : null,
+                            borderRadius: BorderRadius.circular(12),
+                            boxShadow: selected
+                                ? [
+                                    BoxShadow(
+                                      color: accent.withValues(alpha: 0.28),
+                                      blurRadius: 8,
+                                      offset: const Offset(0, 3),
+                                    ),
+                                  ]
+                                : const [],
+                          ),
+                          child: Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () {
+                                if (!selected) trip.calculate(travel: mode);
+                              },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 8,
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    _modeIcon[mode],
+                                    size: 15,
+                                    color: selected
+                                        ? Colors.white
+                                        : p.textSecondary,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                    child: Text(
+                                      mode.label,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: selected
+                                            ? FontWeight.w700
+                                            : FontWeight.w600,
+                                        color: selected
+                                            ? Colors.white
+                                            : p.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
         ),
+        const SizedBox(height: 8),
         Row(
           children: [
             Expanded(
@@ -285,9 +471,9 @@ class _TravelBar extends StatelessWidget {
                     ? '已规划 ${trip.completed}/${trip.count} 段，部分路线不可用'
                     : '正在规划 ${trip.completed}/${trip.count} 段…',
                 style: TextStyle(
-                  color: _p(c).textPrimary,
+                  color: p.textPrimary,
                   fontWeight: FontWeight.w600,
-                  fontSize: 14,
+                  fontSize: 13.5,
                 ),
               ),
             ),

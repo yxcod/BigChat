@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../api/getFriendRequestsAPI.dart';
+import '../../shared/widgets/jade_glass_effects.dart';
 import '../../shared/widgets/jade_glass_scaffold.dart';
 import '../../shared/widgets/user_avatar.dart';
 import '../../utils/gloabl.dart';
@@ -114,7 +115,7 @@ class _AddFriendRequestPageState extends State<AddFriendRequestPage> {
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               border: Border.all(
-                color: const Color(0xFF10B981).withValues(alpha: 0.35),
+                color: palette.accentIcon.withValues(alpha: 0.42),
                 width: 1.5,
               ),
             ),
@@ -240,59 +241,34 @@ class _AddFriendRequestPageState extends State<AddFriendRequestPage> {
   }
 
   Widget _buildSendButton() {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-          colors: [Color(0xFF07C160), Color(0xFF10B981)],
-        ),
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x3307C160),
-            blurRadius: 16,
-            offset: Offset(0, 6),
-          ),
-        ],
-      ),
-      child: FilledButton(
-        onPressed: _isSending ? null : _sendFriendRequest,
-        style: FilledButton.styleFrom(
-          minimumSize: const Size(double.infinity, 52),
-          backgroundColor: Colors.transparent,
-          disabledBackgroundColor: Colors.transparent,
-          shadowColor: Colors.transparent,
-          foregroundColor: Colors.white,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-          ),
-        ),
-        child: _isSending
-            ? const Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
+    return JadePrimaryButton(
+      height: 52,
+      borderRadius: 18,
+      onPressed: _isSending ? null : _sendFriendRequest,
+      child: _isSending
+          ? const Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
                   ),
-                  SizedBox(width: 8),
-                  Text('发送中...'),
-                ],
-              )
-            : const Text(
-                '发送添加好友请求',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.4,
                 ),
+                SizedBox(width: 8),
+                Text('发送中...'),
+              ],
+            )
+          : const Text(
+              '发送添加好友请求',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.4,
               ),
-      ),
+            ),
     );
   }
 
@@ -330,7 +306,7 @@ class _AddFriendRequestPageState extends State<AddFriendRequestPage> {
       await sendFriendRequestApi(currentUserName, targetUserName, message);
       if (!mounted) return;
       setState(() => _isSending = false);
-      _showSnackBar('好友请求已发送', const Color(0xFF10B981));
+      _showSnackBar('好友请求已发送', jadePrimaryAccent(context));
       Navigator.pop(context);
     } catch (error) {
       if (!mounted) return;

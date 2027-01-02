@@ -6,7 +6,6 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_effects_controller.dart';
 import '../../shared/widgets/jade_glass_effects.dart';
 import '../../shared/widgets/jade_glass_scaffold.dart';
@@ -229,37 +228,31 @@ class _BigchatLoginPageState extends State<BigchatLoginPage> {
                               letterSpacing: 1.8,
                             ),
                           ),
-                          const SizedBox(height: 38),
+                          const SizedBox(height: 6),
+                          Text(
+                            '全信，让你的信息更安全',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: palette.textSecondary,
+                              fontSize: 13.5,
+                              letterSpacing: 0.3,
+                            ),
+                          ),
+                          const SizedBox(height: 30),
                           _buildLoginCard(palette),
-                          const SizedBox(height: 24),
-                          SizedBox(
+                          const SizedBox(height: 22),
+                          JadePrimaryButton(
+                            key: const Key('login_submit_button'),
                             height: 52,
-                            child: ElevatedButton(
-                              key: const Key('login_submit_button'),
-                              onPressed: _isLoading ? null : _login,
-                              style: ElevatedButton.styleFrom(
-                                elevation: 0,
-                                backgroundColor: AppColors.primary,
-                                foregroundColor: Colors.white,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(18),
-                                ),
+                            borderRadius: 18,
+                            loading: _isLoading,
+                            onPressed: _isLoading ? null : _login,
+                            child: const Text(
+                              '登录',
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w600,
                               ),
-                              child: _isLoading
-                                  ? const SizedBox.square(
-                                      dimension: 22,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2.4,
-                                        color: Colors.white,
-                                      ),
-                                    )
-                                  : const Text(
-                                      '登录',
-                                      style: TextStyle(
-                                        fontSize: 17,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
                             ),
                           ),
                           const SizedBox(height: 8),
@@ -299,10 +292,10 @@ class _BigchatLoginPageState extends State<BigchatLoginPage> {
                               ),
                             ],
                           ),
-                          TextButton.icon(onPressed:_isLoading?null:()=>_login(pair:true),
-                            icon:const Icon(Icons.qr_code_scanner),label:const Text('从旧设备安全换机')),
-                          const SizedBox(height: 8),
+                          const SizedBox(height: 6),
                           _buildAgreement(),
+                          const SizedBox(height: 20),
+                          _buildSafeTransferEntry(palette),
                         ],
                       ),
                     ),
@@ -372,6 +365,74 @@ class _BigchatLoginPageState extends State<BigchatLoginPage> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildSafeTransferEntry(JadeGlassPalette palette) {
+    return Container(
+      decoration: BoxDecoration(
+        color: palette.glassCardBg,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: palette.softChipBorder, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: palette.glassShadow,
+            blurRadius: 14,
+            offset: const Offset(0, 5),
+          ),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: _isLoading ? null : () => _login(pair: true),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                JadeGlassIconBox(
+                  icon: Icons.qr_code_scanner_rounded,
+                  background: palette.softChipBg,
+                  color: palette.accentIcon,
+                  size: 36,
+                  iconSize: 19,
+                  radius: 11,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '从旧设备安全换机',
+                        style: TextStyle(
+                          color: palette.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '扫码迁移隐私保险箱与加密凭证',
+                        style: TextStyle(
+                          color: palette.textSecondary,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 20,
+                  color: palette.accentIcon,
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

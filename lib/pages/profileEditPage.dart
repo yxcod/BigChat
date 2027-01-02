@@ -4,9 +4,9 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../api/getInfoAPI.dart';
-import '../app/theme/app_colors.dart';
 import '../model/userInfoModel.dart';
 import '../shared/widgets/app_modal.dart';
+import '../shared/widgets/jade_glass_effects.dart';
 import '../shared/widgets/jade_glass_scaffold.dart';
 import '../shared/widgets/user_avatar.dart';
 import '../utils/gloabl.dart';
@@ -126,7 +126,7 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
             key: Key('gender_option_${option.$1}'),
             title: Text(option.$2),
             trailing: _gender == option.$1
-                ? const Icon(Icons.check, color: AppColors.primary)
+                ? Icon(Icons.check, color: JadeGlassPalette.of(context).accentIcon)
                 : null,
             onTap: () => Navigator.pop(context, option.$1),
           ),
@@ -153,6 +153,7 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
 
   Widget _avatarCard(JadeGlassPalette palette, bool compact) {
     final avatarUrl = _buildAvatarUrl();
+    final grad = jadePrimaryGradientColors(context);
     return JadeGlassCard(
       radius: 22,
       padding: EdgeInsets.symmetric(
@@ -169,8 +170,8 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
-                  const Color(0xFF10B981).withValues(alpha: 0.45),
-                  const Color(0xFF2DD4BF).withValues(alpha: 0.25),
+                  grad.first.withValues(alpha: 0.60),
+                  grad.last.withValues(alpha: 0.35),
                 ],
               ),
             ),
@@ -454,42 +455,18 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
                   ),
                 ),
                 SizedBox(height: compact ? 18 : 24),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      begin: Alignment.centerLeft,
-                      end: Alignment.centerRight,
-                      colors: [Color(0xFF07C160), Color(0xFF10B981)],
-                    ),
-                    borderRadius: BorderRadius.circular(18),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x3307C160),
-                        blurRadius: 16,
-                        offset: Offset(0, 6),
-                      ),
-                    ],
-                  ),
-                  child: FilledButton(
-                    key: const Key('save_profile_button'),
-                    onPressed: _isLoading ? null : _saveProfile,
-                    style: FilledButton.styleFrom(
-                      minimumSize: Size(double.infinity, compact ? 48 : 52),
-                      backgroundColor: Colors.transparent,
-                      disabledBackgroundColor: Colors.transparent,
-                      shadowColor: Colors.transparent,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                    ),
-                    child: const Text(
-                      '保存',
-                      style: TextStyle(
-                        fontSize: 16.5,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.6,
-                      ),
+                JadePrimaryButton(
+                  key: const Key('save_profile_button'),
+                  height: compact ? 48 : 52,
+                  borderRadius: 18,
+                  loading: _isLoading,
+                  onPressed: _isLoading ? null : _saveProfile,
+                  child: const Text(
+                    '保存',
+                    style: TextStyle(
+                      fontSize: 16.5,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.6,
                     ),
                   ),
                 ),
@@ -506,10 +483,10 @@ class _ProfileEditPageState extends State<ProfileEditPage> {
             ),
           ),
           if (_isLoading)
-            const ColoredBox(
-              color: Color.fromRGBO(0, 0, 0, 0.22),
+            ColoredBox(
+              color: const Color.fromRGBO(0, 0, 0, 0.22),
               child: Center(
-                child: CircularProgressIndicator(color: AppColors.primary),
+                child: CircularProgressIndicator(color: palette.accentIcon),
               ),
             ),
         ],

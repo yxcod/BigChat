@@ -1,7 +1,6 @@
 import '../../shared/widgets/star_shell.dart';
 import 'package:flutter/material.dart';
 import '../../app/theme/app_colors.dart';
-import '../../app/theme/app_theme_context.dart';
 import '../../shared/widgets/app_modal.dart';
 import '../../shared/widgets/jade_glass_scaffold.dart';
 import '../star_shop/skin.dart';
@@ -197,44 +196,105 @@ class _PointsPageState extends State<PointsPage> {
     }
     await showAppSheet<void>(
       context: context,
-      builder: (ctx) => AppSheet(
-        title: Text(entryTitle(entry)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '${entry['delta'] > 0 ? '+' : ''}${pointsText(entry['delta'])} 枚星贝',
-              style: TextStyle(
-                fontSize: 28,
-                color: context.appTextPrimary,
-                fontWeight: FontWeight.w700,
+      builder: (ctx) {
+        final p = JadeGlassPalette.of(ctx);
+        final positive = (entry['delta'] as num) > 0;
+        final deltaColor = positive ? p.accentIcon : p.textPrimary;
+        final rows = <(String, String)>[
+          ('状态', entryState(entry)),
+          ('变动后余额', pointsText(entry['after'])),
+          ('发生时间', pointsTime(entry['at'])),
+          if ((entry['groupName'] ?? '') != '')
+            ('群聊', '${entry['groupName']}'),
+          if ((entry['gift'] ?? '') != '') ('赠礼编号', '${entry['gift']}'),
+          ('流水编号', '${entry['id']}'),
+          if (entry['note'] != '') ('备注', '${entry['note']}'),
+        ];
+        return AppSheet(
+          title: Text(entryTitle(entry)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  color: p.softChipBg,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: p.softChipBorder, width: 0.9),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      '星贝变动',
+                      style: TextStyle(
+                        color: p.textSecondary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      '${positive ? '+' : ''}${pointsText(entry['delta'])} 枚星贝',
+                      style: TextStyle(
+                        fontSize: 22,
+                        color: deltaColor,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            Text(entryState(entry)),
-            Text('变动后余额  ${pointsText(entry['after'])}'),
-            Text('发生时间  ${pointsTime(entry['at'])}'),
-            if ((entry['groupName'] ?? '') != '')
-              Text("群聊  ${entry['groupName']}"),
-            if ((entry['gift'] ?? '') != '') Text("赠礼编号  ${entry['gift']}"),
-            Text('流水编号  ${entry['id']}'),
-            if (entry['note'] != '') Text('备注  ${entry['note']}'),
-          ],
-        ),
-        actions: [
-          if ((entry['gift'] ?? '') != '')
-            AppModalAction(
-              onPressed: () =>
-                  showPointGift(ctx, entry['gift'], api: widget.api),
-              child: const Text('领取详情'),
-            ),
-          AppModalAction(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('完成'),
+              const SizedBox(height: 12),
+              for (int i = 0; i < rows.length; i++) ...[
+                if (i > 0) Divider(height: 1, color: p.divider),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 9),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        rows[i].$1,
+                        style: TextStyle(
+                          color: p.textSecondary,
+                          fontSize: 13,
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Text(
+                          rows[i].$2,
+                          textAlign: TextAlign.right,
+                          style: TextStyle(
+                            color: p.textPrimary,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
           ),
-        ],
-      ),
+          actions: [
+            if ((entry['gift'] ?? '') != '')
+              AppModalAction(
+                onPressed: () =>
+                    showPointGift(ctx, entry['gift'], api: widget.api),
+                child: const Text('领取详情'),
+              ),
+            AppModalAction(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('完成'),
+            ),
+          ],
+        );
+      },
     );
   }
 

@@ -10,21 +10,98 @@ class DriveCard extends StatelessWidget {
   final String content;
   const DriveCard(this.content, {super.key});
   @override
-  Widget build(BuildContext context) => ConstrainedBox(
-    constraints: const BoxConstraints(maxWidth: 268),
-    child: JadeGlassCard(
-      child: ListTile(
-        onTap: () => push(context, _Shared(content.substring(_prefix.length))),
-        leading: gem('照片'),
-        title: const Text(
-          '全信云盘',
-          style: TextStyle(fontWeight: FontWeight.bold),
+  Widget build(BuildContext context) {
+    final p = JadeGlassPalette.of(context);
+    final skin = ShopSkin.of(context);
+    final accent = skin.spec.accent(p.isDark);
+    final accentEnd = p.isDark
+        ? skin.spec.accentEndDark
+        : skin.spec.accentEndLight;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 268),
+      child: JadeGlassCard(
+        radius: 18,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: () =>
+                push(context, _Shared(content.substring(_prefix.length))),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12),
+              child: Row(
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [accent, accentEnd],
+                      ),
+                      borderRadius: BorderRadius.circular(13),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.35),
+                        width: 0.9,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: accent.withValues(alpha: 0.28),
+                          blurRadius: 10,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: const Icon(
+                      Icons.cloud_done_rounded,
+                      color: Colors.white,
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '全信云盘',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: p.textPrimary,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '加密分享文件 · 点击查看',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: p.textSecondary,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: p.accentIcon,
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
-        subtitle: const Text('查看分享文件'),
-        trailing: const Icon(Icons.chevron_right),
       ),
-    ),
-  );
+    );
+  }
 }
 
 Future<void> shareFiles(

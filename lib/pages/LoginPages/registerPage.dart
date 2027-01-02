@@ -2,7 +2,6 @@ import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../app/theme/app_colors.dart';
 import '../../shared/widgets/jade_glass_effects.dart';
 import '../../shared/widgets/jade_glass_scaffold.dart';
 import '../../shared/widgets/user_agreement_dialog.dart';
@@ -164,32 +163,11 @@ class _RegisterPageState extends State<RegisterPage> {
                           children: [
                             Align(
                               alignment: Alignment.centerLeft,
-                              child: Container(
-                                width: 38,
-                                height: 38,
-                                decoration: BoxDecoration(
-                                  color: palette.glassCardBg,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: palette.glassCardBorder,
-                                    width: 1,
-                                  ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: palette.glassShadow,
-                                      blurRadius: 12,
-                                      offset: const Offset(0, 4),
-                                    ),
-                                  ],
-                                ),
-                                child: IconButton(
-                                  key: const Key('register_back_button'),
-                                  onPressed: _returnToLogin,
-                                  padding: EdgeInsets.zero,
-                                  iconSize: 24,
-                                  color: palette.textPrimary,
-                                  icon: const Icon(Icons.chevron_left_rounded),
-                                ),
+                              child: JadeGlassCircleButton(
+                                key: const Key('register_back_button'),
+                                icon: Icons.arrow_back_ios_new_rounded,
+                                iconSize: 17,
+                                onPressed: _returnToLogin,
                               ),
                             ),
                             const SizedBox(height: 18),
@@ -228,35 +206,18 @@ class _RegisterPageState extends State<RegisterPage> {
                               }),
                             ),
                             const SizedBox(height: 14),
-                            SizedBox(
+                            JadePrimaryButton(
+                              key: const Key('register_submit_button'),
                               height: 52,
-                              child: ElevatedButton(
-                                key: const Key('register_submit_button'),
-                                onPressed: _isRegistering ? null : _register,
-                                style: ElevatedButton.styleFrom(
-                                  elevation: 0,
-                                  backgroundColor: AppColors.primary,
-                                  foregroundColor: Colors.white,
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(18),
-                                  ),
+                              borderRadius: 18,
+                              loading: _isRegistering,
+                              onPressed: _isRegistering ? null : _register,
+                              child: const Text(
+                                '注册',
+                                style: TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w600,
                                 ),
-                                child: _isRegistering
-                                    ? const SizedBox(
-                                        width: 22,
-                                        height: 22,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2.4,
-                                          color: Colors.white,
-                                        ),
-                                      )
-                                    : const Text(
-                                        '注册',
-                                        style: TextStyle(
-                                          fontSize: 17,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
                               ),
                             ),
                             const SizedBox(height: 13),
@@ -383,28 +344,27 @@ class _RegisterBrandMark extends StatelessWidget {
     final palette = JadeGlassPalette.of(context);
     return Center(
       child: Container(
-        width: 78,
-        height: 78,
+        padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFF07C160), Color(0xFF10B981)],
-          ),
-          borderRadius: BorderRadius.circular(24),
+          color: palette.glassCardBg,
+          borderRadius: BorderRadius.circular(25),
           border: Border.all(color: palette.glassCardBorder, width: 1.5),
-          boxShadow: const [
+          boxShadow: [
             BoxShadow(
-              color: Color(0x3307C160),
+              color: palette.glassShadow,
               blurRadius: 22,
-              offset: Offset(0, 8),
+              offset: const Offset(0, 8),
             ),
           ],
         ),
-        child: const Icon(
-          Icons.chat_bubble_rounded,
-          color: Colors.white,
-          size: 38,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(21),
+          child: Image.asset(
+            'assets/images/app_icon.png',
+            width: 72,
+            height: 72,
+            fit: BoxFit.cover,
+          ),
         ),
       ),
     );
