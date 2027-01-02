@@ -177,7 +177,7 @@ void main() {
       expect(find.textContaining('400 米 · 约 6 分钟'), findsOneWidget);
       expect(queries, 2);
       Future<void> selectMode(String label) async {
-        final chip = find.widgetWithText(ChoiceChip, label).last;
+        final chip = find.byKey(ValueKey('travel_mode_$label')).last;
         await t.ensureVisible(chip);
         await t.pump();
         await t.tap(chip);
@@ -206,7 +206,10 @@ void main() {
       await tap(t, '地图路线');
       expect(queries, 6);
       expect(
-        t.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '骑行')).selected,
+        t
+            .widget<Semantics>(find.byKey(const ValueKey('travel_mode_骑行')))
+            .properties
+            .selected,
         isTrue,
       );
       await tap(t, '骑行 ▾');

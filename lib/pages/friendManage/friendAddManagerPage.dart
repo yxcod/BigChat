@@ -6,6 +6,7 @@ import '../../api/getFriendRequestsAPI.dart';
 import '../../app/theme/app_colors.dart';
 import '../../model/friendRequestModel.dart';
 import '../../model/messageModel.dart';
+import '../../shared/widgets/jade_glass_effects.dart';
 import '../../shared/widgets/jade_glass_scaffold.dart';
 import '../../shared/widgets/user_avatar.dart';
 import '../../utils/WebSocketManager.dart';
@@ -471,24 +472,14 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
       width: 68,
       child: Column(
         children: [
-          SizedBox(
-            width: 68,
+          JadePrimaryButton(
             height: 34,
-            child: ElevatedButton(
-              onPressed: () => _handleAccept(request),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF10B981),
-                foregroundColor: Colors.white,
-                elevation: 0,
-                padding: EdgeInsets.zero,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: const Text(
-                '同意',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-              ),
+            borderRadius: 12,
+            padding: EdgeInsets.zero,
+            onPressed: () => _handleAccept(request),
+            child: const Text(
+              '同意',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
             ),
           ),
           const SizedBox(height: 8),
@@ -739,7 +730,9 @@ class _FriendAddManagerPageState extends State<FriendAddManagerPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('已拒绝 ${request.nickName} 的好友申请'),
-          backgroundColor: Colors.orange,
+          backgroundColor: JadeGlassPalette.of(context).isDark
+              ? const Color(0xFFB45309)
+              : const Color(0xFFD97706),
           duration: const Duration(seconds: 2),
         ),
       );

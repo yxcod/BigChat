@@ -338,13 +338,14 @@ class _MerchantReviewsPageState extends State<MerchantReviewsPage> {
               itemBuilder: (context, index) {
                 final filter = _filters[index];
                 final selected = filter == _selectedFilter;
+                final grad = jadePrimaryGradientColors(context);
                 return DecoratedBox(
                   decoration: BoxDecoration(
                     gradient: selected
-                        ? const LinearGradient(
+                        ? LinearGradient(
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
-                            colors: [Color(0xFF07C160), Color(0xFF10B981)],
+                            colors: grad,
                           )
                         : null,
                     color: selected ? null : palette.glassCardBg,
@@ -355,7 +356,7 @@ class _MerchantReviewsPageState extends State<MerchantReviewsPage> {
                     boxShadow: [
                       BoxShadow(
                         color: selected
-                            ? const Color(0x2E07C160)
+                            ? grad.first.withValues(alpha: 0.28)
                             : palette.glassShadow,
                         blurRadius: selected ? 10 : 8,
                         offset: const Offset(0, 3),
@@ -487,7 +488,7 @@ class _MerchantReviewsPageState extends State<MerchantReviewsPage> {
       );
     }
     return RefreshIndicator(
-      color: AppColors.primary,
+      color: palette.accentIcon,
       onRefresh: _load,
       child: ListView.separated(
         key: const ValueKey('merchant_reviews_list'),

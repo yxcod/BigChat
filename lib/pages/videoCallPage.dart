@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 import 'package:flutter/material.dart';
@@ -472,7 +473,7 @@ class _VideoCallPageState extends State<VideoCallPage> {
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [
-              Colors.transparent,
+              spec.darkBg.withValues(alpha: 0),
               spec.darkBg.withValues(alpha: 0.86),
             ],
           ),
@@ -481,65 +482,85 @@ class _VideoCallPageState extends State<VideoCallPage> {
           top: false,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 16, 12, 16),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
-              decoration: BoxDecoration(
-                color: spec.deep.withValues(alpha: 0.56),
-                borderRadius: BorderRadius.circular(28),
-                border: Border.all(
-                  color: spec.highlight.withValues(alpha: 0.28),
-                  width: 1,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(28),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: spec.deep.withValues(alpha: 0.44),
+                    borderRadius: BorderRadius.circular(28),
+                    border: Border.all(
+                      color: spec.highlight.withValues(alpha: 0.30),
+                      width: 1,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.28),
+                        blurRadius: 20,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _ControlButton(
+                          icon: _agora.isLocalAudioEnabled
+                              ? Icons.mic
+                              : Icons.mic_off,
+                          label: _agora.isLocalAudioEnabled ? '静音' : '取消静音',
+                          active: !_agora.isLocalAudioEnabled,
+                          spec: spec,
+                          onTap: _agora.toggleLocalAudio,
+                        ),
+                      ),
+                      Expanded(
+                        child: _ControlButton(
+                          icon: _agora.isLocalVideoEnabled
+                              ? Icons.videocam
+                              : Icons.videocam_off,
+                          label: _agora.isLocalVideoEnabled ? '摄像头' : '开镜头',
+                          active: !_agora.isLocalVideoEnabled,
+                          spec: spec,
+                          onTap: _agora.toggleLocalVideo,
+                        ),
+                      ),
+                      Expanded(
+                        child: _ControlButton(
+                          icon: Icons.call_end,
+                          label: '挂断',
+                          destructive: true,
+                          spec: spec,
+                          onTap: _endCall,
+                        ),
+                      ),
+                      Expanded(
+                        child: _ControlButton(
+                          icon: Icons.cameraswitch_rounded,
+                          label: '翻转',
+                          spec: spec,
+                          onTap: _agora.switchCamera,
+                        ),
+                      ),
+                      Expanded(
+                        child: _ControlButton(
+                          icon: _agora.speakerEnabled
+                              ? Icons.volume_up
+                              : Icons.hearing,
+                          label: _agora.speakerEnabled ? '扬声器' : '听筒',
+                          active: _agora.speakerEnabled,
+                          spec: spec,
+                          onTap: _agora.toggleSpeaker,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.28),
-                    blurRadius: 20,
-                    offset: const Offset(0, 8),
-                  ),
-                ],
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
-                  _ControlButton(
-                    icon: _agora.isLocalAudioEnabled ? Icons.mic : Icons.mic_off,
-                    label: _agora.isLocalAudioEnabled ? '静音' : '取消静音',
-                    active: !_agora.isLocalAudioEnabled,
-                    spec: spec,
-                    onTap: _agora.toggleLocalAudio,
-                  ),
-                  _ControlButton(
-                    icon: _agora.isLocalVideoEnabled
-                        ? Icons.videocam
-                        : Icons.videocam_off,
-                    label: _agora.isLocalVideoEnabled ? '关闭摄像头' : '打开摄像头',
-                    active: !_agora.isLocalVideoEnabled,
-                    spec: spec,
-                    onTap: _agora.toggleLocalVideo,
-                  ),
-                  _ControlButton(
-                    icon: Icons.call_end,
-                    label: '挂断',
-                    destructive: true,
-                    spec: spec,
-                    onTap: _endCall,
-                  ),
-                  _ControlButton(
-                    icon: Icons.cameraswitch_rounded,
-                    label: '翻转',
-                    spec: spec,
-                    onTap: _agora.switchCamera,
-                  ),
-                  _ControlButton(
-                    icon: _agora.speakerEnabled
-                        ? Icons.volume_up
-                        : Icons.hearing,
-                    label: _agora.speakerEnabled ? '扬声器' : '听筒',
-                    active: _agora.speakerEnabled,
-                    spec: spec,
-                    onTap: _agora.toggleSpeaker,
-                  ),
-                ],
               ),
             ),
           ),
@@ -579,62 +600,59 @@ class _ControlButton extends StatelessWidget {
         : active
         ? [spec.accentLight, spec.accentEndLight]
         : null;
-    return SizedBox(
-      width: 62,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          InkResponse(
-            onTap: onTap,
-            radius: 28,
-            child: Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: gradient == null
-                    ? Colors.white.withValues(alpha: 0.16)
-                    : null,
-                gradient: gradient == null
-                    ? null
-                    : LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: gradient,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        InkResponse(
+          onTap: onTap,
+          radius: 28,
+          child: Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: gradient == null
+                  ? Colors.white.withValues(alpha: 0.16)
+                  : null,
+              gradient: gradient == null
+                  ? null
+                  : LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: gradient,
+                    ),
+              border: gradient == null
+                  ? Border.all(
+                      color: spec.highlight.withValues(alpha: 0.28),
+                      width: 0.9,
+                    )
+                  : null,
+              boxShadow: gradient == null
+                  ? null
+                  : [
+                      BoxShadow(
+                        color: gradient.first.withValues(alpha: 0.42),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
                       ),
-                border: gradient == null
-                    ? Border.all(
-                        color: spec.highlight.withValues(alpha: 0.28),
-                        width: 0.9,
-                      )
-                    : null,
-                boxShadow: gradient == null
-                    ? null
-                    : [
-                        BoxShadow(
-                          color: gradient.first.withValues(alpha: 0.42),
-                          blurRadius: 12,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-              ),
-              child: Icon(icon, color: Colors.white, size: 24),
+                    ],
             ),
+            child: Icon(icon, color: Colors.white, size: 23),
           ),
-          const SizedBox(height: 6),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 10,
-              fontWeight: FontWeight.w500,
-            ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 11,
+            fontWeight: FontWeight.w500,
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

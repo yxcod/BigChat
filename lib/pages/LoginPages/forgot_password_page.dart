@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../api/getInfoAPI.dart';
-import '../../app/theme/app_colors.dart';
 import '../../shared/widgets/jade_glass_effects.dart';
 import '../../shared/widgets/jade_glass_scaffold.dart';
 
@@ -181,32 +180,11 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                         children: [
                           Align(
                             alignment: Alignment.centerLeft,
-                            child: Container(
-                              width: 38,
-                              height: 38,
-                              decoration: BoxDecoration(
-                                color: palette.glassCardBg,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: palette.glassCardBorder,
-                                  width: 1,
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: palette.glassShadow,
-                                    blurRadius: 12,
-                                    offset: const Offset(0, 4),
-                                  ),
-                                ],
-                              ),
-                              child: IconButton(
-                                key: const Key('forgot_password_back_button'),
-                                onPressed: _submitting ? null : _close,
-                                padding: EdgeInsets.zero,
-                                iconSize: 24,
-                                color: palette.textPrimary,
-                                icon: const Icon(Icons.chevron_left_rounded),
-                              ),
+                            child: JadeGlassCircleButton(
+                              key: const Key('forgot_password_back_button'),
+                              icon: Icons.arrow_back_ios_new_rounded,
+                              iconSize: 17,
+                              onPressed: _submitting ? null : _close,
                             ),
                           ),
                           const SizedBox(height: 18),
@@ -235,49 +213,47 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
                           const SizedBox(height: 30),
                           _buildFormCard(palette),
                           const SizedBox(height: 12),
-                          Text(
-                            _requested
-                                ? '申请已提交，请联系管理员获取安全码。自首次申请起 15 分钟内有效，重复申请不会延长有效期。'
-                                : '请先申请，再联系管理员获取 4 位安全码。安全码有效期为 15 分钟。',
-                            style: TextStyle(
-                              fontSize: 13,
-                              height: 1.5,
-                              color: _requested
-                                  ? palette.accentIcon
-                                  : palette.textSecondary,
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 13,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              color: palette.softChipBg,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: palette.softChipBorder,
+                                width: 0.9,
+                              ),
+                            ),
+                            child: Text(
+                              _requested
+                                  ? '申请已提交，请联系管理员获取安全码。自首次申请起 15 分钟内有效，重复申请不会延长有效期。'
+                                  : '请先申请，再联系管理员获取 4 位安全码。安全码有效期为 15 分钟。',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                height: 1.5,
+                                color: _requested
+                                    ? palette.accentIcon
+                                    : palette.textSecondary,
+                              ),
                             ),
                           ),
-                          const SizedBox(height: 26),
-                          SizedBox(
+                          const SizedBox(height: 22),
+                          JadePrimaryButton(
+                            key: const Key('forgot_password_submit_button'),
                             height: 52,
-                            child: ElevatedButton(
-                              key: const Key('forgot_password_submit_button'),
-                              onPressed: _submitting || _requesting
-                                  ? null
-                                  : _submit,
-                              style: ElevatedButton.styleFrom(
-                                elevation: 0,
-                                backgroundColor: AppColors.primary,
-                                foregroundColor: Colors.white,
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(18),
-                                ),
+                            borderRadius: 18,
+                            loading: _submitting,
+                            onPressed: _submitting || _requesting
+                                ? null
+                                : _submit,
+                            child: const Text(
+                              '确认修改',
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w600,
                               ),
-                              child: _submitting
-                                  ? const SizedBox.square(
-                                      dimension: 22,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2.4,
-                                        color: Colors.white,
-                                      ),
-                                    )
-                                  : const Text(
-                                      '确认修改',
-                                      style: TextStyle(
-                                        fontSize: 17,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
                             ),
                           ),
                           const SizedBox(height: 14),
@@ -360,18 +336,43 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
             controller: _securityCodeController,
             label: '安全码',
             hint: '4位数字',
-            suffix: TextButton(
-              key: const Key('request_recovery_code'),
-              style: TextButton.styleFrom(
-                foregroundColor: palette.accentIcon,
-              ),
-              onPressed: _requesting || _submitting ? null : _getCode,
-              child: Text(
-                _requesting
-                    ? '申请中…'
-                    : _requested
-                    ? '重新获取'
-                    : '获取安全码',
+            suffix: Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: TextButton(
+                key: const Key('request_recovery_code'),
+                style: TextButton.styleFrom(
+                  foregroundColor: _requested
+                      ? palette.textSecondary
+                      : palette.accentIcon,
+                  backgroundColor: _requested
+                      ? palette.divider.withValues(alpha: 0.55)
+                      : palette.softChipBg,
+                  side: BorderSide(
+                    color: _requested
+                        ? palette.divider
+                        : palette.accentIcon.withValues(alpha: 0.34),
+                    width: 1,
+                  ),
+                  shape: const StadiumBorder(),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  minimumSize: const Size(0, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                onPressed: _requesting || _submitting ? null : _getCode,
+                child: Text(
+                  _requesting
+                      ? '申请中…'
+                      : _requested
+                      ? '重新获取'
+                      : '获取安全码',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
             ),
             icon: Icons.verified_user_outlined,
@@ -420,28 +421,27 @@ class _RecoveryBrandMark extends StatelessWidget {
     final palette = JadeGlassPalette.of(context);
     return Center(
       child: Container(
-        width: 78,
-        height: 78,
+        padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFF07C160), Color(0xFF10B981)],
-          ),
-          borderRadius: BorderRadius.circular(24),
+          color: palette.glassCardBg,
+          borderRadius: BorderRadius.circular(25),
           border: Border.all(color: palette.glassCardBorder, width: 1.5),
-          boxShadow: const [
+          boxShadow: [
             BoxShadow(
-              color: Color(0x3307C160),
+              color: palette.glassShadow,
               blurRadius: 22,
-              offset: Offset(0, 8),
+              offset: const Offset(0, 8),
             ),
           ],
         ),
-        child: const Icon(
-          Icons.lock_reset_rounded,
-          color: Colors.white,
-          size: 42,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(21),
+          child: Image.asset(
+            'assets/images/app_icon.png',
+            width: 72,
+            height: 72,
+            fit: BoxFit.cover,
+          ),
         ),
       ),
     );

@@ -126,25 +126,67 @@ class _GroupMembersPageState extends State<GroupMembersPage> {
     final action = await showAppMenu<_MemberAction>(
       context: context,
       title: '成员管理',
-      items: (sheetContext) => [
-        if (canChangeRole)
-          ListTile(
-            leading: const Icon(Icons.admin_panel_settings_outlined),
-            title: Text(promote ? '设为管理员' : '取消管理员'),
-            onTap: () => Navigator.pop(sheetContext, _MemberAction.changeRole),
-          ),
-        if (canMute)
-          ListTile(
-            leading: const Icon(Icons.volume_off_outlined),
-            title: Text(
-              member.isMuted ? '取消禁言' : '禁言',
-              style: TextStyle(
-                color: member.isMuted ? Colors.green : Colors.red,
+      items: (sheetContext) {
+        final palette = JadeGlassPalette.of(sheetContext);
+        final muteColor = member.isMuted
+            ? palette.accentIcon
+            : palette.dangerFg;
+        final muteBg = member.isMuted
+            ? palette.emeraldTileBg
+            : palette.dangerTileBg;
+        return [
+          if (canChangeRole)
+            ListTile(
+              leading: JadeGlassIconBox(
+                icon: Icons.admin_panel_settings_outlined,
+                background: palette.emeraldTileBg,
+                color: palette.accentIcon,
+                size: 36,
+                iconSize: 19,
+                radius: 11,
               ),
+              title: Text(
+                promote ? '设为管理员' : '取消管理员',
+                style: TextStyle(
+                  color: palette.textPrimary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              trailing: Icon(
+                Icons.chevron_right_rounded,
+                size: 19,
+                color: palette.textSecondary,
+              ),
+              onTap: () => Navigator.pop(sheetContext, _MemberAction.changeRole),
             ),
-            onTap: () => Navigator.pop(sheetContext, _MemberAction.toggleMute),
-          ),
-      ],
+          if (canMute)
+            ListTile(
+              leading: JadeGlassIconBox(
+                icon: member.isMuted
+                    ? Icons.volume_up_outlined
+                    : Icons.volume_off_outlined,
+                background: muteBg,
+                color: muteColor,
+                size: 36,
+                iconSize: 19,
+                radius: 11,
+              ),
+              title: Text(
+                member.isMuted ? '取消禁言' : '禁言',
+                style: TextStyle(
+                  color: muteColor,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              trailing: Icon(
+                Icons.chevron_right_rounded,
+                size: 19,
+                color: muteColor.withValues(alpha: 0.65),
+              ),
+              onTap: () => Navigator.pop(sheetContext, _MemberAction.toggleMute),
+            ),
+        ];
+      },
     );
     if (action == null) return;
 

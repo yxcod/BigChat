@@ -1328,7 +1328,7 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
                 ),
                 value: _groupMuted,
                 activeThumbColor: Colors.white,
-                activeTrackColor: const Color(0xFF10B981),
+                activeTrackColor: palette.accentIcon,
                 inactiveThumbColor: Colors.white,
                 inactiveTrackColor: palette.isDark
                     ? const Color(0xFF283C34)

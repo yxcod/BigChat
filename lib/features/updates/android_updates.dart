@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../shared/widgets/app_modal.dart';
+import '../../shared/widgets/jade_glass_effects.dart';
+import '../../shared/widgets/jade_glass_scaffold.dart';
 import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -87,34 +89,89 @@ class AndroidUpdates {
           await showAppSheet<void>(
             useRootNavigator: true,
             context: context,
-            builder: (ctx) => AppSheet(
-              title: const Text('版本记录'),
-              list: SliverList.separated(
-                itemCount: releases.length,
-                separatorBuilder: (_, _) => const Divider(height: 28),
-                itemBuilder: (_, index) {
-                  final r = releases[index];
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${r.version} (${r.code})${current == r.code ? " · 当前版本" : ""}',
-                        style: Theme.of(ctx).textTheme.titleMedium,
-                      ),
-                      Text(r.date, style: Theme.of(ctx).textTheme.bodySmall),
-                      const SizedBox(height: 8),
-                      for (final line in r.changes) _ChangeLine(line),
-                    ],
-                  );
-                },
-              ),
-              actions: [
-                AppModalAction(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('关闭'),
+            builder: (ctx) {
+              final palette = JadeGlassPalette.of(ctx);
+              return AppSheet(
+                title: const Text('版本记录'),
+                list: SliverList.separated(
+                  itemCount: releases.length,
+                  separatorBuilder: (_, _) =>
+                      Divider(height: 24, color: palette.divider),
+                  itemBuilder: (_, index) {
+                    final r = releases[index];
+                    final isCurrent = current == r.code;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: palette.softChipBg,
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: palette.softChipBorder,
+                                  width: 0.9,
+                                ),
+                              ),
+                              child: Text(
+                                'v${r.version} (${r.code})',
+                                style: TextStyle(
+                                  color: palette.accentIcon,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            if (isCurrent) ...[
+                              const SizedBox(width: 7),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: palette.emeraldTileBg,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  '当前版本',
+                                  style: TextStyle(
+                                    color: palette.accentIcon,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                            const Spacer(),
+                            Text(
+                              r.date,
+                              style: TextStyle(
+                                color: palette.textSecondary,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        for (final line in r.changes) _ChangeLine(line),
+                      ],
+                    );
+                  },
                 ),
-              ],
-            ),
+                actions: [
+                  AppModalAction(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('关闭'),
+                  ),
+                ],
+              );
+            },
           );
         } else {
           await showAppSheet<void>(
@@ -240,40 +297,187 @@ class _UpgradeState extends State<_Upgrade> {
   String mb(int n) => (n / 1000000).toStringAsFixed(2);
   @override
   Widget build(BuildContext context) {
+    final palette = JadeGlassPalette.of(context);
+    final grad = jadePrimaryGradientColors(context);
     final progress = (received / total).clamp(0.0, 1.0);
+    final indeterminate = running && stage != '正在下载更新包';
+    final percentText = '${(progress * 100).floor()}%';
+
     return AppSheet(
-      title: Text('全信 ${r.version}'),
+      title: Row(
+        children: [
+          const Expanded(child: Text('发现新版本')),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: palette.softChipBg,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: palette.softChipBorder, width: 0.9),
+            ),
+            child: Text(
+              'v${r.version}',
+              style: TextStyle(
+                color: palette.accentIcon,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ],
+      ),
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
             '${r.date}  ·  完整安装包 ${mb(r.size)} MB',
-            style: Theme.of(context).textTheme.bodySmall,
+            style: TextStyle(color: palette.textSecondary, fontSize: 12.5),
           ),
-          if (patch != null)
-            Text(
-              '增量更新 ${mb(total)} MB · 节省 ${((1 - total / r.size) * 100).toStringAsFixed(1)}% 流量',
-              style: TextStyle(color: Theme.of(context).colorScheme.primary),
-            ),
-          if (widget.urgent) const Text('当前版本已停止支持，建议立即更新。'),
-          const SizedBox(height: 16),
-          for (final line in r.changes) _ChangeLine(line),
-          if (running || received > 0) ...[
-            const SizedBox(height: 18),
-            LinearProgressIndicator(
-              value: running && stage != '正在下载更新包' ? null : progress,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              ready
-                  ? '准备安装'
-                  : running && stage != '正在下载更新包'
-                  ? stage
-                  : '${running ? '正在下载更新包 ' : ''}${mb(received)} / ${mb(total)} MB · ${(progress * 100).floor()}%',
+          if (patch != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: palette.softChipBg,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: palette.softChipBorder, width: 0.9),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(colors: grad),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.bolt_rounded,
+                      color: Colors.white,
+                      size: 18,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      '增量更新 ${mb(total)} MB · 节省 ${((1 - total / r.size) * 100).toStringAsFixed(1)}% 流量',
+                      style: TextStyle(
+                        color: palette.accentIcon,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
-          if (hint.isNotEmpty) Text(hint),
+          if (widget.urgent) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+              decoration: BoxDecoration(
+                color: palette.dangerTileBg,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                '当前版本已停止支持，建议立即更新。',
+                style: TextStyle(
+                  color: palette.dangerFg,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 14),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(12, 11, 12, 6),
+            decoration: BoxDecoration(
+              color: palette.isDark
+                  ? Colors.white.withValues(alpha: 0.05)
+                  : Colors.black.withValues(alpha: 0.03),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: palette.divider, width: 0.8),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final line in r.changes) _ChangeLine(line),
+              ],
+            ),
+          ),
+          if (running || received > 0) ...[
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    ready
+                        ? '准备安装'
+                        : indeterminate
+                        ? stage
+                        : '${running ? '正在下载更新包 ' : ''}${mb(received)} / ${mb(total)} MB',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                if (!indeterminate) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    percentText,
+                    style: TextStyle(
+                      color: palette.accentIcon,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: SizedBox(
+                height: 8,
+                child: indeterminate
+                    ? LinearProgressIndicator(
+                        color: grad.first,
+                        backgroundColor: palette.divider,
+                      )
+                    : Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          ColoredBox(color: palette.divider),
+                          FractionallySizedBox(
+                            alignment: Alignment.centerLeft,
+                            widthFactor: progress,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(colors: grad),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+              ),
+            ),
+          ],
+          if (hint.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              hint,
+              style: TextStyle(color: palette.dangerFg, fontSize: 12.5),
+            ),
+          ],
         ],
       ),
       actions: [

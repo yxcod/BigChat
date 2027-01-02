@@ -159,16 +159,82 @@ class _DetailState extends State<_Detail> {
       if (!mounted) return;
       await _push(
         context,
-        JadeGlassPageScaffold(
-          title: '打卡照片',
-          body: Center(
-            child: InteractiveViewer(
-              maxScale: 5,
-              child: Image.memory(
-                base64Decode(r['photo']),
-                errorBuilder: (_, _, _) => const Text('照片无法显示'),
+        Scaffold(
+          backgroundColor: const Color(0xFF0A0D12),
+          body: Stack(
+            children: [
+              Positioned.fill(
+                child: InteractiveViewer(
+                  maxScale: 5,
+                  child: Center(
+                    child: Image.memory(
+                      base64Decode(r['photo']),
+                      errorBuilder: (_, _, _) => const Text(
+                        '照片无法显示',
+                        style: TextStyle(color: Colors.white70),
+                      ),
+                    ),
+                  ),
+                ),
               ),
-            ),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: SafeArea(
+                  bottom: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.14),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.24),
+                            ),
+                          ),
+                          child: IconButton(
+                            onPressed: () => Navigator.pop(context),
+                            padding: EdgeInsets.zero,
+                            icon: const Icon(
+                              Icons.arrow_back_ios_new_rounded,
+                              size: 17,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.20),
+                            ),
+                          ),
+                          child: const Text(
+                            '打卡照片',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       );
@@ -178,27 +244,77 @@ class _DetailState extends State<_Detail> {
   }
 
   Future<void> shift() async {
+    const options = [
+      ('半小时', '轻度微调', 30),
+      ('1 小时', '堵车 / 等位', 60),
+      ('1 天', '改日再行', 1440),
+      ('1 周', '下周顺延', 10080),
+    ];
     final minutes = await showAppSheet<int>(
       context: context,
-      builder: (ctx) => AppSheet(
-        title: const Text('顺延后续节点'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _small(ctx, '统一调整所有尚未到期的截止时间，已到期的节点保持不变。'),
-            for (final item in {
-              '半小时': 30,
-              '1 小时': 60,
-              '1 天': 1440,
-              '1 周': 10080,
-            }.entries)
-              ListTile(
-                title: Text(item.key),
-                onTap: () => Navigator.pop(ctx, item.value),
+      builder: (ctx) {
+        final p = _p(ctx);
+        return AppSheet(
+          title: const Text('顺延后续节点'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _small(ctx, '统一调整所有尚未到期的截止时间，已到期的节点保持不变。'),
+              const SizedBox(height: 14),
+              GridView.count(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                crossAxisCount: 2,
+                crossAxisSpacing: 10,
+                mainAxisSpacing: 10,
+                childAspectRatio: 2.15,
+                children: [
+                  for (final (label, hint, value) in options)
+                    Material(
+                      color: p.softChipBg,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        side: BorderSide(color: p.softChipBorder, width: 1),
+                      ),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () => Navigator.pop(ctx, value),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                label,
+                                style: TextStyle(
+                                  color: p.accentIcon,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                hint,
+                                style: TextStyle(
+                                  color: p.textSecondary,
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
-          ],
-        ),
-      ),
+            ],
+          ),
+        );
+      },
     );
     if (minutes != null) await change('shift', {'minutes': minutes});
   }

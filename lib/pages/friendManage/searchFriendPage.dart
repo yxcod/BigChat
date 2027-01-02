@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../api/getInfoAPI.dart';
 import '../../model/userInfoModel.dart';
+import '../../shared/widgets/jade_glass_effects.dart';
 import '../../shared/widgets/jade_glass_scaffold.dart';
 import '../../shared/widgets/user_avatar.dart';
 import '../../utils/gloabl.dart';
@@ -205,7 +206,7 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
               onPressed: _isLoading ? null : _performSearch,
               style: FilledButton.styleFrom(
                 backgroundColor: canSearch
-                    ? const Color(0xFF10B981)
+                    ? jadePrimaryAccent(context)
                     : idleFill,
                 foregroundColor: canSearch ? Colors.white : idleText,
                 disabledBackgroundColor: idleFill,
@@ -283,8 +284,8 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
                     right: 0,
                     child: DecoratedBox(
                       decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF07C160), Color(0xFF10B981)],
+                        gradient: LinearGradient(
+                          colors: jadePrimaryGradientColors(context),
                         ),
                         shape: BoxShape.circle,
                         border: Border.all(width: 2.5, color: palette.pageBg),
@@ -477,7 +478,7 @@ class _SearchFriendPageState extends State<SearchFriendPage> {
         ),
         onPressed: _isAddedFriend ? null : _navigateToAddFriend,
         style: FilledButton.styleFrom(
-          backgroundColor: const Color(0xFF10B981),
+          backgroundColor: jadePrimaryAccent(context),
           foregroundColor: Colors.white,
           disabledBackgroundColor: palette.slateTileBg,
           disabledForegroundColor: palette.textSecondary,
