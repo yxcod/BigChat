@@ -1,0 +1,205 @@
+import 'dart:io';
+import 'package:flutter_base/pages/mainPages/main_glass_navigation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_base/app/theme/app_theme.dart';
+import 'package:flutter_base/features/star_shop/skin.dart';
+import 'package:flutter_base/features/square/square.dart';
+import 'package:flutter_base/utils/gloabl.dart';
+import 'package:flutter_base/utils/storageUtil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const capture = bool.fromEnvironment('SQUARE_PREVIEW');
+  final calls = <Sq>[];
+  final author = {
+    'name': '山野来信',
+    'user': 'river',
+    'avatar': '',
+    'follow': '',
+    'verified': '',
+  };
+  final post = <String, dynamic>{
+    'author': author,
+    'id': 1,
+    'body': '沿着海岸线走到日落，今天的风里有橘子汽水的味道。你们最喜欢在哪儿看日落？',
+    'category': '旅行',
+    'city': '深圳',
+    'stamp': 1798792500000,
+    'tags': ['日落收集计划', '海边散步'],
+    'liked': '',
+    'saved': '',
+    'likes': 32,
+    'comments': 6,
+    'shares': 2,
+    'allowComment': true,
+    'allowShare': true,
+    'options': ['海边', '山顶', '家里的阳台'],
+    'until': 2099999999999,
+    'votes': {'0': 18, '1': 5},
+  };
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
+    await StorageUtil.init();
+    if (capture) {
+      final font = FontLoader('SquareTest')
+        ..addFont(
+          File(
+            '/System/Library/Fonts/STHeiti Light.ttc',
+          ).readAsBytes().then((b) => ByteData.sublistView(b)),
+        );
+      await font.load();
+      final icons = FontLoader('MaterialIcons')
+        ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
+      await icons.load();
+    }
+  });
+  setUp(() {
+    GlobalUtil().userName = 'alice';
+    calls.clear();
+    squareRequestOverride = (b) async {
+      calls.add(b);
+      return {
+        'code': 100,
+        'images': 9,
+        'categories': ['游戏', '摄影', '旅行'],
+        'filters': [],
+        'prefs': {'ready': true},
+        'unread': 2,
+        'topics': ['日落收集计划', '城市漫游', '游戏攻略'],
+        'item': post,
+        'rows': switch (b['op']) {
+          'feed' => [post],
+          'inbox' => [
+            {
+              'author': author,
+              'type': '更新',
+              'stamp': 1798792500000,
+              'id': 9,
+              'post': 1,
+              'read': false,
+            },
+          ],
+          _ => [],
+        },
+      };
+    };
+  });
+  tearDown(() {
+    squareRequestOverride = null;
+    squareUnread.value = 0;
+  });
+  Future<void> host(WidgetTester t, int i, Widget page) async {
+    t.view.physicalSize = capture ? const Size(390, 844) : const Size(320, 690);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    var theme = ShopSkin(
+      List.filled(5, i),
+    ).apply(i.isEven ? AppTheme.dark : AppTheme.light);
+    if (capture) {
+      theme = theme.copyWith(
+        textTheme: theme.textTheme.apply(fontFamily: 'SquareTest'),
+      );
+    }
+    await t.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: theme,
+        builder: (c, w) => MediaQuery(
+          data: MediaQuery.of(c).copyWith(
+            textScaler: TextScaler.linear(i == 0 && !capture ? 1.35 : 1),
+          ),
+          child: w!,
+        ),
+        home: Scaffold(
+          extendBody: true,
+          bottomNavigationBar: capture
+              ? MainGlassNavigation(
+                  currentIndex: 2,
+                  unreadCount: 0,
+                  hasNewMoments: false,
+                  onSelected: (_) {},
+                )
+              : null,
+          body: page,
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+  }
+
+  for (int i = 0; i < 8; i++) {
+    testWidgets('套装 $i 推荐、投票、关注、发帖及键盘', (t) async {
+      await host(t, i, const SquarePage());
+      expect(find.text('山野来信'), findsOneWidget);
+      if (capture && (i == 0 || i == 3)) {
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('/tmp/square-$i.png'),
+        );
+      }
+      await t.tap(find.text('+ 关注'));
+      await t.pumpAndSettle();
+      expect(
+        calls.any((e) => e['kind'] == 'follow' && e['target'] == 'river'),
+        isTrue,
+      );
+      await t.ensureVisible(find.text('山顶'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('山顶'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('投票'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('投票'));
+      await t.pumpAndSettle();
+      expect(calls.any((e) => e['kind'] == 'vote'), isTrue);
+      await t.drag(find.byType(ListView).first, const Offset(0, 1100));
+      await t.pumpAndSettle();
+      await t.tap(find.text('发帖'));
+      await t.pumpAndSettle();
+      expect(find.text('发布帖子'), findsOneWidget);
+      t.view.viewInsets = const FakeViewPadding(bottom: 250);
+      await t.enterText(find.byType(TextField).first, '周末出发');
+      await t.pumpAndSettle();
+      t.view.resetViewInsets();
+      await t.pumpAndSettle();
+      await t.tap(find.text('发布'));
+      await t.pumpAndSettle();
+      expect(
+        calls.any((e) => e['op'] == 'publish' && e['body'] == '周末出发'),
+        isTrue,
+      );
+      expect(t.takeException(), isNull);
+    });
+  }
+  testWidgets('消息中心阅读后进入详情', (t) async {
+    await host(t, 1, const SquareInbox());
+    await t.tap(find.textContaining('发布了新帖子'));
+    await t.pumpAndSettle();
+    expect(calls.any((e) => e['op'] == 'read' && e['id'] == 9), isTrue);
+    expect(find.text('帖子详情'), findsOneWidget);
+  });
+  testWidgets('首次选择兴趣并保存偏好', (t) async {
+    final normal = squareRequestOverride!;
+    bool first = true;
+    squareRequestOverride = (b) async {
+      final r = await normal(b);
+      if (b['op'] == 'init' && first) {
+        first = false;
+        r['prefs'] = {};
+      }
+      return r;
+    };
+    await host(t, 1, const SquarePage());
+    await t.tap(find.text('摄影'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('开启探索'));
+    await t.pumpAndSettle();
+    expect(
+      calls.any((b) => b['op'] == 'prefs' && b['chosen'].contains('摄影')),
+      isTrue,
+    );
+  });
+}

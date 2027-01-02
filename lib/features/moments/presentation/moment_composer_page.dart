@@ -1,3 +1,4 @@
+import '../../square/square.dart';
 import 'package:flutter_base/core/network/media_capacity.dart';
 import 'dart:io';
 
@@ -43,6 +44,7 @@ class _MomentComposerPageState extends State<MomentComposerPage> {
   MomentVisibility _visibility = MomentVisibility.public;
   String? _location;
   bool _isPublishing = false;
+  bool _alsoSquare = false;
   double _publishProgress = 0;
   String _publishStatus = '';
 
@@ -170,6 +172,18 @@ class _MomentComposerPageState extends State<MomentComposerPage> {
           location: _location,
         ),
       );
+      if (mounted && _alsoSquare) {
+        await Navigator.push<bool>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => SquareComposer(
+              initial: _contentController.text,
+              paths: List.of(_mediaPaths),
+              video: _mediaPaths.any(isVideoPath),
+            ),
+          ),
+        );
+      }
       if (mounted) Navigator.of(context).pop(true);
     } catch (error) {
       if (!mounted) return;
@@ -467,6 +481,15 @@ class _MomentComposerPageState extends State<MomentComposerPage> {
                       ],
                     ),
                     onTap: _chooseVisibility,
+                  ),
+                  SwitchListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                    title: const Text('同时发布到星广场'),
+                    subtitle: const Text('动态发布后单独确认，广场内容可被陌生人看到'),
+                    value: _alsoSquare,
+                    onChanged: _isPublishing
+                        ? null
+                        : (v) => setState(() => _alsoSquare = v),
                   ),
                 ],
               ),

@@ -9,7 +9,7 @@ import '../../app/theme/android_display_polish.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_theme_context.dart';
 
-const _labels = ['聊天', '好友', '我的'];
+const _labels = ['聊天', '好友', '星广场', '我的'];
 
 class MainGlassNavigation extends StatefulWidget {
   const MainGlassNavigation({
@@ -17,12 +17,14 @@ class MainGlassNavigation extends StatefulWidget {
     required this.currentIndex,
     required this.unreadCount,
     required this.hasNewMoments,
+    this.squareUnread = 0,
     required this.onSelected,
-  }) : assert(currentIndex >= 0 && currentIndex < 3);
+  }) : assert(currentIndex >= 0 && currentIndex < 4);
 
   final int currentIndex;
   final int unreadCount;
   final bool hasNewMoments;
+  final int squareUnread;
   final ValueChanged<int> onSelected;
 
   @override
@@ -67,7 +69,7 @@ class _MainGlassNavigationState extends State<MainGlassNavigation>
   void _drag(double position) {
     _dragging = true;
     _motion.value = 1;
-    setState(() => _from = _to = position.clamp(0.0, 2.0));
+    setState(() => _from = _to = position.clamp(0.0, 3.0));
   }
 
   void _release({bool cancel = false}) {
@@ -152,7 +154,7 @@ class _MainGlassNavigationState extends State<MainGlassNavigation>
                       final step = constraints.maxWidth / _labels.length;
                       void track(Offset position) {
                         final x = position.dx / step - .5;
-                        _drag(rtl ? 2 - x : x);
+                        _drag(rtl ? 3 - x : x);
                       }
 
                       // 已赢得手势的拖动被系统中断时，Flutter 仍可能派发 dragEnd。
@@ -203,8 +205,12 @@ class _MainGlassNavigationState extends State<MainGlassNavigation>
 
   Widget _tab(BuildContext context, int index) {
     final selected = index == widget.currentIndex;
-    final count = index == 0 ? widget.unreadCount : 0;
-    final dot = index == 2 && widget.hasNewMoments;
+    final count = index == 0
+        ? widget.unreadCount
+        : index == 2
+        ? widget.squareUnread
+        : 0;
+    final dot = index == 3 && widget.hasNewMoments;
     final color = selected && ShopSkin.of(context).suite != 0
         ? Theme.of(context).colorScheme.primary
         : selected
@@ -236,11 +242,20 @@ class _MainGlassNavigationState extends State<MainGlassNavigation>
               clipBehavior: Clip.none,
               alignment: Alignment.center,
               children: [
-                if (ShopSkin.of(context).suite != 0)
+                if (index == 2)
+                  Icon(
+                    selected
+                        ? Icons.auto_awesome_rounded
+                        : Icons.auto_awesome_outlined,
+                    size: 25,
+                    color: color,
+                  )
+                else if (ShopSkin.of(context).suite != 0)
                   ShopThemedIcon(
                     kind: const [
                       ShopThemedIconKind.chat,
                       ShopThemedIconKind.friends,
+                      ShopThemedIconKind.profile,
                       ShopThemedIconKind.profile,
                     ][index],
                     fallback: Icons.circle,
@@ -255,12 +270,14 @@ class _MainGlassNavigationState extends State<MainGlassNavigation>
                   ),
                 if (count > 0 || dot)
                   Positioned(
-                    left: 22,
+                    left: dot ? 22 : 14,
                     top: -4,
                     child: Container(
                       key: ValueKey(
                         dot
                             ? 'main_moment_unread_dot'
+                            : index == 2
+                            ? 'square_unread_badge'
                             : 'main_chat_unread_badge',
                       ),
                       constraints: BoxConstraints(minWidth: dot ? 10 : 20),
@@ -338,7 +355,7 @@ class _LensPainter extends CustomPainter {
     final step = size.width / _labels.length;
     final t = motion.value;
     Offset center(double value) =>
-        Offset(((rtl ? 2 - value : value) + .5) * step, size.height / 2);
+        Offset(((rtl ? 3 - value : value) + .5) * step, size.height / 2);
     final mid = center(position(from, to, t));
     final width = step - 10;
     const height = 58.0;
@@ -411,9 +428,8 @@ class _LensPainter extends CustomPainter {
       if (phase <= 0 || phase >= 1) return;
       stroke
         ..strokeWidth = 2.2 - phase * 1.7
-        ..color = (suite != 0 ? spec.accentLight : AppColors.primary).withValues(
-          alpha: math.sin(phase * math.pi) * .60,
-        );
+        ..color = (suite != 0 ? spec.accentLight : AppColors.primary)
+            .withValues(alpha: math.sin(phase * math.pi) * .60);
       canvas.drawOval(
         Rect.fromCenter(
           center: center(at),
@@ -430,7 +446,11 @@ class _LensPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_LensPainter old) =>
-      old.from != from || old.to != to || old.dark != dark || old.rtl != rtl || old.suite != suite;
+      old.from != from ||
+      old.to != to ||
+      old.dark != dark ||
+      old.rtl != rtl ||
+      old.suite != suite;
 }
 
 class _TabGlyph extends CustomPainter {

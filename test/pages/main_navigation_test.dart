@@ -28,6 +28,17 @@ void main() {
       .widget<MainGlassNavigation>(find.byType(MainGlassNavigation))
       .currentIndex;
 
+  testWidgets('点击第三栏可打开星广场并返回聊天', (tester) async {
+    await open(tester);
+    await tester.tap(tab(2));
+    await tester.pumpAndSettle();
+    expect(selected(tester), 2);
+    expect(find.text('推荐'), findsOneWidget);
+    await tester.tap(tab(0));
+    await tester.pumpAndSettle();
+    expect(selected(tester), 0);
+  });
+
   testWidgets('应用重新进入前台时保留当前导航模块', (tester) async {
     await open(tester);
     expect(selected(tester), 0);
@@ -51,9 +62,9 @@ void main() {
     await open(tester);
     await tester.enterText(find.byType(TextField), '搜索词');
     await tester.pump();
-    await tester.tap(tab(2));
+    await tester.tap(tab(3));
     await tester.pump();
-    expect(selected(tester), 2);
+    expect(selected(tester), 3);
     expect(find.byKey(const ValueKey('profile_summary_card')), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 175));
     await tester.tap(tab(1));
@@ -69,16 +80,16 @@ void main() {
       isFalse,
     );
 
-    await tester.dragFrom(tester.getCenter(tab(0)), const Offset(240, 0));
+    await tester.dragFrom(tester.getCenter(tab(0)), const Offset(310, 0));
     await tester.pumpAndSettle();
-    expect(selected(tester), 2);
-    final drag = await tester.startGesture(tester.getCenter(tab(2)));
+    expect(selected(tester), 3);
+    final drag = await tester.startGesture(tester.getCenter(tab(3)));
     await drag.moveBy(const Offset(-40, 0));
     await drag.moveBy(const Offset(-150, 0));
     await tester.pump();
     await drag.cancel();
     await tester.pumpAndSettle();
-    expect(selected(tester), 2);
+    expect(selected(tester), 3);
   });
 
   testWidgets('底部安全区、键盘和我的页面最后一行', (tester) async {
@@ -93,7 +104,7 @@ void main() {
     tester.view.viewInsets = FakeViewPadding.zero;
     await tester.pumpAndSettle();
     expect(find.text('保留'), findsOneWidget);
-    await tester.tap(tab(2));
+    await tester.tap(tab(3));
     await tester.pumpAndSettle();
     await tester.drag(find.byType(ListView), const Offset(0, -600));
     await tester.pumpAndSettle();
@@ -222,9 +233,9 @@ void main() {
     final before = [tester.getRect(count), tester.getRect(dot)];
     expect(before[0].right, lessThan(tester.getTopRight(tab(0)).dx));
     expect(before[1].size, const Size.square(10));
-    await tester.tap(tab(2));
+    await tester.tap(tab(3));
     await tester.pump();
-    expect(index, 2);
+    expect(index, 3);
     expect([tester.getRect(count), tester.getRect(dot)], before);
     expect(tester.binding.transientCallbackCount, 0);
     expect(tester.takeException(), isNull);

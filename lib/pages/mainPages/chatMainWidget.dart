@@ -1,3 +1,4 @@
+import '../../features/square/square.dart';
 import 'package:flutter_base/features/star_shop/shop.dart';
 import 'package:flutter_base/features/spark/spark_store.dart';
 import 'dart:async';
@@ -29,6 +30,7 @@ class _BigchatMainPageState extends State<BigchatMainPage>
   final List<Friend> _friends = [];
   final List<Chat> _chats = [];
 
+  Timer? _squareTimer;
   int _currentIndex = 0;
   int _totalUnreadCount = 0;
   bool _wasBackgrounded = false;
@@ -53,6 +55,13 @@ class _BigchatMainPageState extends State<BigchatMainPage>
     }
     WidgetsBinding.instance.addObserver(this);
     _momentNotificationCenter.addListener(_handleMomentNotificationChanged);
+    squareUnread.addListener(_handleMomentNotificationChanged);
+    if (widget.autoRefresh) {
+      _squareTimer = Timer.periodic(const Duration(minutes: 1), (_) {
+        if (!_wasBackgrounded) refreshSquareBadge();
+      });
+      refreshSquareBadge();
+    }
     _pages = [
       Chatpage(
         chatList: _chats,
@@ -60,6 +69,7 @@ class _BigchatMainPageState extends State<BigchatMainPage>
         autoRefresh: widget.autoRefresh,
       ),
       Friendspage(friendListDate: _friends, autoRefresh: widget.autoRefresh),
+      const SizedBox.shrink(),
       const ProfilePage(),
     ];
 
@@ -80,6 +90,8 @@ class _BigchatMainPageState extends State<BigchatMainPage>
 
   @override
   void dispose() {
+    _squareTimer?.cancel();
+    squareUnread.removeListener(_handleMomentNotificationChanged);
     _historyConnection?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _momentNotificationCenter.removeListener(_handleMomentNotificationChanged);
@@ -100,6 +112,7 @@ class _BigchatMainPageState extends State<BigchatMainPage>
     if (state == AppLifecycleState.resumed && _wasBackgrounded) {
       _wasBackgrounded = false;
       if (widget.autoRefresh) {
+        refreshSquareBadge();
         unawaited(Wardrobe.sync());
         unawaited(SparkStore.instance.syncAll());
         unawaited(_fetchUnreadMessages());
@@ -174,10 +187,12 @@ class _BigchatMainPageState extends State<BigchatMainPage>
         offstage: MediaQuery.viewInsetsOf(context).bottom > 0,
         child: MainGlassNavigation(
           currentIndex: _currentIndex,
+          squareUnread: squareUnread.value,
           unreadCount: _totalUnreadCount,
           hasNewMoments: _momentNotificationCenter.hasUnread,
           onSelected: (index) {
             FocusManager.instance.primaryFocus?.unfocus();
+            if (index == 2) _pages[2] = const SquarePage();
             GlobalUtil().isOnChatTab = index == 0;
             if (_currentIndex != index) setState(() => _currentIndex = index);
           },
