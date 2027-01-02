@@ -603,19 +603,84 @@ void main() {
   });
 
   testWidgets('我的广场 Bento 弹窗与通知矩阵在窄屏下无溢出', (t) async {
-    await host(t, 0, const SquarePage());
-    await t.tap(find.byTooltip('我的广场'));
-    await t.pumpAndSettle();
-    expect(find.text('我的主页'), findsOneWidget);
-    expect(find.text('收藏夹'), findsOneWidget);
-    expect(find.text('浏览历史'), findsOneWidget);
-    expect(find.text('草稿箱'), findsOneWidget);
-    expect(find.text('通知设置'), findsOneWidget);
-    await t.tap(find.text('通知设置'));
-    await t.pumpAndSettle();
-    expect(find.text('提醒类别'), findsOneWidget);
-    expect(find.text('站内'), findsOneWidget);
-    expect(find.text('推送'), findsOneWidget);
-    expect(t.takeException(), isNull);
+    for (final s in const [0, 2, 4, 7]) {
+      await t.pumpWidget(const SizedBox.shrink());
+      await host(t, s, const SquarePage());
+      await t.tap(find.byTooltip('我的广场'));
+      await t.pumpAndSettle();
+      expect(find.text('我的主页'), findsOneWidget);
+      expect(find.text('收藏夹'), findsOneWidget);
+      expect(find.text('浏览历史'), findsOneWidget);
+      expect(find.text('草稿箱'), findsOneWidget);
+      expect(find.text('通知设置'), findsOneWidget);
+      if (capture && (s == 7 || s == 4)) {
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('/tmp/177-mysquare-$s.png'),
+        );
+      }
+      await t.tap(find.text('通知设置'));
+      await t.pumpAndSettle();
+      expect(find.text('提醒类别'), findsOneWidget);
+      expect(find.text('站内'), findsOneWidget);
+      expect(find.text('推送'), findsOneWidget);
+      if (capture && s == 7) {
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('/tmp/177-matrix-$s.png'),
+        );
+      }
+      expect(t.takeException(), isNull);
+    }
+  });
+
+  testWidgets('我的主页全景封面与消息中心5分组在多套主题下渲染正常', (t) async {
+    final base = squareRequestOverride!;
+    squareRequestOverride = (b) async {
+      final r = await base(b);
+      if (b['op'] == 'people') {
+        r['author'] = {
+          ...author,
+          'user': 'alice',
+          'name': '叶翔',
+          'level': 3,
+          'xp': 74,
+          'fans': 12,
+          'following': 8,
+          'posts': 5,
+          'likes': 46,
+          'bio': '记录每一次冒险与灵感',
+          'palette': 7,
+          'frame': 7,
+          'cover': 1,
+        };
+      }
+      return r;
+    };
+    for (final s in const [0, 2, 4, 7]) {
+      await host(
+        t,
+        s,
+        const SquarePage(title: '我的主页', user: 'alice', channel: 'author'),
+      );
+      expect(find.text('装扮主页'), findsOneWidget);
+      if (capture && (s == 7 || s == 2)) {
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('/tmp/177-myprofile-$s.png'),
+        );
+      }
+      await host(t, s, const SquareInbox());
+      expect(find.text('互动'), findsOneWidget);
+      expect(find.text('打赏'), findsOneWidget);
+      expect(find.text('星圈'), findsOneWidget);
+      if (capture && s == 7) {
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('/tmp/177-inbox-$s.png'),
+        );
+      }
+      expect(t.takeException(), isNull);
+    }
   });
 }

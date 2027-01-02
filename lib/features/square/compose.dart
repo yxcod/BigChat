@@ -601,7 +601,8 @@ class _ComposerState extends State<SquareComposer> {
   @override
   Widget build(BuildContext c) {
     final p = _p(c);
-    final accent = jadePrimaryAccent(c);
+    final accent = _sqAccentFg(c);
+    final grad = _sqActionGradient(c);
     Widget field(
       TextEditingController ctrl,
       String hint,
@@ -662,6 +663,7 @@ class _ComposerState extends State<SquareComposer> {
             ? '发布帖子'
             : '转载帖子',
         trailing: JadePrimaryButton(
+          gradientColors: grad,
           height: 34,
           borderRadius: 999,
           expand: false,
@@ -689,19 +691,35 @@ class _ComposerState extends State<SquareComposer> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _sqBadge(
-                      c,
-                      hub?['closed'] == true
-                          ? '私密星圈 · 仅圈内可见'
-                          : followers
-                          ? '仅关注者可见'
-                          : '公开发布 · 陌生人也可浏览',
-                      icon: hub?['closed'] == true
-                          ? Icons.lock_rounded
-                          : followers
-                          ? Icons.people_outline_rounded
-                          : Icons.public_rounded,
-                      color: accent,
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        _sqBadge(
+                          c,
+                          hub?['closed'] == true
+                              ? '私密星圈 · 仅圈内可见'
+                              : followers
+                              ? '仅关注者可见'
+                              : '公开发布 · 陌生人也可浏览',
+                          icon: hub?['closed'] == true
+                              ? Icons.lock_rounded
+                              : followers
+                              ? Icons.people_outline_rounded
+                              : Icons.public_rounded,
+                          color: accent,
+                        ),
+                        if (!editing && widget.initial == null)
+                          Text(
+                            '草稿自动保存',
+                            style: TextStyle(
+                              color: p.textSecondary,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: 8),
                     TextField(
@@ -985,16 +1003,34 @@ class _ComposerState extends State<SquareComposer> {
                         ),
                         onTap: pickHub,
                       ),
+                      const SizedBox(height: 8),
+                      Text(
+                        '帖子形态',
+                        style: TextStyle(
+                          color: p.textSecondary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                       const SizedBox(height: 6),
                       Wrap(
-                        spacing: 7,
+                        spacing: 8,
                         runSpacing: 7,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          for (final f in ['普通', '提问', '连载'])
-                            _chip(c, f, () {
+                          _sqSegmentedBar<String>(
+                            c,
+                            items: const [
+                              ('普通', '普通'),
+                              ('提问', '提问'),
+                              ('连载', '连载'),
+                            ],
+                            selected: format,
+                            onSelect: (f) {
                               setState(() => format = f);
                               save();
-                            }, active: format == f),
+                            },
+                          ),
                           _chip(c, '选择话题', pickTopic, icon: Icons.tag_rounded),
                         ],
                       ),

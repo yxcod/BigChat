@@ -18,7 +18,7 @@ Widget _signature(BuildContext c, Sq a) {
       _sqBadge(
         c,
         'Lv.$lv · ${_levels[lv - 1]}',
-        color: jadePrimaryAccent(c),
+        color: _sqAccentFg(c),
       ),
       if (suiteId > 0)
         FriendSuiteBadgePill(suiteId: suiteId, isDark: p.isDark),
@@ -33,38 +33,56 @@ Widget _signature(BuildContext c, Sq a) {
   );
 }
 
+/// Full-width panoramic creator banner (Board 4 style) with rich per-cover
+/// artwork, suite ambient effects, and a centered overlapping framed avatar.
 Widget _banner(BuildContext c, Sq a) {
   final p = _p(c);
-  final accent = jadePrimaryAccent(c);
   final cover = (a['cover'] as int? ?? 0).clamp(0, 3);
-  final suiteId = _authorSuiteId(a) > 0 ? _authorSuiteId(a) : ShopSkin.of(c).suite;
+  final suiteId =
+      _authorSuiteId(a) > 0 ? _authorSuiteId(a) : ShopSkin.of(c).suite;
+  final spec = ShopSkin.suiteSpec(suiteId);
+  final accent = _sqAccentFg(c);
+  final grad = _sqActionGradient(c);
   final pulse = _SquarePulseScope.maybeOf(c);
+
   final colors = [
-    [p.jadeTileBg, p.tealTileBg],
     [
-      accent.withValues(alpha: p.isDark ? 0.42 : 0.28),
-      const Color(0xFF1D4ED8).withValues(alpha: p.isDark ? 0.44 : 0.24),
-      p.jadeTileBg,
+      Color.lerp(p.jadeTileBg, grad.first, p.isDark ? 0.24 : 0.14)!,
+      Color.lerp(p.tealTileBg, grad.last, p.isDark ? 0.20 : 0.12)!,
     ],
     [
-      const Color(0xFF312E81).withValues(alpha: p.isDark ? 0.56 : 0.28),
-      p.tealTileBg,
-      accent.withValues(alpha: p.isDark ? 0.36 : 0.22),
+      const Color(0xFF1E3A8A),
+      Color.lerp(grad.first, const Color(0xFF7C3AED), 0.35)!,
+      grad.last,
     ],
     [
-      const Color(0xFF0F172A).withValues(alpha: 0.78),
-      p.slateTileBg,
-      accent.withValues(alpha: 0.34),
+      const Color(0xFF1E1B4B),
+      const Color(0xFF312E81),
+      const Color(0xFF0E7490),
+    ],
+    [
+      const Color(0xFF0B1120),
+      const Color(0xFF112A3E),
+      grad.first.withValues(alpha: 0.72),
     ],
   ][cover];
+
+  const coverHeight = 114.0;
+  const avatarOverlap = 34.0;
+
   return SizedBox(
-    height: 128,
+    width: double.infinity,
+    height: coverHeight + avatarOverlap,
     child: Stack(
-      alignment: Alignment.center,
+      alignment: Alignment.topCenter,
       children: [
-        Positioned.fill(
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          height: coverHeight,
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(18),
             child: DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
@@ -83,20 +101,20 @@ Widget _banner(BuildContext c, Sq a) {
                     Image.asset(
                       'assets/games/bug_hunter/cover.webp',
                       fit: BoxFit.cover,
-                      opacity: const AlwaysStoppedAnimation(0.55),
+                      opacity: const AlwaysStoppedAnimation(0.62),
                     ),
-                  if (cover == 2)
-                    Align(
-                      alignment: const Alignment(0.75, -0.3),
-                      child: Icon(
-                        Icons.blur_circular_rounded,
-                        size: 130,
-                        color: accent.withValues(alpha: 0.18),
-                      ),
+                  CustomPaint(
+                    painter: _SqCoverArtPainter(
+                      cover: cover,
+                      accent: grad.first,
+                      accentEnd: grad.last,
+                      highlight: spec.highlight,
+                      isDark: p.isDark || cover != 0,
                     ),
+                  ),
                   if (a['fx'] != false && suiteId > 0)
                     Opacity(
-                      opacity: 0.65,
+                      opacity: 0.56,
                       child: ShopSuiteAmbientLayer(suite: suiteId),
                     ),
                   if (a['fx'] != false && suiteId > 0)
@@ -115,7 +133,24 @@ Widget _banner(BuildContext c, Sq a) {
             ),
           ),
         ),
-        _avatar(c, a, size: 72),
+        Positioned(
+          bottom: 0,
+          child: Container(
+            padding: const EdgeInsets.all(3.5),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: p.glassCardBg,
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: p.isDark ? 0.34 : 0.12),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: _avatar(c, a, size: 70),
+          ),
+        ),
       ],
     ),
   );
@@ -134,7 +169,7 @@ class _EditProfileState extends State<_EditProfile> {
   @override
   Widget build(BuildContext c) {
     final p = _p(c);
-    final accent = jadePrimaryAccent(c);
+    final grad = _sqActionGradient(c);
     final xp = (a['xp'] as int? ?? 0);
     final next = const [10, 40, 120, 300, 800].where((x) => x > xp).firstOrNull;
     final progress = next == null ? 1.0 : (xp / next).clamp(0.0, 1.0);
@@ -191,7 +226,7 @@ class _EditProfileState extends State<_EditProfile> {
                   const SizedBox(height: 8),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    activeThumbColor: accent,
+                    activeThumbColor: grad.first,
                     title: Text(
                       '展示套装特效',
                       style: TextStyle(
@@ -242,6 +277,7 @@ class _EditProfileState extends State<_EditProfile> {
             ),
             const SizedBox(height: 16),
             JadePrimaryButton(
+              gradientColors: grad,
               loading: saving,
               onPressed: saving
                   ? null
@@ -291,7 +327,7 @@ class _RunCard extends StatelessWidget {
   @override
   Widget build(BuildContext c) {
     final p = _p(c);
-    final grad = jadePrimaryGradientColors(c);
+    final grad = _sqActionGradient(c);
     final accent = grad.first;
     final hero = run['hero'] as int? ?? -1;
     final known = hero >= 0 && hero < _heroes.length;
@@ -349,7 +385,7 @@ class _RunCard extends StatelessWidget {
       margin: const EdgeInsets.symmetric(vertical: 10),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: accent.withValues(alpha: 0.45), width: 1.2),
+        border: Border.all(color: accent.withValues(alpha: 0.48), width: 1.2),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -506,6 +542,7 @@ class _RunCard extends StatelessWidget {
                   if (!preview) ...[
                     const SizedBox(height: 10),
                     JadePrimaryButton(
+                      gradientColors: grad,
                       height: 40,
                       borderRadius: 13,
                       onPressed: () {
@@ -603,8 +640,8 @@ Future<void> _tip(BuildContext c, Sq post) async {
                     ),
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(14),
-                      color: p.softChipBg,
-                      border: Border.all(color: p.softChipBorder),
+                      color: _sqFrostedFill(s),
+                      border: Border.all(color: _sqFrostedBorder(s)),
                     ),
                     child: Row(
                       children: [
@@ -672,12 +709,15 @@ Future<void> _tip(BuildContext c, Sq post) async {
                                                     ),
                                                 lp.jadeTileBg,
                                               ]
-                                            : [lp.softChipBg, lp.glassCardBg],
+                                            : [
+                                                _sqFrostedFill(ctx),
+                                                lp.glassCardBg,
+                                              ],
                                       ),
                                       border: Border.all(
                                         color: choice == i
                                             ? _giftTints[i % _giftTints.length]
-                                            : lp.softChipBorder,
+                                            : _sqFrostedBorder(ctx),
                                         width: choice == i ? 1.6 : 1,
                                       ),
                                       boxShadow: choice == i

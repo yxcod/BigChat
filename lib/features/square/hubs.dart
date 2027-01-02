@@ -14,25 +14,31 @@ const _roles = {
 Widget _hubArt(BuildContext c, Sq h, {bool large = false}) {
   final p = _p(c);
   final skin = ShopSkin.of(c);
-  final accent = jadePrimaryAccent(c);
-  final grad = jadePrimaryGradientColors(c);
+  final accent = _sqAccentFg(c);
+  final grad = _sqActionGradient(c);
   final pulse = _SquarePulseScope.maybeOf(c);
   final cover = (h['cover'] as int? ?? 0).clamp(0, 3);
   final palettes = [
     [p.jadeTileBg, p.tealTileBg],
+    [grad.first.withValues(alpha: p.isDark ? 0.30 : 0.16), p.jadeTileBg],
     [
-      accent.withValues(alpha: p.isDark ? 0.28 : 0.16),
-      p.jadeTileBg,
-    ],
-    [
-      const Color(0xFF4F46E5).withValues(alpha: p.isDark ? 0.28 : 0.14),
+      const Color(0xFF4F46E5).withValues(alpha: p.isDark ? 0.30 : 0.15),
       p.tealTileBg,
     ],
     [
-      const Color(0xFF0F766E).withValues(alpha: p.isDark ? 0.30 : 0.16),
+      const Color(0xFF0F766E).withValues(alpha: p.isDark ? 0.32 : 0.16),
       p.slateTileBg,
     ],
   ][cover];
+
+  final joined = _joined(h);
+  final roleText = joined
+      ? '已加入'
+      : h['role'] == 'request'
+      ? '待审核'
+      : h['approval'] == true || h['closed'] == true
+      ? '申请'
+      : '加入';
 
   return Container(
     decoration: BoxDecoration(
@@ -43,12 +49,12 @@ Widget _hubArt(BuildContext c, Sq h, {bool large = false}) {
         colors: [...palettes, p.glassCardBg],
       ),
       border: Border.all(
-        color: accent.withValues(alpha: large ? 0.34 : 0.20),
+        color: accent.withValues(alpha: large ? 0.34 : 0.22),
         width: large ? 1.25 : 1,
       ),
       boxShadow: [
         BoxShadow(
-          color: accent.withValues(alpha: p.isDark ? 0.16 : 0.10),
+          color: grad.first.withValues(alpha: p.isDark ? 0.18 : 0.10),
           blurRadius: large ? 16 : 10,
           offset: const Offset(0, 4),
         ),
@@ -58,11 +64,25 @@ Widget _hubArt(BuildContext c, Sq h, {bool large = false}) {
       borderRadius: BorderRadius.circular(21),
       child: Stack(
         children: [
+          if (large)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: CustomPaint(
+                  painter: _SqCoverArtPainter(
+                    cover: cover,
+                    accent: grad.first,
+                    accentEnd: grad.last,
+                    highlight: skin.spec.highlight,
+                    isDark: p.isDark,
+                  ),
+                ),
+              ),
+            ),
           if (large && skin.suite > 0)
             Positioned.fill(
               child: IgnorePointer(
                 child: Opacity(
-                  opacity: 0.48,
+                  opacity: 0.45,
                   child: ShopSuiteAmbientLayer(suite: skin.suite),
                 ),
               ),
@@ -98,7 +118,7 @@ Widget _hubArt(BuildContext c, Sq h, {bool large = false}) {
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: accent.withValues(alpha: 0.28),
+                        color: grad.first.withValues(alpha: 0.28),
                         blurRadius: 10,
                         offset: const Offset(0, 3),
                       ),
@@ -180,18 +200,33 @@ Widget _hubArt(BuildContext c, Sq h, {bool large = false}) {
                   ),
                 ),
                 if (!large) ...[
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 8),
                   Container(
-                    width: 28,
-                    height: 28,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: p.softChipBg,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
                     ),
-                    child: Icon(
-                      Icons.chevron_right_rounded,
-                      size: 18,
-                      color: accent,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(999),
+                      gradient: joined || h['role'] == 'request'
+                          ? null
+                          : LinearGradient(colors: grad),
+                      color: joined || h['role'] == 'request'
+                          ? _sqFrostedFill(c)
+                          : null,
+                      border: joined || h['role'] == 'request'
+                          ? Border.all(color: _sqFrostedBorder(c))
+                          : null,
+                    ),
+                    child: Text(
+                      roleText,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                        color: joined || h['role'] == 'request'
+                            ? p.textSecondary
+                            : Colors.white,
+                      ),
                     ),
                   ),
                 ],
@@ -285,7 +320,7 @@ class _DirectoryState extends State<HubDirectory> {
   @override
   Widget build(BuildContext c) {
     final p = _p(c);
-    final accent = jadePrimaryAccent(c);
+    final accent = _sqAccentFg(c);
     final all = (data['rows'] as List? ?? []).cast<Sq>();
     final rows = all
         .where(
@@ -429,10 +464,10 @@ class _DirectoryState extends State<HubDirectory> {
                     children: [
                       Row(
                         children: [
-                          Icon(
+                          const Icon(
                             Icons.local_fire_department_rounded,
                             size: 18,
-                            color: const Color(0xFFF97316),
+                            color: Color(0xFFF97316),
                           ),
                           const SizedBox(width: 5),
                           Expanded(
@@ -501,7 +536,7 @@ class _DirectoryState extends State<HubDirectory> {
                                         borderRadius: BorderRadius.circular(7),
                                         color: idx < 3
                                             ? medalColor.withValues(alpha: 0.18)
-                                            : p.softChipBg,
+                                            : _sqFrostedFill(c),
                                       ),
                                       child: Text(
                                         '${idx + 1}',
@@ -542,8 +577,7 @@ class _DirectoryState extends State<HubDirectory> {
                   ),
                 ),
               ],
-              if (!busy && rows.isEmpty)
-                _empty(c, '暂无匹配星圈，试试其他分类'),
+              if (!busy && rows.isEmpty) _empty(c, '暂无匹配星圈，试试其他分类'),
               for (final h in rows)
                 Padding(
                   padding: const EdgeInsets.only(top: 12),
@@ -609,7 +643,8 @@ class _EditHub extends State<_HubEditor> {
   @override
   Widget build(BuildContext c) {
     final p = _p(c);
-    final accent = jadePrimaryAccent(c);
+    final accent = _sqAccentFg(c);
+    final grad = _sqActionGradient(c);
     Widget field(String k, String label, int n, {bool list = false}) => Padding(
       padding: const EdgeInsets.only(top: 10),
       child: _sqGlassBox(
@@ -641,7 +676,7 @@ class _EditHub extends State<_HubEditor> {
     );
     Widget flag(String k, String label) => SwitchListTile(
       contentPadding: EdgeInsets.zero,
-      activeThumbColor: accent,
+      activeThumbColor: grad.first,
       title: Text(
         label,
         style: TextStyle(
@@ -747,7 +782,7 @@ class _EditHub extends State<_HubEditor> {
               height: 48,
               child: FilledButton(
                 style: FilledButton.styleFrom(
-                  backgroundColor: accent,
+                  backgroundColor: grad.first,
                   foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
@@ -871,8 +906,8 @@ class _Members extends State<_Roster> {
   Widget build(BuildContext c) {
     final mine = rows.where((x) => x['user'] == _me).firstOrNull;
     final p = _p(c);
-    final grad = jadePrimaryGradientColors(c);
-    final accent = grad.first;
+    final grad = _sqActionGradient(c);
+    final accent = _sqAccentFg(c);
     final members = rows.where(_joined).toList();
     final ordered = [...rows.where((x) => !_joined(x)), ...members];
     return _SquarePulseScope(
@@ -904,7 +939,7 @@ class _Members extends State<_Roster> {
                       ),
                       boxShadow: [
                         BoxShadow(
-                          color: accent.withValues(alpha: 0.28),
+                          color: grad.first.withValues(alpha: 0.28),
                           blurRadius: 16,
                           offset: const Offset(0, 6),
                         ),
@@ -959,7 +994,7 @@ class _Members extends State<_Roster> {
                         Text(
                           '每连续签到 7 天额外奖励 20 经验。有效发帖、评论、获赞和精华帖可提升等级。',
                           style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.78),
+                            color: Colors.white.withValues(alpha: 0.80),
                             fontSize: 12,
                             height: 1.45,
                           ),
@@ -972,7 +1007,7 @@ class _Members extends State<_Roster> {
                             FilledButton.icon(
                               style: FilledButton.styleFrom(
                                 backgroundColor: Colors.white,
-                                foregroundColor: accent,
+                                foregroundColor: grad.first,
                                 disabledBackgroundColor: Colors.white
                                     .withValues(alpha: 0.28),
                                 disabledForegroundColor: Colors.white,
@@ -1069,7 +1104,7 @@ class _Members extends State<_Roster> {
                                     borderRadius: BorderRadius.circular(8),
                                     color: rankIdx < 3
                                         ? medalColor.withValues(alpha: 0.20)
-                                        : p.softChipBg,
+                                        : _sqFrostedFill(c),
                                   ),
                                   child: Text(
                                     '${rankIdx + 1}',
@@ -1161,7 +1196,7 @@ class _Members extends State<_Roster> {
 extension _CircleHeader on _SquareState {
   Widget hubHeader(BuildContext c, Sq h) {
     final p = _p(c);
-    final accent = jadePrimaryAccent(c);
+    final accent = _sqAccentFg(c);
     Future<void> send(String k, {String? val}) async {
       if (!mounted) return;
       if (await _do(context, 'hub', {
@@ -1179,16 +1214,155 @@ extension _CircleHeader on _SquareState {
       }
     }
 
+    // Build symmetric quick tiles matching Board 3 Center Panel
+    final quickTiles = <(String, IconData, Color, VoidCallback)>[
+      if (_joined(h) && (h['staffOnly'] != true || _staff(h)))
+        ('发帖', Icons.edit_rounded, accent, compose),
+      if (_joined(h))
+        (
+          '签到 · 成员榜',
+          Icons.emoji_events_rounded,
+          const Color(0xFFF59E0B),
+          () => visit(_Roster(widget.hub!)),
+        ),
+      if (_joined(h) && _staff(h))
+        (
+          '管理',
+          Icons.tune_rounded,
+          const Color(0xFF8B5CF6),
+          () => visit(_HubEditor(const [], h: h)),
+        ),
+      if (!_joined(h) && h['role'] != 'request')
+        (
+          h['approval'] == true ? '申请加入' : '加入星圈',
+          Icons.add_circle_outline_rounded,
+          accent,
+          () => send('join'),
+        ),
+      (
+        '圈内搜索',
+        Icons.search_rounded,
+        const Color(0xFF0EA5E9),
+        () async {
+          final q = await _prompt(c, '圈内搜索', hint: '关键词');
+          if (q != null && q.isNotEmpty && mounted) {
+            visit(
+              SquarePage(
+                title: '圈内搜索',
+                channel: 'latest',
+                hub: widget.hub,
+                q: q,
+              ),
+            );
+          }
+        },
+      ),
+    ];
+
+    final extraChips = <Widget>[
+      if ((h['rules'] ?? '') != '')
+        _chip(c, '圈规', () => _prompt(c, h['rules']), icon: Icons.gavel_rounded),
+      if (_joined(h)) ...[
+        for (final g in h['groups'] ?? [])
+          _chip(c, '申请加入群 $g', () async {
+            if (await _prompt(c, '向群主发送入群申请？') != null) {
+              send('groupApply', val: g);
+            }
+          }, icon: Icons.groups_rounded),
+        if (h['role'] != 'owner')
+          _chip(c, '退出', () async {
+            if (await _prompt(c, '确认退出星圈？', danger: true) != null) {
+              send('leave');
+            }
+          }, icon: Icons.logout_rounded),
+      ],
+    ];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _hubArt(c, h, large: true),
-        if ((h['notice'] ?? '') != '' || (extra['pins'] as List? ?? []).isNotEmpty)
+        const SizedBox(height: 10),
+        LayoutBuilder(
+          builder: (ctx, box) {
+            final count = quickTiles.length;
+            final cols = box.maxWidth < 290 && count > 2 ? 2 : count;
+            final tileW = (box.maxWidth - (cols - 1) * 8) / cols;
+            return Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final t in quickTiles)
+                  SizedBox(
+                    width: tileW,
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: t.$4,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(16),
+                            color: _sqFrostedFill(ctx),
+                            border: Border.all(
+                              color: t.$3.withValues(
+                                alpha: p.isDark ? 0.30 : 0.22,
+                              ),
+                            ),
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 32,
+                                height: 32,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(10),
+                                  color: t.$3.withValues(
+                                    alpha: p.isDark ? 0.24 : 0.14,
+                                  ),
+                                ),
+                                child: Icon(t.$2, size: 17, color: t.$3),
+                              ),
+                              const SizedBox(height: 6),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  t.$1,
+                                  maxLines: 1,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: p.textPrimary,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+        if (extraChips.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Wrap(spacing: 7, runSpacing: 6, children: extraChips),
+        ],
+        if ((h['notice'] ?? '') != '' ||
+            (extra['pins'] as List? ?? []).isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 10),
             child: JadeGlassCard(
-              radius: 18,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              radius: 16,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1197,9 +1371,10 @@ extension _CircleHeader on _SquareState {
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       child: Row(
                         children: [
-                          Icon(
-                            Icons.campaign_rounded,
-                            size: 18,
+                          _sqBadge(
+                            c,
+                            '公告',
+                            icon: Icons.campaign_rounded,
                             color: accent,
                           ),
                           const SizedBox(width: 8),
@@ -1209,7 +1384,7 @@ extension _CircleHeader on _SquareState {
                               style: TextStyle(
                                 color: p.textPrimary,
                                 fontWeight: FontWeight.w600,
-                                fontSize: 13.5,
+                                fontSize: 13,
                               ),
                             ),
                           ),
@@ -1221,14 +1396,14 @@ extension _CircleHeader on _SquareState {
                       borderRadius: BorderRadius.circular(10),
                       onTap: () => visit(_Detail(pin['id'])),
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 5),
+                        padding: const EdgeInsets.symmetric(vertical: 4),
                         child: Row(
                           children: [
                             _sqBadge(
                               c,
                               '置顶',
                               icon: Icons.push_pin_rounded,
-                              color: accent,
+                              color: const Color(0xFFF59E0B),
                             ),
                             const SizedBox(width: 8),
                             Expanded(
@@ -1256,85 +1431,18 @@ extension _CircleHeader on _SquareState {
             ),
           ),
         const SizedBox(height: 10),
-        Wrap(
-          spacing: 7,
-          runSpacing: 7,
-          children: [
-            if (_joined(h)) ...[
-              if (h['staffOnly'] != true || _staff(h))
-                _chip(c, '发帖', compose, active: true, icon: Icons.edit_rounded),
-              _chip(
-                c,
-                '签到 · 成员榜',
-                () => visit(_Roster(widget.hub!)),
-                icon: Icons.emoji_events_rounded,
-              ),
-              if (_staff(h))
-                _chip(
-                  c,
-                  '管理',
-                  () => visit(_HubEditor(const [], h: h)),
-                  icon: Icons.tune_rounded,
-                ),
-              if (h['role'] != 'owner')
-                _chip(c, '退出', () async {
-                  if (await _prompt(c, '确认退出星圈？', danger: true) != null) {
-                    send('leave');
-                  }
-                }, icon: Icons.logout_rounded),
-              for (final g in h['groups'] ?? [])
-                _chip(c, '申请加入群 $g', () async {
-                  if (await _prompt(c, '向群主发送入群申请？') != null) {
-                    send('groupApply', val: g);
-                  }
-                }, icon: Icons.groups_rounded),
-            ] else if (h['role'] != 'request')
-              _chip(
-                c,
-                h['approval'] == true ? '申请加入' : '加入星圈',
-                () => send('join'),
-                active: true,
-                icon: Icons.add_rounded,
-              ),
-            if ((h['rules'] ?? '') != '')
-              _chip(
-                c,
-                '圈规',
-                () => _prompt(c, h['rules']),
-                icon: Icons.gavel_rounded,
-              ),
-            _chip(c, '圈内搜索', () async {
-              final q = await _prompt(c, '圈内搜索', hint: '关键词');
-              if (q != null && q.isNotEmpty && mounted) {
-                visit(
-                  SquarePage(
-                    title: '圈内搜索',
-                    channel: 'latest',
-                    hub: widget.hub,
-                    q: q,
-                  ),
-                );
-              }
-            }, icon: Icons.search_rounded),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 7,
-          runSpacing: 6,
-          children: [
-            for (final e in const {
-              'latest': '最新',
-              'hot': '热门',
-              'fine': '精华',
-            }.entries)
-              _chip(
-                c,
-                e.value,
-                () => switchTab(e.key),
-                active: channel == e.key,
-              ),
-          ],
+        Align(
+          alignment: Alignment.centerLeft,
+          child: _sqSegmentedBar<String>(
+            c,
+            items: const [
+              ('latest', '最新'),
+              ('hot', '热门'),
+              ('fine', '精华'),
+            ],
+            selected: channel,
+            onSelect: switchTab,
+          ),
         ),
         const SizedBox(height: 6),
       ],
