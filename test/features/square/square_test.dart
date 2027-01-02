@@ -752,4 +752,46 @@ void main() {
     }
     expect(t.takeException(), isNull);
   });
+
+  testWidgets('方案A 创建星圈支持 8 款封面、可选星圈头像与公开私密双选卡', (t) async {
+    final base = squareRequestOverride!;
+    squareRequestOverride = (b) async {
+      final r = await base(b);
+      if (b['op'] == 'directory') {
+        r['topics'] = [];
+        r['rows'] = [];
+      }
+      return r;
+    };
+    await host(t, 1, const HubDirectory());
+    await t.tap(find.text('创建星圈'));
+    await t.pumpAndSettle();
+    expect(find.text('星圈头像（选填）'), findsOneWidget);
+    expect(find.text('落樱'), findsOneWidget);
+    expect(find.text('熔岩'), findsOneWidget);
+    expect(find.text('碧海'), findsOneWidget);
+    expect(find.text('鎏金'), findsOneWidget);
+    await t.tap(find.text('落樱'));
+    await t.pumpAndSettle();
+    if (capture) {
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('/tmp/182-hub-creator.png'),
+      );
+    }
+    await t.enterText(find.byType(TextFormField).first, '樱花摄影社');
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(
+      find.widgetWithText(FilledButton, '创建星圈'),
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.tap(find.widgetWithText(FilledButton, '创建星圈'));
+    await t.pumpAndSettle();
+    final b = calls.singleWhere((x) => x['kind'] == 'create');
+    expect(b['name'], '樱花摄影社');
+    expect(b['cover'], 4);
+    expect(b.containsKey('avatar'), isFalse);
+    expect(t.takeException(), isNull);
+  });
 }

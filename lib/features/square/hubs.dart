@@ -11,25 +11,40 @@ const _roles = {
   'blocked': '已拉黑',
 };
 
-Widget _hubArt(BuildContext c, Sq h, {bool large = false}) {
+Widget _hubArt(
+  BuildContext c,
+  Sq h, {
+  bool large = false,
+  String? localAvatarPath,
+  VoidCallback? onAvatarTap,
+}) {
   final p = _p(c);
   final skin = ShopSkin.of(c);
   final accent = _sqAccentFg(c);
   final grad = _sqActionGradient(c);
   final pulse = _SquarePulseScope.maybeOf(c);
-  final cover = (h['cover'] as int? ?? 0).clamp(0, 3);
-  final palettes = [
-    [p.jadeTileBg, p.tealTileBg],
-    [grad.first.withValues(alpha: p.isDark ? 0.30 : 0.16), p.jadeTileBg],
-    [
-      const Color(0xFF4F46E5).withValues(alpha: p.isDark ? 0.30 : 0.15),
-      p.tealTileBg,
-    ],
-    [
-      const Color(0xFF0F766E).withValues(alpha: p.isDark ? 0.32 : 0.16),
-      p.slateTileBg,
-    ],
-  ][cover];
+  final cover = (h['cover'] as int? ?? 0).clamp(0, _covers.length - 1);
+  final richCover = large && cover > 0;
+  final coverColors = _sqCoverGradient(c, cover);
+  final cardColors = richCover
+      ? coverColors
+      : [
+          Color.alphaBlend(
+            coverColors.first.withValues(alpha: p.isDark ? 0.34 : 0.20),
+            p.glassCardBg,
+          ),
+          Color.alphaBlend(
+            coverColors.last.withValues(alpha: p.isDark ? 0.24 : 0.14),
+            p.glassCardBg,
+          ),
+          p.glassCardBg,
+        ];
+
+  final titleFg = richCover ? Colors.white : p.textPrimary;
+  final subFg = richCover ? Colors.white.withValues(alpha: 0.82) : p.textSecondary;
+  final bioFg = richCover
+      ? Colors.white.withValues(alpha: 0.92)
+      : p.textPrimary.withValues(alpha: 0.88);
 
   final joined = _joined(h);
   final roleText = joined
@@ -40,23 +55,34 @@ Widget _hubArt(BuildContext c, Sq h, {bool large = false}) {
       ? '申请'
       : '加入';
 
+  final avatarWidget = _HubAvatar(
+    hub: h,
+    size: large ? 58 : 46,
+    radius: large ? 17 : 15,
+    localPath: localAvatarPath,
+  );
+
   return Container(
     decoration: BoxDecoration(
       borderRadius: BorderRadius.circular(22),
       gradient: LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [...palettes, p.glassCardBg],
+        colors: cardColors,
       ),
       border: Border.all(
-        color: accent.withValues(alpha: large ? 0.34 : 0.22),
+        color: richCover
+            ? Colors.white.withValues(alpha: 0.32)
+            : accent.withValues(alpha: large ? 0.34 : 0.22),
         width: large ? 1.25 : 1,
       ),
       boxShadow: [
         BoxShadow(
-          color: grad.first.withValues(alpha: p.isDark ? 0.18 : 0.10),
-          blurRadius: large ? 16 : 10,
-          offset: const Offset(0, 4),
+          color: (richCover ? coverColors.first : grad.first).withValues(
+            alpha: p.isDark ? 0.26 : 0.14,
+          ),
+          blurRadius: large ? 18 : 10,
+          offset: const Offset(0, 5),
         ),
       ],
     ),
@@ -64,16 +90,26 @@ Widget _hubArt(BuildContext c, Sq h, {bool large = false}) {
       borderRadius: BorderRadius.circular(21),
       child: Stack(
         children: [
+          if (large && cover == 3)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Image.asset(
+                  'assets/games/bug_hunter/cover.webp',
+                  fit: BoxFit.cover,
+                  opacity: const AlwaysStoppedAnimation(0.45),
+                ),
+              ),
+            ),
           if (large)
             Positioned.fill(
               child: IgnorePointer(
                 child: CustomPaint(
                   painter: _SqCoverArtPainter(
                     cover: cover,
-                    accent: grad.first,
-                    accentEnd: grad.last,
+                    accent: coverColors.first,
+                    accentEnd: coverColors.last,
                     highlight: skin.spec.highlight,
-                    isDark: p.isDark,
+                    isDark: p.isDark || richCover,
                   ),
                 ),
               ),
@@ -82,7 +118,7 @@ Widget _hubArt(BuildContext c, Sq h, {bool large = false}) {
             Positioned.fill(
               child: IgnorePointer(
                 child: Opacity(
-                  opacity: 0.45,
+                  opacity: 0.42,
                   child: ShopSuiteAmbientLayer(suite: skin.suite),
                 ),
               ),
@@ -95,7 +131,7 @@ Widget _hubArt(BuildContext c, Sq h, {bool large = false}) {
               child: IgnorePointer(
                 child: _SuiteShimmerRibbon(
                   suiteId: skin.suite,
-                  isDark: p.isDark,
+                  isDark: p.isDark || richCover,
                   pulse: pulse,
                 ),
               ),
@@ -105,35 +141,39 @@ Widget _hubArt(BuildContext c, Sq h, {bool large = false}) {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Container(
-                  width: large ? 54 : 46,
-                  height: large ? 54 : 46,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(large ? 17 : 15),
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: grad,
+                if (onAvatarTap != null)
+                  GestureDetector(
+                    onTap: onAvatarTap,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        avatarWidget,
+                        Positioned(
+                          right: -4,
+                          bottom: -4,
+                          child: Container(
+                            width: 22,
+                            height: 22,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: LinearGradient(colors: grad),
+                              border: Border.all(
+                                color: Colors.white,
+                                width: 1.5,
+                              ),
+                            ),
+                            child: const Icon(
+                              Icons.camera_alt_rounded,
+                              size: 12,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: grad.first.withValues(alpha: 0.28),
-                        blurRadius: 10,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
-                  ),
-                  child: Icon(
-                    h['closed'] == true
-                        ? Icons.lock_rounded
-                        : h['category'] == '游戏'
-                        ? Icons.sports_esports_rounded
-                        : Icons.hub_rounded,
-                    color: Colors.white,
-                    size: large ? 26 : 22,
-                  ),
-                ),
+                  )
+                else
+                  avatarWidget,
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
@@ -149,7 +189,7 @@ Widget _hubArt(BuildContext c, Sq h, {bool large = false}) {
                             style: TextStyle(
                               fontSize: large ? 20 : 16.5,
                               fontWeight: FontWeight.w800,
-                              color: p.textPrimary,
+                              color: titleFg,
                             ),
                           ),
                           if (h['official'] == true)
@@ -158,6 +198,7 @@ Widget _hubArt(BuildContext c, Sq h, {bool large = false}) {
                               '官方',
                               icon: Icons.verified_rounded,
                               color: const Color(0xFF0EA5E9),
+                              filled: richCover,
                             ),
                           if (h['closed'] == true)
                             _sqBadge(
@@ -165,6 +206,7 @@ Widget _hubArt(BuildContext c, Sq h, {bool large = false}) {
                               '私密',
                               icon: Icons.lock_outline_rounded,
                               color: const Color(0xFF8B5CF6),
+                              filled: richCover,
                             ),
                         ],
                       ),
@@ -178,7 +220,7 @@ Widget _hubArt(BuildContext c, Sq h, {bool large = false}) {
                           if (h['state'] == 2) '已冻结',
                         ].join(' · '),
                         style: TextStyle(
-                          color: p.textSecondary,
+                          color: subFg,
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
                         ),
@@ -190,7 +232,7 @@ Widget _hubArt(BuildContext c, Sq h, {bool large = false}) {
                           maxLines: large ? 6 : 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: p.textPrimary.withValues(alpha: 0.88),
+                            color: bioFg,
                             fontSize: 13,
                             height: 1.42,
                           ),
@@ -638,6 +680,36 @@ class _EditHub extends State<_HubEditor> {
     ...?widget.h,
   };
   bool busy = false;
+  String? avatarPath;
+  bool avatarCleared = false;
+
+  bool get hasCustomAvatar =>
+      (avatarPath ?? '').isNotEmpty ||
+      (!avatarCleared && d['avatar'] is Map && (d['avatar']['key'] ?? '') != '');
+
+  Future<void> pickAvatar() async {
+    if (busy) return;
+    try {
+      final f = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 84,
+        maxWidth: 640,
+      );
+      if (f != null && mounted) {
+        squarePartCount(await f.length(), video: false);
+        if (!mounted) return;
+        setState(() {
+          avatarPath = f.path;
+          avatarCleared = false;
+        });
+      }
+    } on String catch (message) {
+      if (mounted) _toast(context, message);
+    } catch (_) {
+      if (mounted) _toast(context, '无法读取相册，请检查权限');
+    }
+  }
+
   Future<void> submit() async {
     if (busy) return;
     if ((d['name'] ?? '').toString().trim().characters.length < 2 ||
@@ -647,10 +719,17 @@ class _EditHub extends State<_HubEditor> {
     }
     setState(() => busy = true);
     try {
-      final res = await _api('hub', {
+      final payload = <String, dynamic>{
         ...d,
         'kind': widget.h == null ? 'create' : 'settings',
-      });
+      };
+      if ((avatarPath ?? '').isNotEmpty) {
+        payload['avatar'] = await _upload(avatarPath!, false, _me, (_) {});
+      } else if (avatarCleared) {
+        payload['avatar'] = null;
+      }
+      if (!mounted) return;
+      final res = await _api('hub', payload);
       if (!mounted) return;
       _toast(context, res['pending'] == true ? '已提交平台审核' : '已保存');
       Navigator.pop(context, true);
@@ -667,7 +746,22 @@ class _EditHub extends State<_HubEditor> {
     final p = _p(c);
     final accent = _sqAccentFg(c);
     final grad = _sqActionGradient(c);
-    Widget field(String k, String label, int n, {bool list = false}) => Padding(
+    final previewHub = <String, dynamic>{
+      ...d,
+      'name': ((d['name'] ?? '').toString().trim().isEmpty)
+          ? '你的星圈名称'
+          : d['name'],
+      if (avatarCleared) 'avatar': null,
+    };
+
+    Widget field(
+      String k,
+      String label,
+      int n, {
+      String? hint,
+      bool list = false,
+      int maxLines = 3,
+    }) => Padding(
       padding: const EdgeInsets.only(top: 10),
       child: _sqGlassBox(
         c,
@@ -677,11 +771,16 @@ class _EditHub extends State<_HubEditor> {
           initialValue: list ? (d[k] as List? ?? []).join(' ') : d[k] ?? '',
           maxLength: n,
           minLines: 1,
-          maxLines: 3,
+          maxLines: maxLines,
           style: TextStyle(color: p.textPrimary),
           decoration: InputDecoration(
             labelText: label,
+            hintText: hint,
             labelStyle: TextStyle(color: p.textSecondary),
+            hintStyle: TextStyle(
+              color: p.textSecondary.withValues(alpha: 0.72),
+              fontSize: 13,
+            ),
             border: InputBorder.none,
           ),
           onChanged: (v) => setState(
@@ -696,82 +795,313 @@ class _EditHub extends State<_HubEditor> {
         ),
       ),
     );
-    Widget flag(String k, String label) => SwitchListTile(
+
+    Widget flag(String k, String label, {String? sub}) => SwitchListTile(
       contentPadding: EdgeInsets.zero,
       activeThumbColor: grad.first,
       title: Text(
         label,
         style: TextStyle(
           color: p.textPrimary,
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w700,
           fontSize: 14,
         ),
       ),
+      subtitle: sub == null
+          ? null
+          : Text(sub, style: TextStyle(color: p.textSecondary, fontSize: 12)),
       value: d[k] == true,
       onChanged: (v) => setState(() => d[k] = v),
     );
+
+    Widget modeCard({
+      required bool isPrivate,
+      required String title,
+      required String sub,
+      required IconData icon,
+      required Color tint,
+    }) {
+      final selected = (d['closed'] == true) == isPrivate;
+      return Expanded(
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: () => setState(() => d['closed'] = isPrivate),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              padding: const EdgeInsets.all(11),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                color: selected
+                    ? tint.withValues(alpha: p.isDark ? 0.20 : 0.11)
+                    : _sqFrostedFill(c),
+                border: Border.all(
+                  color: selected ? tint : _sqFrostedBorder(c),
+                  width: selected ? 1.6 : 1,
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      _sqGlowSquircle(
+                        icon: icon,
+                        tint: tint,
+                        size: 30,
+                        iconSize: 15,
+                        radius: 9,
+                      ),
+                      const Spacer(),
+                      if (selected)
+                        Icon(Icons.check_circle_rounded, size: 18, color: tint)
+                      else
+                        Icon(
+                          Icons.circle_outlined,
+                          size: 18,
+                          color: p.textSecondary.withValues(alpha: 0.45),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: p.textPrimary,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13.5,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    sub,
+                    style: TextStyle(
+                      color: p.textSecondary,
+                      fontSize: 11,
+                      height: 1.38,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return _SquarePulseScope(
       child: JadeGlassPageScaffold(
         title: widget.h == null ? '创建星圈' : '星圈设置',
         body: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 48),
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 48),
           children: [
-            _hubArt(c, {...d, 'name': d['name'] ?? '你的星圈'}, large: true),
+            // Live Panoramic Hub Namecard Preview
+            _hubArt(
+              c,
+              previewHub,
+              large: true,
+              localAvatarPath: avatarPath,
+              onAvatarTap: pickAvatar,
+            ),
+            const SizedBox(height: 10),
+            // Optional Hub Avatar Bar
+            JadeGlassCard(
+              radius: 18,
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+              child: Row(
+                children: [
+                  _sqGlowSquircle(
+                    icon: Icons.face_retouching_natural_rounded,
+                    tint: accent,
+                    size: 32,
+                    iconSize: 16,
+                    radius: 10,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '星圈头像（选填）',
+                          style: TextStyle(
+                            color: p.textPrimary,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 13.5,
+                          ),
+                        ),
+                        Text(
+                          hasCustomAvatar
+                              ? '已设置专属头像，可随时更换'
+                              : '不设置则保持默认星圈徽标',
+                          style: TextStyle(
+                            color: p.textSecondary,
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (hasCustomAvatar)
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(36, 32),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: busy
+                          ? null
+                          : () => setState(() {
+                              avatarPath = null;
+                              avatarCleared = true;
+                            }),
+                      child: Text(
+                        '恢复默认',
+                        style: TextStyle(
+                          color: p.dangerFg,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  _chip(
+                    c,
+                    hasCustomAvatar ? '更换' : '设置头像',
+                    pickAvatar,
+                    active: !hasCustomAvatar,
+                    icon: Icons.photo_camera_rounded,
+                    fontSize: 12.5,
+                  ),
+                ],
+              ),
+            ),
             const SizedBox(height: 12),
+            // 8 Cover Style Selector Card
+            JadeGlassCard(
+              radius: 22,
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.palette_rounded, size: 16, color: accent),
+                      const SizedBox(width: 6),
+                      Text(
+                        '星圈封面风格（${_covers.length} 款）',
+                        style: TextStyle(
+                          color: p.textPrimary,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  _sqCoverSelector(
+                    c,
+                    selected: (d['cover'] as int? ?? 0).clamp(
+                      0,
+                      _covers.length - 1,
+                    ),
+                    onSelect: (i) => setState(() => d['cover'] = i),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            // Identity & Positioning Card
             JadeGlassCard(
               radius: 22,
               padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    '星圈封面风格',
-                    style: TextStyle(
-                      color: p.textSecondary,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  _sqCoverSelector(
-                    c,
-                    selected: (d['cover'] as int? ?? 0).clamp(0, 3),
-                    onSelect: (i) => setState(() => d['cover'] = i),
-                  ),
                   if (widget.h == null) ...[
-                    field('name', '星圈名称', 16),
-                    field('tags', '兴趣标签 · 空格分隔，最多 5 个', 60, list: true),
-                    const SizedBox(height: 6),
-                    ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
+                    Row(
+                      children: [
+                        Icon(Icons.hub_rounded, size: 16, color: accent),
+                        const SizedBox(width: 6),
+                        Text(
+                          '星圈名称与定位',
+                          style: TextStyle(
+                            color: p.textPrimary,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
+                    field('name', '星圈名称', 16, hint: '2 至 16 个字'),
+                    if (widget.categories.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      Text(
                         '兴趣分类',
                         style: TextStyle(
-                          color: p.textPrimary,
+                          color: p.textSecondary,
+                          fontSize: 12,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      trailing: _sqBadge(
-                        c,
-                        (d['category'] ?? '加载中').toString(),
-                        color: accent,
+                      const SizedBox(height: 7),
+                      Wrap(
+                        spacing: 7,
+                        runSpacing: 7,
+                        children: [
+                          for (final cat in widget.categories.cast<String>())
+                            _chip(
+                              c,
+                              cat,
+                              () => setState(() => d['category'] = cat),
+                              active: d['category'] == cat,
+                              icon: switch (cat) {
+                                '游戏' => Icons.sports_esports_rounded,
+                                '摄影' => Icons.camera_alt_rounded,
+                                '旅行' => Icons.explore_rounded,
+                                _ => Icons.tag_rounded,
+                              },
+                              fontSize: 13,
+                            ),
+                        ],
                       ),
-                      onTap: () async {
-                        final x = await _menu(
-                          c,
-                          '选择分类',
-                          widget.categories.cast<String>(),
-                        );
-                        if (x != null && mounted) {
-                          setState(() => d['category'] = x);
-                        }
-                      },
+                    ],
+                    field('tags', '兴趣标签 · 空格分隔，最多 5 个', 60, list: true),
+                    const SizedBox(height: 12),
+                    Text(
+                      '星圈隐私模式',
+                      style: TextStyle(
+                        color: p.textSecondary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                    flag('closed', '私密星圈 · 审核后浏览，创建后不可更改'),
+                    const SizedBox(height: 8),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        modeCard(
+                          isPrivate: false,
+                          title: '公开星圈',
+                          sub: '广场可搜可浏览，支持开启入圈审核',
+                          icon: Icons.public_rounded,
+                          tint: accent,
+                        ),
+                        const SizedBox(width: 9),
+                        modeCard(
+                          isPrivate: true,
+                          title: '私密星圈',
+                          sub: '审核后浏览，创建后不可更改',
+                          icon: Icons.lock_rounded,
+                          tint: const Color(0xFF8B5CF6),
+                        ),
+                      ],
+                    ),
                   ],
-                  field('bio', '公开简介', 150),
-                  field('rules', '圈内规则', 220),
+                  field('bio', '公开简介', 150, hint: '向同好介绍星圈的氛围与内容'),
+                  field('rules', '圈内规则', 220, hint: '友善交流、发帖规范等（选填）'),
                   if (widget.h != null) ...[
                     field('notice', '置顶公告', 220),
                     if (d['role'] == 'owner')
@@ -783,16 +1113,26 @@ class _EditHub extends State<_HubEditor> {
                       ),
                     flag('staffOnly', '仅圈主和管理员可发帖'),
                   ],
-                  if (d['closed'] != true) flag('approval', '加入需要审核'),
+                  if (d['closed'] != true)
+                    flag('approval', '加入需要审核', sub: '开启后新成员需经圈主或管理员同意'),
                   if (d['closed'] == true)
                     Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(
-                        '圈名、分类、简介和成员数量公开。帖子、附件与成员列表仅成员可见。',
-                        style: TextStyle(
-                          color: p.textSecondary,
-                          fontSize: 12.5,
-                          height: 1.5,
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          color: const Color(0xFF8B5CF6).withValues(
+                            alpha: p.isDark ? 0.16 : 0.08,
+                          ),
+                        ),
+                        child: Text(
+                          '圈名、分类、简介、头像和成员数量公开。帖子、附件与成员列表仅成员可见。',
+                          style: TextStyle(
+                            color: p.textSecondary,
+                            fontSize: 12,
+                            height: 1.5,
+                          ),
                         ),
                       ),
                     ),
@@ -806,12 +1146,17 @@ class _EditHub extends State<_HubEditor> {
                 style: FilledButton.styleFrom(
                   backgroundColor: grad.first,
                   foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: BorderRadius.only(
+                      topLeft: Radius.circular(18),
+                      bottomRight: Radius.circular(18),
+                      topRight: Radius.circular(8),
+                      bottomLeft: Radius.circular(8),
+                    ),
                   ),
                   textStyle: const TextStyle(
                     fontSize: 15.5,
-                    fontWeight: FontWeight.w800,
+                    fontWeight: FontWeight.w900,
                   ),
                 ),
                 onPressed: busy ? null : submit,
