@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
+import '../../app/theme/android_display_polish.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_theme_context.dart';
 
@@ -107,7 +108,7 @@ class _MainGlassNavigationState extends State<MainGlassNavigation>
       ),
       child: SafeArea(
         top: false,
-        minimum: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+        minimum: const EdgeInsets.fromLTRB(14, 8, 14, 12),
         child: Center(
           heightFactor: 1,
           child: Container(
@@ -117,9 +118,9 @@ class _MainGlassNavigationState extends State<MainGlassNavigation>
               borderRadius: border,
               boxShadow: [
                 BoxShadow(
-                  color: dark
-                      ? const Color(0x57000000)
-                      : const Color(0x24243E35),
+                  color: AndroidDisplayPolish.softenShadow(
+                    dark ? const Color(0x57000000) : const Color(0x24243E35),
+                  ),
                   blurRadius: 19,
                   offset: const Offset(0, 5),
                 ),
@@ -134,6 +135,7 @@ class _MainGlassNavigationState extends State<MainGlassNavigation>
                     borderRadius: border,
                     border: Border.all(
                       color: Colors.white.withValues(alpha: dark ? .18 : .88),
+                      width: AndroidDisplayPolish.hairlineBorderWidth(),
                     ),
                     gradient: LinearGradient(
                       begin: Alignment.topLeft,

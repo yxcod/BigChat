@@ -1,7 +1,44 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'android_display_polish.dart';
 import 'app_colors.dart';
+
+TextTheme? _androidRefinedTextTheme(Brightness brightness) {
+  if (!AndroidDisplayPolish.isAndroidPolishActive) return null;
+  final iosTypography = Typography.material2018(platform: TargetPlatform.iOS);
+  final base = brightness == Brightness.dark
+      ? iosTypography.white
+      : iosTypography.black;
+  TextStyle? tune(TextStyle? s) => s?.copyWith(
+    fontFamilyFallback: AndroidDisplayPolish.preferredCjkFontFallbacks,
+  );
+  return base.copyWith(
+    displayLarge: tune(base.displayLarge),
+    displayMedium: tune(base.displayMedium),
+    displaySmall: tune(base.displaySmall),
+    headlineLarge: tune(base.headlineLarge),
+    headlineMedium: tune(base.headlineMedium),
+    headlineSmall: tune(base.headlineSmall),
+    titleLarge: tune(base.titleLarge),
+    titleMedium: tune(base.titleMedium),
+    titleSmall: tune(base.titleSmall),
+    bodyLarge: tune(base.bodyLarge),
+    bodyMedium: tune(base.bodyMedium),
+    bodySmall: tune(base.bodySmall),
+    labelLarge: tune(base.labelLarge),
+    labelMedium: tune(base.labelMedium),
+    labelSmall: tune(base.labelSmall),
+  );
+}
+
+const _unifiedPageTransitions = PageTransitionsTheme(
+  builders: {
+    TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+    TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+    TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+  },
+);
 
 class AppTheme {
   const AppTheme._();
@@ -21,6 +58,12 @@ class AppTheme {
     return ThemeData(
       useMaterial3: false,
       colorScheme: colorScheme,
+      textTheme: _androidRefinedTextTheme(Brightness.light),
+      visualDensity: VisualDensity.standard,
+      splashFactory: NoSplash.splashFactory,
+      splashColor: Colors.transparent,
+      highlightColor: Colors.black.withValues(alpha: 0.045),
+      pageTransitionsTheme: _unifiedPageTransitions,
       primaryColor: AppColors.primary,
       scaffoldBackgroundColor: AppColors.pageBackground,
       dividerColor: AppColors.divider,
@@ -72,6 +115,12 @@ class AppTheme {
       useMaterial3: false,
       brightness: Brightness.dark,
       colorScheme: colorScheme,
+      textTheme: _androidRefinedTextTheme(Brightness.dark),
+      visualDensity: VisualDensity.standard,
+      splashFactory: NoSplash.splashFactory,
+      splashColor: Colors.transparent,
+      highlightColor: Colors.white.withValues(alpha: 0.06),
+      pageTransitionsTheme: _unifiedPageTransitions,
       primaryColor: AppColors.primary,
       scaffoldBackgroundColor: background,
       canvasColor: surface,

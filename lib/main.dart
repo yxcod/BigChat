@@ -19,6 +19,7 @@ import './routes/routeIndex.dart';
 import './utils/storageUtil.dart';
 import './utils/GlobalNavigatorKey.dart';
 import './core/config/app_config.dart';
+import './app/theme/android_display_polish.dart';
 import './app/theme/app_theme.dart';
 import './app/theme/app_theme_controller.dart';
 import './app/theme/app_effects_controller.dart';
@@ -957,39 +958,44 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             ),
         routes: getRoutes(),
         onGenerateRoute: generateRoute,
-        builder: (context, child) => Stack(
-          fit: StackFit.expand,
-          children: [
-            Offstage(
-              offstage: _privacyLockPending,
-              child: ExcludeFocus(
-                excluding: _privacyLockPending,
-                child: TickerMode(
-                  enabled: !_privacyLockPending,
-                  child: Overlay(
-                    initialEntries: [
-                      OverlayEntry(
-                        builder: (context) => Stack(
-                          children: [
-                            if (child != null) Positioned.fill(child: TapSparkles(child: child)),
-                            const Positioned.fill(child: GameFloat()),
-                            if (_connectionNoticeStatus != null)
-                              _buildConnectionNotice(),
-                          ],
+        builder: (context, child) => AndroidDisplayAdapter(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Offstage(
+                offstage: _privacyLockPending,
+                child: ExcludeFocus(
+                  excluding: _privacyLockPending,
+                  child: TickerMode(
+                    enabled: !_privacyLockPending,
+                    child: Overlay(
+                      initialEntries: [
+                        OverlayEntry(
+                          builder: (context) => Stack(
+                            children: [
+                              if (child != null)
+                                Positioned.fill(
+                                  child: TapSparkles(child: child),
+                                ),
+                              const Positioned.fill(child: GameFloat()),
+                              if (_connectionNoticeStatus != null)
+                                _buildConnectionNotice(),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
-            if (_privacyLockPending)
-              CalculatorDecoyPage(
-                key: ValueKey(_lockGeneration),
-                clock: widget.privacyClock,
-                onUnlocked: _completePrivacyUnlock,
-              ),
-          ],
+              if (_privacyLockPending)
+                CalculatorDecoyPage(
+                  key: ValueKey(_lockGeneration),
+                  clock: widget.privacyClock,
+                  onUnlocked: _completePrivacyUnlock,
+                ),
+            ],
+          ),
         ),
       ),
     );

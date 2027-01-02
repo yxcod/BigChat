@@ -3,6 +3,7 @@ import 'package:flutter_base/features/star_shop/themed_icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../app/theme/android_display_polish.dart';
 import '../../app/theme/app_theme_context.dart';
 import 'jade_glass_effects.dart';
 
@@ -261,11 +262,13 @@ class _JadeGlassHeader extends StatelessWidget {
                         shape: BoxShape.circle,
                         border: Border.all(
                           color: palette.glassCardBorder,
-                          width: 1,
+                          width: AndroidDisplayPolish.hairlineBorderWidth(),
                         ),
                         boxShadow: [
                           BoxShadow(
-                            color: palette.glassShadow,
+                            color: AndroidDisplayPolish.softenShadow(
+                              palette.glassShadow,
+                            ),
                             blurRadius: 12,
                             offset: const Offset(0, 4),
                           ),
@@ -334,10 +337,13 @@ class JadeGlassCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: palette.glassCardBg,
         borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: palette.glassCardBorder, width: 1),
+        border: Border.all(
+          color: palette.glassCardBorder,
+          width: AndroidDisplayPolish.hairlineBorderWidth(),
+        ),
         boxShadow: [
           BoxShadow(
-            color: palette.glassShadow,
+            color: AndroidDisplayPolish.softenShadow(palette.glassShadow),
             blurRadius: 18,
             offset: const Offset(0, 6),
           ),
