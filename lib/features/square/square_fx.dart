@@ -1760,6 +1760,234 @@ class _SqPublishButton extends StatelessWidget {
   }
 }
 
+/// Data descriptor for Scheme A tactile bottom-sheet actions (`帖子选项` / `圈内管理`).
+class _SqSheetAction {
+  const _SqSheetAction({
+    required this.id,
+    required this.label,
+    required this.icon,
+    required this.tint,
+    this.subtitle,
+    this.danger = false,
+  });
+
+  final String id;
+  final String label;
+  final IconData icon;
+  final Color tint;
+  final String? subtitle;
+  final bool danger;
+}
+
+/// Scheme A tactile bottom sheet: top row of 3D colorful squircle quick tiles
+/// + bottom frosted safety/danger grouped card. Adapts cleanly across all 8
+/// Star Shop suites (dark & light) and 320px narrow accessibility scales.
+Future<String?> _showSqActionSheet(
+  BuildContext c, {
+  required String title,
+  required List<_SqSheetAction> quick,
+  required List<_SqSheetAction> rows,
+}) {
+  return showAppSheet<String>(
+    context: c,
+    builder: (s) {
+      final sp = _p(s);
+      final allDanger = rows.isNotEmpty && rows.every((r) => r.danger);
+      return AppSheet(
+        title: Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: TextStyle(
+                  color: sp.textPrimary,
+                  fontSize: 17.5,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ),
+            JadeGlassCircleButton(
+              icon: Icons.close_rounded,
+              size: 32,
+              iconSize: 17,
+              onPressed: () => Navigator.pop(s),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (quick.isNotEmpty) ...[
+              LayoutBuilder(
+                builder: (ctx, box) {
+                  final count = quick.length;
+                  final cols = box.maxWidth < 290 && count > 2 ? 2 : count;
+                  const gap = 8.0;
+                  final itemW = (box.maxWidth - gap * (cols - 1)) / cols;
+                  return Wrap(
+                    spacing: gap,
+                    runSpacing: gap,
+                    children: [
+                      for (final q in quick)
+                        SizedBox(
+                          width: itemW,
+                          child: Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(16),
+                              onTap: () => Navigator.pop(s, q.id),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 11,
+                                ),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(16),
+                                  color: _sqFrostedFill(ctx),
+                                  border: Border.all(
+                                    color: q.tint.withValues(
+                                      alpha: sp.isDark ? 0.30 : 0.20,
+                                    ),
+                                  ),
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    _sqGlowSquircle(
+                                      icon: q.icon,
+                                      tint: q.tint,
+                                      size: 40,
+                                      iconSize: 20,
+                                      radius: 13,
+                                    ),
+                                    const SizedBox(height: 7),
+                                    FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        q.label,
+                                        maxLines: 1,
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          color: sp.textPrimary,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+              if (rows.isNotEmpty) const SizedBox(height: 12),
+            ],
+            if (rows.isNotEmpty)
+              Container(
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(17),
+                  color: allDanger
+                      ? sp.dangerFg.withValues(
+                          alpha: sp.isDark ? 0.14 : 0.07,
+                        )
+                      : _sqFrostedFill(s),
+                  border: Border.all(
+                    color: allDanger
+                        ? sp.dangerFg.withValues(
+                            alpha: sp.isDark ? 0.36 : 0.24,
+                          )
+                        : _sqFrostedBorder(s),
+                  ),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < rows.length; i++) ...[
+                      if (i > 0)
+                        Divider(
+                          height: 1,
+                          indent: 54,
+                          endIndent: 12,
+                          color: sp.divider,
+                        ),
+                      Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          onTap: () => Navigator.pop(s, rows[i].id),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 11,
+                            ),
+                            child: Row(
+                              children: [
+                                _sqGlowSquircle(
+                                  icon: rows[i].icon,
+                                  tint: rows[i].tint,
+                                  size: 32,
+                                  iconSize: 16,
+                                  radius: 10,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        rows[i].label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: rows[i].danger
+                                              ? sp.dangerFg
+                                              : sp.textPrimary,
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 14,
+                                        ),
+                                      ),
+                                      if (rows[i].subtitle != null)
+                                        Text(
+                                          rows[i].subtitle!,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: sp.textSecondary,
+                                            fontSize: 11,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                                Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 19,
+                                  color: rows[i].danger
+                                      ? sp.dangerFg.withValues(alpha: 0.72)
+                                      : sp.textSecondary,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+          ],
+        ),
+      );
+    },
+  );
+}
+
 /// Tactile frosted input box replacing raw bottom-underlined fields.
 Widget _sqGlassBox(
   BuildContext c, {

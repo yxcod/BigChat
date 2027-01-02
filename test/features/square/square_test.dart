@@ -731,6 +731,25 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('圈内管理'), findsOneWidget);
     expect(find.text('圈内置顶'), findsOneWidget);
+    expect(find.text('设为精华'), findsOneWidget);
+    expect(find.text('移除违规帖'), findsOneWidget);
+    await t.tap(find.byIcon(Icons.close_rounded).last);
+    await t.pumpAndSettle();
+
+    await t.tap(find.byTooltip('帖子选项'));
+    await t.pumpAndSettle();
+    expect(find.text('帖子选项'), findsOneWidget);
+    expect(find.text('添加收藏'), findsOneWidget);
+    expect(find.text('复制编号'), findsOneWidget);
+    expect(find.text('不感兴趣'), findsOneWidget);
+    expect(find.text('屏蔽作者'), findsOneWidget);
+    expect(find.text('举报帖子'), findsOneWidget);
+    if (capture) {
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('/tmp/181-post-options.png'),
+      );
+    }
     expect(t.takeException(), isNull);
   });
 }
