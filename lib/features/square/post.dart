@@ -1,7 +1,12 @@
 part of 'square.dart';
 
 Future<void> _report(BuildContext c, {int? id, String? user}) async {
-  final reason = await _prompt(c, '举报', hint: '说明问题，提交给管理员审核');
+  final reason = await _prompt(
+    c,
+    '举报',
+    hint: '说明问题，提交给管理员审核',
+    quickOptions: const ['广告引流', '不友善言论', '违规内容', '不实信息'],
+  );
   if (c.mounted &&
       reason != null &&
       reason.isNotEmpty &&
