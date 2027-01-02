@@ -32,15 +32,47 @@ Future<void> _follow(BuildContext c, Sq a, VoidCallback refresh) async {
   if (await _edge(c, 'follow', a['user'], v)) refresh();
 }
 
-Widget _followButton(BuildContext c, Sq a, VoidCallback refresh) => TextButton(
-  onPressed: () => _follow(c, a, refresh),
-  child: Text(switch (a['follow']) {
+Widget _followButton(BuildContext c, Sq a, VoidCallback refresh) {
+  final p = _p(c);
+  final following = (a['follow'] ?? '') != '';
+  final grad = jadePrimaryGradientColors(c);
+  final accent = grad.first;
+  final label = switch (a['follow']) {
     'special' => '特别关注',
     'silent' => '免提醒',
     'normal' => '已关注',
     _ => '+ 关注',
-  }),
-);
+  };
+  return Material(
+    color: Colors.transparent,
+    child: InkWell(
+      borderRadius: BorderRadius.circular(999),
+      onTap: () => _follow(c, a, refresh),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5.5),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(999),
+          gradient: following ? null : LinearGradient(colors: grad),
+          color: following ? p.softChipBg : null,
+          border: Border.all(
+            color: following ? p.softChipBorder : accent.withValues(alpha: 0.3),
+          ),
+        ),
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: following ? p.textSecondary : Colors.white,
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 Widget _media(Sq d) {
   final files = (d['media'] as List? ?? []).cast<Sq>();
   if (files.isEmpty) return const SizedBox.shrink();
@@ -55,13 +87,13 @@ Widget _media(Sq d) {
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       crossAxisCount: n,
-      crossAxisSpacing: 5,
-      mainAxisSpacing: 5,
-      childAspectRatio: n == 1 ? 1.38 : 1,
+      crossAxisSpacing: 6,
+      mainAxisSpacing: 6,
+      childAspectRatio: n == 1 ? 1.42 : 1,
       children: [
         for (final f in files)
           ClipRRect(
-            borderRadius: BorderRadius.circular(13),
+            borderRadius: BorderRadius.circular(14),
             child: _Attachment(d['id'], f, key: ValueKey(f['key'])),
           ),
       ],
@@ -182,45 +214,159 @@ class _PostState extends State<_Post> {
   Widget poll(BuildContext c) {
     final options = d['options'] as List;
     final p = _p(c);
+    final accent = jadePrimaryAccent(c);
     final end = DateTime.now().millisecondsSinceEpoch >= d['until'];
     final old = (d['voted'] as List? ?? []).cast<int>();
     final selected = choices.isEmpty ? old : choices;
+    final votesMap = d['votes'] as Map? ?? const {};
+    int totalVotes = 0;
+    for (var i = 0; i < options.length; i++) {
+      totalVotes += (votesMap['$i'] as num?)?.toInt() ?? 0;
+    }
+
     return Container(
       padding: const EdgeInsets.all(12),
       margin: const EdgeInsets.symmetric(vertical: 8),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         color: p.softChipBg,
+        border: Border.all(color: p.softChipBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            '${d['multi'] == true ? '多选' : '单选'} · ${end ? '已结束' : '${_time(d['until'])} 截止'}',
-            style: TextStyle(color: p.textSecondary, fontSize: 12),
-          ),
-          for (var i = 0; i < options.length; i++)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(
-                selected.contains(i)
-                    ? Icons.check_circle_rounded
-                    : Icons.circle_outlined,
-                color: p.accentIcon,
+          Row(
+            children: [
+              Icon(Icons.poll_rounded, size: 15, color: accent),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  '${d['multi'] == true ? '多选投票' : '单选投票'} · ${end ? '已结束' : '${_time(d['until'])} 截止'}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: p.textSecondary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
-              title: Text(options[i]),
-              trailing: Text("${d['votes']?['$i'] ?? 0} 票"),
-              onTap: end
-                  ? null
-                  : () => setState(() {
-                      if (d['multi'] != true) choices.clear();
-                      if (!choices.add(i)) choices.remove(i);
-                    }),
+              Text(
+                '$totalVotes 票',
+                style: TextStyle(
+                  color: accent,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          for (var i = 0; i < options.length; i++) ...[
+            Builder(
+              builder: (_) {
+                final count = (votesMap['$i'] as num?)?.toInt() ?? 0;
+                final ratio = totalVotes > 0 ? (count / totalVotes) : 0.0;
+                final pct = (ratio * 100).round();
+                final picked = selected.contains(i);
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 7),
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: end
+                          ? null
+                          : () => setState(() {
+                              if (d['multi'] != true) choices.clear();
+                              if (!choices.add(i)) choices.remove(i);
+                            }),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            color: p.glassCardBg,
+                            border: Border.all(
+                              color: picked ? accent : p.softChipBorder,
+                              width: picked ? 1.4 : 0.9,
+                            ),
+                          ),
+                          child: Stack(
+                            children: [
+                              if (totalVotes > 0)
+                                Positioned.fill(
+                                  child: FractionallySizedBox(
+                                    alignment: Alignment.centerLeft,
+                                    widthFactor: ratio.clamp(0.0, 1.0),
+                                    child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        color: accent.withValues(
+                                          alpha: picked
+                                              ? (p.isDark ? 0.28 : 0.18)
+                                              : (p.isDark ? 0.14 : 0.09),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 11,
+                                  vertical: 9,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      picked
+                                          ? Icons.check_circle_rounded
+                                          : Icons.circle_outlined,
+                                      size: 18,
+                                      color: picked ? accent : p.textSecondary,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        options[i].toString(),
+                                        style: TextStyle(
+                                          color: p.textPrimary,
+                                          fontWeight: picked
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      totalVotes > 0 ? '$pct% ($count)' : '$count 票',
+                                      style: TextStyle(
+                                        color: picked ? accent : p.textSecondary,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
             ),
+          ],
           if (!end)
-            FilledButton.tonal(
-              onPressed: choices.isEmpty ? null : () => act('vote', ''),
-              child: Text(old.isEmpty ? '投票' : '更改投票'),
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: JadePrimaryButton(
+                height: 38,
+                borderRadius: 12,
+                onPressed: choices.isEmpty ? null : () => act('vote', ''),
+                child: Text(old.isEmpty ? '投票' : '更改投票'),
+              ),
             ),
         ],
       ),
@@ -230,19 +376,31 @@ class _PostState extends State<_Post> {
   @override
   Widget build(BuildContext c) {
     final p = _p(c);
+    final skin = ShopSkin.of(c);
+    final authorSuite = _authorSuiteId(a);
+    final burstSuite = authorSuite > 0 ? authorSuite : skin.suite;
+    final burstIcon = burstSuite > 0
+        ? friendSuiteMotifIcon(ShopSkin.suiteSpec(burstSuite).ambientMotif)
+        : Icons.auto_awesome;
+    final burstColor = burstSuite > 0
+        ? ShopSkin.suiteSpec(burstSuite).accent(p.isDark)
+        : jadePrimaryAccent(c);
     final original = d['original'];
     final liked = d['liked'] != '';
     final saved = d['saved'] != '';
+
     Widget action(
       IconData icon,
       String name,
       VoidCallback? onTap, {
       bool active = false,
+      bool isHeart = false,
     }) => TextButton.icon(
       style: TextButton.styleFrom(
-        minimumSize: const Size(38, 42),
+        minimumSize: const Size(34, 38),
         padding: const EdgeInsets.symmetric(horizontal: 6),
-        foregroundColor: active ? p.accentIcon : p.textSecondary,
+        foregroundColor: active ? burstColor : p.textSecondary,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
       onPressed: onTap,
       icon: AnimatedSwitcher(
@@ -254,7 +412,9 @@ class _PostState extends State<_Post> {
             scale: anim.drive(CurveTween(curve: Curves.easeOutBack)),
             child: child,
           );
-          if (child.key != const ValueKey(Icons.favorite)) return core;
+          if (!isHeart || child.key != const ValueKey(Icons.favorite)) {
+            return core;
+          }
           return AnimatedBuilder(
             animation: anim,
             child: core,
@@ -272,24 +432,24 @@ class _PostState extends State<_Post> {
                       shape: BoxShape.circle,
                       boxShadow: [
                         BoxShadow(
-                          color: p.accentIcon.withValues(alpha: .42 * (1 - t)),
-                          blurRadius: 10,
+                          color: burstColor.withValues(alpha: 0.45 * (1 - t)),
+                          blurRadius: 11,
                           spreadRadius: 6 * t,
                         ),
                       ],
                     ),
                     child: heart,
                   ),
-                  for (int j = 0; j < 5; j++)
+                  for (int j = 0; j < 6; j++)
                     Transform.translate(
                       offset: Offset.fromDirection(
-                        j * 2 * pi / 5 - .65,
-                        7 + 17 * t,
+                        j * 2 * pi / 6 - 0.52,
+                        7 + 18 * t,
                       ),
                       child: Icon(
-                        Icons.auto_awesome,
-                        size: 9,
-                        color: p.accentIcon.withValues(alpha: 1 - t * t),
+                        burstIcon,
+                        size: 9.5,
+                        color: burstColor.withValues(alpha: 1 - t * t),
                       ),
                     ),
                 ],
@@ -297,141 +457,201 @@ class _PostState extends State<_Post> {
             },
           );
         },
-        child: Icon(icon, key: ValueKey(icon), size: 19),
+        child: Icon(icon, key: ValueKey(icon), size: 18),
       ),
-      label: Text(name),
+      label: Text(
+        name,
+        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+      ),
     );
+
     return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
-          border: _style(a, 'palette') == 0
-              ? null
-              : Border.all(
-                  color: ShopSkin.suiteSpec(
-                    _style(a, 'palette'),
-                  ).highlight.withValues(alpha: .6),
-                  width: 2,
-                ),
-        ),
-        position: DecorationPosition.foreground,
-        child: JadeGlassCard(
-          padding: const EdgeInsets.fromLTRB(15, 14, 15, 5),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: InkWell(
-                      onTap: () => go(
-                        SquarePage(
-                          title: '作者主页',
-                          user: a['user'],
-                          channel: 'author',
-                        ),
+      padding: const EdgeInsets.only(bottom: 13),
+      child: _SuiteCardShell(
+        suiteId: authorSuite,
+        seed: d['id'] as int? ?? 0,
+        padding: const EdgeInsets.fromLTRB(15, 14, 15, 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => go(
+                      SquarePage(
+                        title: '作者主页',
+                        user: a['user'],
+                        channel: 'author',
                       ),
-                      child: Row(
-                        children: [
-                          _avatar(c, a),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  a['name'],
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: p.textPrimary,
-                                    shadows: _style(a, 'palette') == 0
-                                        ? null
-                                        : [
-                                            Shadow(
-                                              color:
-                                                  ShopSkin.suiteSpec(
-                                                    _style(a, 'palette'),
-                                                  ).highlight.withValues(
-                                                    alpha: .55,
-                                                  ),
-                                              blurRadius: 6,
-                                            ),
-                                          ],
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 16,
-                                  ),
-                                ),
-                                _signature(c, a),
-                                if (a['verified'] != '')
-                                  Text(
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _avatar(c, a, size: 40),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              authorSuite > 0
+                                  ? FriendSuiteNameText(
+                                      name: a['name'].toString(),
+                                      suiteId: authorSuite,
+                                      isDark: p.isDark,
+                                      fontSize: 15.5,
+                                    )
+                                  : Text(
+                                      a['name'].toString(),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: p.textPrimary,
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 15.5,
+                                      ),
+                                    ),
+                              const SizedBox(height: 3),
+                              _signature(c, a),
+                              if ((a['verified'] ?? '') != '')
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 2),
+                                  child: Text(
                                     '✓ ${a['verified']}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                       color: p.accentIcon,
-                                      fontSize: 12,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
                                     ),
                                   ),
-                                Text(
-                                  d['category'],
-                                  style: TextStyle(
-                                    color: p.textSecondary,
-                                    fontSize: 12,
-                                  ),
                                 ),
-                              ],
-                            ),
+                            ],
                           ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (a['user'] != _me) _followButton(c, a, widget.refresh),
+                    SizedBox(
+                      width: 32,
+                      height: 32,
+                      child: IconButton(
+                        padding: EdgeInsets.zero,
+                        onPressed: more,
+                        icon: Icon(
+                          Icons.more_horiz_rounded,
+                          size: 20,
+                          color: p.textSecondary,
+                        ),
+                        tooltip: '帖子选项',
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: widget.detail ? null : detail,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (d['featured'] == true ||
+                      d['pinned'] == true ||
+                      d['top'] == true ||
+                      d['fine'] == true ||
+                      d['format'] == '提问' ||
+                      (d['title'] ?? '') != '')
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 7),
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 5,
+                        children: [
+                          if (d['pinned'] == true || d['top'] == true)
+                            _sqBadge(
+                              c,
+                              '置顶',
+                              icon: Icons.push_pin_rounded,
+                              filled: true,
+                            ),
+                          if (d['featured'] == true)
+                            _sqBadge(
+                              c,
+                              '推荐精选',
+                              icon: Icons.auto_awesome_rounded,
+                              color: const Color(0xFFF59E0B),
+                            ),
+                          if (d['fine'] == true)
+                            _sqBadge(
+                              c,
+                              '精华',
+                              icon: Icons.workspace_premium_rounded,
+                              color: const Color(0xFFF59E0B),
+                            ),
+                          if (d['format'] == '提问')
+                            _sqBadge(
+                              c,
+                              d['best'] == null ? '待解答' : '已解决',
+                              icon: d['best'] == null
+                                  ? Icons.help_outline_rounded
+                                  : Icons.check_circle_rounded,
+                              color: d['best'] == null
+                                  ? const Color(0xFF0EA5E9)
+                                  : const Color(0xFF10B981),
+                            ),
+                          if ((d['title'] ?? '') != '')
+                            _sqBadge(
+                              c,
+                              d['title'].toString(),
+                              color: const Color(0xFF8B5CF6),
+                            ),
                         ],
                       ),
                     ),
-                  ),
-                  if (a['user'] != _me) _followButton(c, a, widget.refresh),
-                  IconButton(
-                    onPressed: more,
-                    icon: Icon(Icons.more_horiz, color: p.textSecondary),
-                    tooltip: '帖子选项',
-                  ),
+                  if ((d['body'] ?? '') != '')
+                    Text(
+                      d['body'].toString(),
+                      maxLines: widget.detail ? null : 6,
+                      overflow: widget.detail ? null : TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: p.textPrimary,
+                        fontSize: 15.5,
+                        height: 1.62,
+                      ),
+                    ),
+                  if ((d['mentions'] as List? ?? []).isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        [for (final u in d['mentions']) '@$u'].join(' '),
+                        style: TextStyle(
+                          color: jadePrimaryAccent(c),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
                 ],
               ),
-              const SizedBox(height: 10),
-              InkWell(
-                onTap: widget.detail ? null : detail,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (d['featured'] == true || d['pinned'] == true)
-                      Text(
-                        d['pinned'] == true ? '置顶' : '推荐精选',
-                        style: TextStyle(
-                          color: p.accentIcon,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    if (d['body'] != '')
-                      Text(
-                        d['body'],
-                        maxLines: widget.detail ? null : 6,
-                        overflow: widget.detail ? null : TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: p.textPrimary,
-                          fontSize: 16,
-                          height: 1.6,
-                        ),
-                      ),
-                    if ((d['mentions'] as List? ?? []).isNotEmpty)
-                      Text(
-                        [for (final u in d['mentions']) '@$u'].join(' '),
-                        style: TextStyle(color: p.accentIcon),
-                      ),
-                  ],
-                ),
-              ),
-              if (d['hub'] != null ||
-                  d['format'] == '提问' ||
-                  d['format'] == '连载')
-                Wrap(
-                  spacing: 8,
+            ),
+            if (d['hub'] != null ||
+                d['format'] == '连载' ||
+                d['manager'] == true)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Wrap(
+                  spacing: 7,
+                  runSpacing: 6,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     if (d['hub'] != null)
@@ -446,15 +666,10 @@ class _PostState extends State<_Post> {
                           ),
                         ),
                         icon: d['sealed'] == true
-                            ? Icons.lock
+                            ? Icons.lock_rounded
                             : Icons.hub_rounded,
                         active: true,
                       ),
-                    if (d['top'] == true) const Text('置顶'),
-                    if (d['fine'] == true) const Text('精华'),
-                    if ((d['title'] ?? '') != '') Text(d['title']),
-                    if (d['format'] == '提问')
-                      Text(d['best'] == null ? '待解答' : '已解决'),
                     if (d['format'] == '连载')
                       _chip(
                         c,
@@ -469,71 +684,104 @@ class _PostState extends State<_Post> {
                             widget.refresh();
                           }
                         },
+                        active: d['subscribed'] == true,
+                        icon: Icons.auto_stories_rounded,
                       ),
                     if (d['manager'] == true)
-                      _chip(c, '管理帖子', () async {
-                        final options = {
-                          d['top'] == true ? '取消置顶' : '圈内置顶': 'top',
-                          d['fine'] == true ? '取消精华' : '设为精华': 'fine',
-                          '移除违规帖': 'remove',
-                        };
-                        final choice = await _menu(
-                          c,
-                          '圈内管理',
-                          options.keys.toList(),
-                        );
-                        if (choice == null || !c.mounted) return;
-                        final k = options[choice]!;
-                        if (k == 'remove' &&
-                            await _prompt(c, '确认移除这篇帖子？', danger: true) ==
-                                null) {
-                          return;
-                        }
-                        if (c.mounted &&
-                            await _do(c, 'thread', {
-                              'kind': k,
-                              'id': d['id'],
-                              'on': d[k] != true,
-                            }) &&
-                            mounted) {
-                          widget.refresh();
-                        }
-                      }),
+                      _chip(
+                        c,
+                        '管理帖子',
+                        () async {
+                          final options = {
+                            d['top'] == true ? '取消置顶' : '圈内置顶': 'top',
+                            d['fine'] == true ? '取消精华' : '设为精华': 'fine',
+                            '移除违规帖': 'remove',
+                          };
+                          final choice = await _menu(
+                            c,
+                            '圈内管理',
+                            options.keys.toList(),
+                          );
+                          if (choice == null || !c.mounted) return;
+                          final k = options[choice]!;
+                          if (k == 'remove' &&
+                              await _prompt(c, '确认移除这篇帖子？', danger: true) ==
+                                  null) {
+                            return;
+                          }
+                          if (c.mounted &&
+                              await _do(c, 'thread', {
+                                'kind': k,
+                                'id': d['id'],
+                                'on': d[k] != true,
+                              }) &&
+                              mounted) {
+                            widget.refresh();
+                          }
+                        },
+                        icon: Icons.admin_panel_settings_outlined,
+                      ),
                   ],
                 ),
-              if (widget.detail && d['hub'] != null) ...[
-                if (d['flash'] != null &&
-                    flash.current &&
-                    flash.rooms[d['flash']] != null)
-                  FlashTile(flash.rooms[d['flash']]!),
-                if (a['user'] == _me ||
-                    (d['ticket'] != null &&
-                        (!flash.current ||
-                            flash.rooms[d['flash']]?['state'] != 'live')))
-                  _chip(
-                    c,
-                    a['user'] == _me
-                        ? (d['flash'] == null ? '发起 24 小时闪聊' : '刷新入群邀请 · 10 分钟')
-                        : '加入闪聊',
-                    () => _flashDiscussion(c, d, widget.refresh),
-                    icon: Icons.bolt,
+              ),
+            if (widget.detail && d['hub'] != null) ...[
+              if (d['flash'] != null &&
+                  flash.current &&
+                  flash.rooms[d['flash']] != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: FlashTile(flash.rooms[d['flash']]!),
+                ),
+              if (a['user'] == _me ||
+                  (d['ticket'] != null &&
+                      (!flash.current ||
+                          flash.rooms[d['flash']]?['state'] != 'live')))
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: _chip(
+                      c,
+                      a['user'] == _me
+                          ? (d['flash'] == null
+                              ? '发起 24 小时闪聊'
+                              : '刷新入群邀请 · 10 分钟')
+                          : '加入闪聊',
+                      () => _flashDiscussion(c, d, widget.refresh),
+                      icon: Icons.bolt_rounded,
+                    ),
                   ),
-              ],
-              if ((d['tags'] as List? ?? []).isNotEmpty)
-                Wrap(
-                  spacing: 10,
+                ),
+            ],
+            if ((d['tags'] as List? ?? []).isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
                   children: [
                     for (final t in d['tags'])
                       InkWell(
+                        borderRadius: BorderRadius.circular(999),
                         onTap: () => go(
                           SquarePage(title: '#$t', tag: t, channel: 'topic'),
                         ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 7),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(999),
+                            color: jadePrimaryAccent(c).withValues(
+                              alpha: p.isDark ? 0.16 : 0.09,
+                            ),
+                          ),
                           child: Text(
                             '#$t',
                             style: TextStyle(
-                              color: p.accentIcon,
+                              color: jadePrimaryAccent(c),
+                              fontSize: 12.5,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -541,65 +789,82 @@ class _PostState extends State<_Post> {
                       ),
                   ],
                 ),
-              if (d['run'] != null) _RunCard(d['run']),
-              _media(d),
-              if (d['source'] != null)
-                ListTile(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  tileColor: p.softChipBg,
-                  title: Text(
-                    original == null
-                        ? '原帖暂不可见'
-                        : '@${original['author']['name']}',
-                  ),
-                  subtitle: original == null
-                      ? null
-                      : Text(
-                          original['run'] != null
-                              ? '消灭 BUG · ${original['run']['score']} 分'
-                              : original['body'],
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+              ),
+            if (d['run'] != null) _RunCard(d['run']),
+            _media(d),
+            if (d['source'] != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(14),
                   onTap: original == null
                       ? null
                       : () => go(_Detail(d['source'])),
-                ),
-              if (d['options'] != null) poll(c),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 9),
-                child: Text(
-                  [
-                    _time(d['stamp']),
-                    if (d['city'] != '') d['city'],
-                    if (d['private'] == true) '仅关注者',
-                    if (d['edited'] == true) '已编辑',
-                  ].join(' · '),
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: p.textSecondary,
-                    height: 1.5,
+                  child: Container(
+                    padding: const EdgeInsets.all(11),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(14),
+                      color: p.softChipBg,
+                      border: Border.all(color: p.softChipBorder),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          original == null
+                              ? '原帖暂不可见'
+                              : '@${original['author']['name']}',
+                          style: TextStyle(
+                            color: jadePrimaryAccent(c),
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
+                          ),
+                        ),
+                        if (original != null) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            original['run'] != null
+                                ? '消灭 BUG · ${original['run']['score']} 分'
+                                : original['body'].toString(),
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: p.textSecondary,
+                              fontSize: 13,
+                              height: 1.45,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
               ),
-              if (a['user'] != _me)
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton.icon(
-                    icon: Image.asset(
-                      'assets/images/points/star_shell.png',
-                      width: 20,
-                      height: 20,
-                    ),
-                    label: const Text('打赏'),
-                    onPressed: () => _tip(c, d),
-                  ),
+            if (d['options'] != null) poll(c),
+            Padding(
+              padding: const EdgeInsets.only(top: 8, bottom: 8),
+              child: Text(
+                [
+                  if ((d['category'] ?? '') != '') d['category'],
+                  _time(d['stamp']),
+                  if ((d['city'] ?? '') != '') d['city'],
+                  if (d['private'] == true) '仅关注者',
+                  if (d['edited'] == true) '已编辑',
+                ].join(' · '),
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: p.textSecondary,
+                  height: 1.4,
                 ),
-              Divider(height: 1, color: p.divider),
-              Wrap(
+              ),
+            ),
+            Divider(height: 1, color: p.divider),
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Wrap(
                 alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 2,
                 children: [
                   action(
                     Icons.repeat_rounded,
@@ -631,26 +896,75 @@ class _PostState extends State<_Post> {
                     child: action(
                       liked ? Icons.favorite : Icons.favorite_border,
                       liked
-                          ? d['liked']
+                          ? d['liked'].toString()
                           : d['likes'] == 0
                           ? '赞'
                           : d['likes'].toString(),
                       () => act('like', liked ? '' : '赞'),
                       active: liked,
+                      isHeart: true,
                     ),
                   ),
                   IconButton(
+                    visualDensity: VisualDensity.compact,
                     onPressed: () => act('save', saved ? '' : '默认收藏'),
                     tooltip: saved ? '取消收藏' : '收藏',
                     icon: Icon(
-                      saved ? Icons.bookmark : Icons.bookmark_border,
-                      color: saved ? p.accentIcon : p.textSecondary,
+                      saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                      size: 19,
+                      color: saved ? burstColor : p.textSecondary,
                     ),
                   ),
+                  if (a['user'] != _me)
+                    Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: () => _tip(c, d),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(999),
+                            color: const Color(0xFFF59E0B).withValues(
+                              alpha: p.isDark ? 0.20 : 0.12,
+                            ),
+                            border: Border.all(
+                              color: const Color(0xFFF59E0B).withValues(
+                                alpha: 0.36,
+                              ),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Image.asset(
+                                'assets/images/points/star_shell.png',
+                                width: 15,
+                                height: 15,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                '打赏',
+                                style: TextStyle(
+                                  color: p.isDark
+                                      ? const Color(0xFFFCD34D)
+                                      : const Color(0xFFB45309),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -679,38 +993,57 @@ Future<void> _comment(
         title: Text(reply == null ? '写评论' : '回复 ${reply['author']['name']}'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TextField(
-              autofocus: true,
-              maxLength: 400,
-              maxLines: 4,
-              onChanged: (v) => value = v,
-              decoration: const InputDecoration(hintText: '友善交流，分享你的看法'),
+            _sqGlassBox(
+              s,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: TextField(
+                autofocus: true,
+                maxLength: 400,
+                maxLines: 4,
+                onChanged: (v) => value = v,
+                decoration: const InputDecoration(
+                  hintText: '友善交流，分享你的看法',
+                  border: InputBorder.none,
+                ),
+              ),
             ),
-            TextButton.icon(
-              onPressed: busy
-                  ? null
-                  : () async {
-                      if (path != '') {
-                        update(() => path = '');
-                        return;
-                      }
-                      try {
-                        final f = await ImagePicker().pickImage(
-                          source: ImageSource.gallery,
-                          imageQuality: 80,
-                          maxWidth: 1600,
-                        );
-                        if (f != null && s.mounted) update(() => path = f.path);
-                      } catch (_) {
-                        if (s.mounted) update(() => error = '未能选择图片');
-                      }
-                    },
-              icon: const Icon(Icons.image_outlined),
-              label: Text(path.isEmpty ? '附加图片' : '移除已选图片'),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: _chip(
+                s,
+                path.isEmpty ? '附加图片' : '移除已选图片',
+                busy
+                    ? () {}
+                    : () async {
+                        if (path != '') {
+                          update(() => path = '');
+                          return;
+                        }
+                        try {
+                          final f = await ImagePicker().pickImage(
+                            source: ImageSource.gallery,
+                            imageQuality: 80,
+                            maxWidth: 1600,
+                          );
+                          if (f != null && s.mounted) {
+                            update(() => path = f.path);
+                          }
+                        } catch (_) {
+                          if (s.mounted) update(() => error = '未能选择图片');
+                        }
+                      },
+                active: path.isNotEmpty,
+                icon: Icons.image_outlined,
+              ),
             ),
             if (error != '')
-              Text(error, style: TextStyle(color: _p(s).dangerFg)),
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(error, style: TextStyle(color: _p(s).dangerFg)),
+              ),
           ],
         ),
         actions: [
@@ -939,6 +1272,7 @@ class _DetailState extends State<_Detail> {
   @override
   Widget build(BuildContext c) {
     final p = _p(c);
+    final accent = jadePrimaryAccent(c);
     final list = [...comments]
       ..sort(
         (a, b) => a['pinned'] == true && b['pinned'] != true
@@ -951,169 +1285,368 @@ class _DetailState extends State<_Detail> {
             ? a['id'].compareTo(b['id'])
             : b['id'].compareTo(a['id']),
       );
-    return JadeGlassPageScaffold(
-      title: '帖子详情',
-      body: post == null
-          ? error == ''
-                ? const Center(child: CircularProgressIndicator())
-                : _empty(c, error, retry: load)
-          : Column(
-              children: [
-                Expanded(
-                  child: RefreshIndicator(
-                    onRefresh: load,
-                    child: NotificationListener<ScrollEndNotification>(
-                      onNotification: _remember,
-                      child: ListView.builder(
-                        controller: _threadScroll,
-                        padding: const EdgeInsets.all(14),
-                        itemCount: list.length + 2,
-                        itemBuilder: (c, i) {
-                          if (i == 0) return _Post(post!, load, detail: true);
-                          if (i == 1) {
-                            return Wrap(
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Padding(
-                                  padding: const EdgeInsets.only(right: 6),
-                                  child: Text(
-                                    '评论 ${post!['comments']}',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      color: p.textPrimary,
+    return _SquarePulseScope(
+      child: JadeGlassPageScaffold(
+        title: '帖子详情',
+        body: post == null
+            ? error == ''
+                  ? const Center(child: CircularProgressIndicator())
+                  : _empty(c, error, retry: load)
+            : Column(
+                children: [
+                  Expanded(
+                    child: RefreshIndicator(
+                      onRefresh: load,
+                      child: NotificationListener<ScrollEndNotification>(
+                        onNotification: _remember,
+                        child: ListView.builder(
+                          controller: _threadScroll,
+                          padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
+                          itemCount: list.length + 2,
+                          itemBuilder: (c, i) {
+                            if (i == 0) {
+                              return _Post(post!, load, detail: true);
+                            }
+                            if (i == 1) {
+                              return Padding(
+                                padding: const EdgeInsets.only(
+                                  top: 2,
+                                  bottom: 10,
+                                ),
+                                child: Wrap(
+                                  alignment: WrapAlignment.spaceBetween,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  children: [
+                                    Text(
+                                      '评论 ${post!['comments']}',
+                                      style: TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w800,
+                                        color: p.textPrimary,
+                                      ),
                                     ),
-                                  ),
+                                    Wrap(
+                                      spacing: 6,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        _chip(
+                                          c,
+                                          '热门',
+                                          () => setState(() => hot = true),
+                                          active: hot,
+                                        ),
+                                        _chip(
+                                          c,
+                                          '最新',
+                                          () => setState(() => hot = false),
+                                          active: !hot,
+                                        ),
+                                        JadeGlassCircleButton(
+                                          icon: Icons.format_list_numbered_rounded,
+                                          tooltip: '楼层浏览',
+                                          onPressed: floors,
+                                          size: 32,
+                                          iconSize: 17,
+                                        ),
+                                        if (before != null)
+                                          _chip(
+                                            c,
+                                            '更多',
+                                            () => load(more: true),
+                                          ),
+                                      ],
+                                    ),
+                                  ],
                                 ),
-                                TextButton(
-                                  onPressed: () => setState(() => hot = !hot),
-                                  child: Text(hot ? '热门优先 ⇅' : '最新优先 ⇅'),
+                              );
+                            }
+                            final x = list[i - 2];
+                            final a = x['author'];
+                            final floor = x['floor'] ?? i - 1;
+                            final isBest = x['id'] == post!['best'];
+                            final isOp = post!['author']['user'] == a['user'];
+                            final bubbleStyle = _style(a, 'bubble');
+                            final commentSuite = _authorSuiteId(a);
+                            final bubbleTint = bubbleStyle > 0
+                                ? ShopSkin.suiteSpec(bubbleStyle)
+                                    .accent(p.isDark)
+                                : null;
+                            return Padding(
+                              key: _positions.putIfAbsent(
+                                x['id'],
+                                () => GlobalKey(),
+                              ),
+                              padding: EdgeInsets.only(
+                                left: x['reply'] == null ? 0 : 20,
+                                bottom: 10,
+                              ),
+                              child: _SuiteCardShell(
+                                suiteId: commentSuite,
+                                seed: x['id'] as int? ?? i,
+                                borderRadius: 18,
+                                padding: const EdgeInsets.fromLTRB(
+                                  12,
+                                  11,
+                                  12,
+                                  6,
                                 ),
-                                IconButton(
-                                  tooltip: '楼层浏览',
-                                  onPressed: floors,
-                                  icon: const Icon(Icons.format_list_numbered),
-                                ),
-                                if (before != null)
-                                  TextButton(
-                                    onPressed: () => load(more: true),
-                                    child: const Text('更多'),
-                                  ),
-                              ],
-                            );
-                          }
-                          final x = list[i - 2];
-                          final a = x['author'];
-                          return Padding(
-                            key: _positions.putIfAbsent(
-                              x['id'],
-                              () => GlobalKey(),
-                            ),
-                            padding: EdgeInsets.only(
-                              left: x['reply'] == null ? 0 : 22,
-                              bottom: 9,
-                            ),
-                            child: JadeGlassCard(
-                              padding: const EdgeInsets.all(12),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      _avatar(c, a, size: 30),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          "${x['floor'] ?? i - 1}楼  ${x['id'] == post!['best'] ? '最佳回答 · ' : ''}${x['title'] ?? ''} ${x['pinned'] == true ? '置顶 · ' : ''}${a['name']}${post!['author']['user'] == a['user'] ? ' · 楼主' : ''}",
-                                          style: TextStyle(
-                                            color: p.accentIcon,
-                                            fontWeight: FontWeight.w600,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        _avatar(c, a, size: 32),
+                                        const SizedBox(width: 9),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Wrap(
+                                                spacing: 5,
+                                                runSpacing: 4,
+                                                crossAxisAlignment:
+                                                    WrapCrossAlignment.center,
+                                                children: [
+                                                  commentSuite > 0
+                                                      ? FriendSuiteNameText(
+                                                          name: a['name']
+                                                              .toString(),
+                                                          suiteId: commentSuite,
+                                                          isDark: p.isDark,
+                                                          fontSize: 14,
+                                                        )
+                                                      : Text(
+                                                          a['name'].toString(),
+                                                          style: TextStyle(
+                                                            color:
+                                                                p.textPrimary,
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                            fontSize: 14,
+                                                          ),
+                                                        ),
+                                                  _sqBadge(
+                                                    c,
+                                                    '#$floor楼',
+                                                    color: p.textSecondary,
+                                                  ),
+                                                  if (isOp)
+                                                    _sqBadge(
+                                                      c,
+                                                      '楼主',
+                                                      color: accent,
+                                                      filled: true,
+                                                    ),
+                                                  if (isBest)
+                                                    _sqBadge(
+                                                      c,
+                                                      '最佳回答',
+                                                      icon: Icons
+                                                          .check_circle_rounded,
+                                                      color: const Color(
+                                                        0xFF10B981,
+                                                      ),
+                                                    ),
+                                                  if (x['pinned'] == true)
+                                                    _sqBadge(
+                                                      c,
+                                                      '置顶',
+                                                      color: const Color(
+                                                        0xFFF59E0B,
+                                                      ),
+                                                    ),
+                                                  if ((x['title'] ?? '') != '')
+                                                    _sqBadge(
+                                                      c,
+                                                      x['title'].toString(),
+                                                      color: const Color(
+                                                        0xFF8B5CF6,
+                                                      ),
+                                                    ),
+                                                ],
+                                              ),
+                                              const SizedBox(height: 3),
+                                              _signature(c, a),
+                                            ],
                                           ),
                                         ),
-                                      ),
-                                      IconButton(
-                                        onPressed: () => menu(x),
-                                        icon: const Icon(Icons.more_horiz),
-                                      ),
-                                    ],
-                                  ),
-                                  _signature(c, a),
-                                  Container(
-                                    margin: const EdgeInsets.symmetric(
-                                      vertical: 6,
+                                        SizedBox(
+                                          width: 30,
+                                          height: 30,
+                                          child: IconButton(
+                                            padding: EdgeInsets.zero,
+                                            onPressed: () => menu(x),
+                                            icon: Icon(
+                                              Icons.more_horiz_rounded,
+                                              size: 19,
+                                              color: p.textSecondary,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                    padding: const EdgeInsets.all(10),
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(14),
-                                      color: _style(a, 'bubble') == 0
-                                          ? p.softChipBg
-                                          : ShopSkin.suiteSpec(
-                                              _style(a, 'bubble'),
-                                            ).highlight.withValues(alpha: .14),
-                                    ),
-                                    child: Text(
-                                      "${x['to'] == null ? '' : '回复 @${x['to']}　'}${x['body']}",
-                                      style: TextStyle(
-                                        color: p.textPrimary,
-                                        height: 1.5,
+                                    Container(
+                                      margin: const EdgeInsets.only(
+                                        top: 8,
+                                        bottom: 4,
                                       ),
-                                    ),
-                                  ),
-                                  _media(x),
-                                  Wrap(
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    children: [
-                                      Text(
-                                        _time(x['stamp']),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 11,
+                                        vertical: 9,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(14),
+                                        color: bubbleTint == null
+                                            ? p.softChipBg
+                                            : bubbleTint.withValues(
+                                                alpha: p.isDark ? 0.16 : 0.10,
+                                              ),
+                                        border: bubbleTint == null
+                                            ? null
+                                            : Border.all(
+                                                color: bubbleTint.withValues(
+                                                  alpha: 0.28,
+                                                ),
+                                              ),
+                                      ),
+                                      child: Text(
+                                        "${x['to'] == null ? '' : '回复 @${x['to']}　'}${x['body']}",
                                         style: TextStyle(
-                                          color: p.textSecondary,
-                                          fontSize: 12,
+                                          color: p.textPrimary,
+                                          height: 1.55,
                                         ),
                                       ),
-                                      TextButton(
-                                        onPressed: () =>
-                                            _comment(c, post!, load, x),
-                                        child: const Text('回复'),
-                                      ),
-                                      TextButton(
-                                        onPressed: () async {
-                                          if (await _do(c, 'act', {
-                                            'id': x['id'],
-                                            'kind': 'like',
-                                            'val': x['liked'] == '' ? '赞' : '',
-                                          })) {
-                                            load();
-                                          }
-                                        },
-                                        child: Text(
-                                          "${x['liked'] == '' ? '♡' : '♥'} ${x['likes']}",
+                                    ),
+                                    _media(x),
+                                    Wrap(
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      spacing: 6,
+                                      children: [
+                                        Text(
+                                          _time(x['stamp']),
+                                          style: TextStyle(
+                                            color: p.textSecondary,
+                                            fontSize: 11.5,
+                                          ),
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
+                                        TextButton(
+                                          style: TextButton.styleFrom(
+                                            minimumSize: const Size(36, 32),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                            ),
+                                            tapTargetSize: MaterialTapTargetSize
+                                                .shrinkWrap,
+                                          ),
+                                          onPressed: () =>
+                                              _comment(c, post!, load, x),
+                                          child: const Text('回复'),
+                                        ),
+                                        TextButton.icon(
+                                          style: TextButton.styleFrom(
+                                            minimumSize: const Size(36, 32),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                            ),
+                                            foregroundColor: x['liked'] == ''
+                                                ? p.textSecondary
+                                                : accent,
+                                            tapTargetSize: MaterialTapTargetSize
+                                                .shrinkWrap,
+                                          ),
+                                          onPressed: () async {
+                                            if (await _do(c, 'act', {
+                                              'id': x['id'],
+                                              'kind': 'like',
+                                              'val': x['liked'] == ''
+                                                  ? '赞'
+                                                  : '',
+                                            })) {
+                                              load();
+                                            }
+                                          },
+                                          icon: Icon(
+                                            x['liked'] == ''
+                                                ? Icons.favorite_border_rounded
+                                                : Icons.favorite_rounded,
+                                            size: 15,
+                                          ),
+                                          label: Text('${x['likes']}'),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
-                          );
-                        },
+                            );
+                          },
+                        ),
                       ),
                     ),
                   ),
-                ),
-                SafeArea(
-                  top: false,
-                  child: FilledButton.tonalIcon(
-                    onPressed: post!['allowComment'] == true
-                        ? () => _comment(c, post!, load)
-                        : null,
-                    icon: const Icon(Icons.edit_outlined),
-                    label: Text(
-                      post!['allowComment'] == true ? '写下你的评论' : '评论已关闭',
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+                    decoration: BoxDecoration(
+                      color: p.glassCardBg,
+                      border: Border(top: BorderSide(color: p.divider)),
+                    ),
+                    child: SafeArea(
+                      top: false,
+                      child: Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: post!['allowComment'] == true
+                              ? () => _comment(c, post!, load)
+                              : null,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 11,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(999),
+                              color: p.softChipBg,
+                              border: Border.all(color: p.softChipBorder),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.edit_outlined,
+                                  size: 18,
+                                  color: post!['allowComment'] == true
+                                      ? accent
+                                      : p.textSecondary,
+                                ),
+                                const SizedBox(width: 9),
+                                Expanded(
+                                  child: Text(
+                                    post!['allowComment'] == true
+                                        ? '写下你的评论'
+                                        : '评论已关闭',
+                                    style: TextStyle(
+                                      color: p.textSecondary,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ],
-            ),
+                ],
+              ),
+      ),
     );
   }
 }

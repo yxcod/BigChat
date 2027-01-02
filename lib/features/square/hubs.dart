@@ -10,114 +10,196 @@ const _roles = {
   'request': '待审核',
   'blocked': '已拉黑',
 };
+
 Widget _hubArt(BuildContext c, Sq h, {bool large = false}) {
   final p = _p(c);
-  final cover = h['cover'] ?? 0;
-  final hue = [p.jadeTileBg, p.tealTileBg, p.slateTileBg, p.tealTileBg][cover];
+  final skin = ShopSkin.of(c);
+  final accent = jadePrimaryAccent(c);
+  final grad = jadePrimaryGradientColors(c);
+  final pulse = _SquarePulseScope.maybeOf(c);
+  final cover = (h['cover'] as int? ?? 0).clamp(0, 3);
+  final palettes = [
+    [p.jadeTileBg, p.tealTileBg],
+    [
+      accent.withValues(alpha: p.isDark ? 0.28 : 0.16),
+      p.jadeTileBg,
+    ],
+    [
+      const Color(0xFF4F46E5).withValues(alpha: p.isDark ? 0.28 : 0.14),
+      p.tealTileBg,
+    ],
+    [
+      const Color(0xFF0F766E).withValues(alpha: p.isDark ? 0.30 : 0.16),
+      p.slateTileBg,
+    ],
+  ][cover];
+
   return Container(
-    padding: EdgeInsets.all(large ? 20 : 13),
     decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(22),
       gradient: LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [hue, p.jadeTileBg, p.accentIcon.withValues(alpha: .13)],
+        colors: [...palettes, p.glassCardBg],
       ),
-      border: Border.all(color: p.accentIcon.withValues(alpha: .22)),
-    ),
-    child: Stack(
-      children: [
-        if (large)
-          Positioned.fill(
-            child: IgnorePointer(
-              child: Opacity(
-                opacity: .42,
-                child: ShopSuiteAmbientLayer(suite: ShopSkin.of(c).suite),
-              ),
-            ),
-          ),
-        Positioned(
-          right: -20,
-          bottom: -32,
-          child: Icon(
-            [
-              Icons.filter_drama,
-              Icons.waves,
-              Icons.blur_circular,
-              Icons.rocket_launch,
-            ][cover],
-            size: 130,
-            color: p.accentIcon.withValues(alpha: .09),
-          ),
-        ),
-        Row(
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: LinearGradient(
-                  colors: [p.accentIcon.withValues(alpha: .22), p.jadeTileBg],
-                ),
-                border: Border.all(color: p.softChipBorder),
-                boxShadow: [
-                  BoxShadow(
-                    color: p.accentIcon.withValues(alpha: .13),
-                    blurRadius: 9,
-                  ),
-                ],
-              ),
-              child: Icon(
-                h['closed'] == true
-                    ? Icons.lock_rounded
-                    : h['category'] == '游戏'
-                    ? Icons.sports_esports_rounded
-                    : Icons.hub_rounded,
-                color: p.accentIcon,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${h['name']}${h['official'] == true ? '  · 官方' : ''}',
-                    style: TextStyle(
-                      fontSize: large ? 21 : 17,
-                      fontWeight: FontWeight.w800,
-                      color: p.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    [
-                      h['category'],
-                      if (h['members'] != null) '${h['members']} 人',
-                      if (h['closed'] == true) '私密',
-                      if (_roles[h['role']] != null) _roles[h['role']],
-                      if (h['state'] == 1) '审核中',
-                      if (h['state'] == 2) '已冻结',
-                    ].join(' · '),
-                    style: TextStyle(color: p.textSecondary, fontSize: 12),
-                  ),
-                  const SizedBox(height: 5),
-                  if ((h['bio'] ?? '') != '')
-                    Text(
-                      h['bio'],
-                      maxLines: large ? 8 : 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: p.textPrimary, height: 1.4),
-                    ),
-                ],
-              ),
-            ),
-            if (!large) Icon(Icons.chevron_right, color: p.accentIcon),
-          ],
+      border: Border.all(
+        color: accent.withValues(alpha: large ? 0.34 : 0.20),
+        width: large ? 1.25 : 1,
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: accent.withValues(alpha: p.isDark ? 0.16 : 0.10),
+          blurRadius: large ? 16 : 10,
+          offset: const Offset(0, 4),
         ),
       ],
+    ),
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(21),
+      child: Stack(
+        children: [
+          if (large && skin.suite > 0)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Opacity(
+                  opacity: 0.48,
+                  child: ShopSuiteAmbientLayer(suite: skin.suite),
+                ),
+              ),
+            ),
+          if (large && skin.suite > 0)
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              child: IgnorePointer(
+                child: _SuiteShimmerRibbon(
+                  suiteId: skin.suite,
+                  isDark: p.isDark,
+                  pulse: pulse,
+                ),
+              ),
+            ),
+          Padding(
+            padding: EdgeInsets.all(large ? 18 : 14),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Container(
+                  width: large ? 54 : 46,
+                  height: large ? 54 : 46,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(large ? 17 : 15),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: grad,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: accent.withValues(alpha: 0.28),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: Icon(
+                    h['closed'] == true
+                        ? Icons.lock_rounded
+                        : h['category'] == '游戏'
+                        ? Icons.sports_esports_rounded
+                        : Icons.hub_rounded,
+                    color: Colors.white,
+                    size: large ? 26 : 22,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            h['name'].toString(),
+                            style: TextStyle(
+                              fontSize: large ? 20 : 16.5,
+                              fontWeight: FontWeight.w800,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                          if (h['official'] == true)
+                            _sqBadge(
+                              c,
+                              '官方',
+                              icon: Icons.verified_rounded,
+                              color: const Color(0xFF0EA5E9),
+                            ),
+                          if (h['closed'] == true)
+                            _sqBadge(
+                              c,
+                              '私密',
+                              icon: Icons.lock_outline_rounded,
+                              color: const Color(0xFF8B5CF6),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        [
+                          if (h['category'] != null) h['category'],
+                          if (h['members'] != null) '${h['members']} 人',
+                          if (_roles[h['role']] != null) _roles[h['role']],
+                          if (h['state'] == 1) '审核中',
+                          if (h['state'] == 2) '已冻结',
+                        ].join(' · '),
+                        style: TextStyle(
+                          color: p.textSecondary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if ((h['bio'] ?? '') != '') ...[
+                        const SizedBox(height: 5),
+                        Text(
+                          h['bio'].toString(),
+                          maxLines: large ? 6 : 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: p.textPrimary.withValues(alpha: 0.88),
+                            fontSize: 13,
+                            height: 1.42,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (!large) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: p.softChipBg,
+                    ),
+                    child: Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: accent,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
     ),
   );
 }
@@ -203,6 +285,7 @@ class _DirectoryState extends State<HubDirectory> {
   @override
   Widget build(BuildContext c) {
     final p = _p(c);
+    final accent = jadePrimaryAccent(c);
     final all = (data['rows'] as List? ?? []).cast<Sq>();
     final rows = all
         .where(
@@ -231,86 +314,19 @@ class _DirectoryState extends State<HubDirectory> {
             (h['members'] as int),
     };
     rows.sort((a, b) => rank(b).compareTo(rank(a)));
-    return JadeGlassPageScaffold(
-      title: '星圈',
-      body: RefreshIndicator(
-        onRefresh: load,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(14),
-          children: [
-            JadeGlassCard(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '找到同好',
-                          style: TextStyle(
-                            color: p.textPrimary,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 21,
-                          ),
-                        ),
-                      ),
-                      _chip(
-                        c,
-                        '创建星圈',
-                        () => visit(_HubEditor(data['categories'] ?? [])),
-                        icon: Icons.add_rounded,
-                        active: true,
-                      ),
-                    ],
-                  ),
-                  TextFormField(
-                    initialValue: query,
-                    style: TextStyle(color: p.textPrimary),
-                    onChanged: (s) => setState(() => query = s.trim()),
-                    decoration: const InputDecoration(
-                      prefixIcon: Icon(Icons.search),
-                      hintText: '搜索圈名、标签或编号',
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        for (final f in {
-                          '推荐',
-                          '我的',
-                          '最近',
-                          '热门',
-                          '新晋',
-                          '官方',
-                          '已屏蔽',
-                          ...?data['categories'] as List?,
-                        })
-                          Padding(
-                            padding: const EdgeInsets.only(right: 7),
-                            child: _chip(
-                              c,
-                              f,
-                              () => setState(() => filter = f),
-                              active: f == filter,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (busy) const LinearProgressIndicator(),
-            if (error.isNotEmpty)
-              TextButton(onPressed: load, child: Text('$error · 重试')),
-            if (filter == '推荐' && query.isEmpty) ...[
-              const SizedBox(height: 12),
+    final topics = (data['topics'] as List? ?? []).take(6).toList();
+    return _SquarePulseScope(
+      child: JadeGlassPageScaffold(
+        title: '星圈',
+        body: RefreshIndicator(
+          onRefresh: load,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 48),
+            children: [
               JadeGlassCard(
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+                radius: 22,
+                padding: const EdgeInsets.fromLTRB(14, 13, 14, 14),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -318,65 +334,230 @@ class _DirectoryState extends State<HubDirectory> {
                       children: [
                         Expanded(
                           child: Text(
-                            '七日话题榜',
+                            '找到同好',
                             style: TextStyle(
                               color: p.textPrimary,
-                              fontWeight: FontWeight.bold,
+                              fontWeight: FontWeight.w900,
+                              fontSize: 20,
                             ),
                           ),
                         ),
-                        TextButton(
-                          onPressed: () async {
-                            final t = await _prompt(c, '创建或参与话题', hint: '话题名称');
-                            if (mounted && t != null && t.isNotEmpty) {
-                              visit(SquareComposer(tag: t, initial: ''));
-                            }
-                          },
-                          child: const Text('发起话题'),
+                        _chip(
+                          c,
+                          '创建星圈',
+                          () => visit(_HubEditor(data['categories'] ?? [])),
+                          icon: Icons.add_rounded,
+                          active: true,
                         ),
                       ],
                     ),
-                    for (final x in (data['topics'] as List? ?? []).take(6))
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        leading: Icon(
-                          Icons.trending_up_rounded,
-                          color: p.accentIcon,
-                        ),
-                        title: Text(
-                          '#${x['tag']}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: Text('${x['authors']} 人发帖'),
-                        onTap: () => visit(
-                          SquarePage(
-                            title: '#${x['tag']}',
-                            channel: 'topic',
-                            tag: x['tag'],
+                    const SizedBox(height: 10),
+                    _sqGlassBox(
+                      c,
+                      radius: 999,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: TextFormField(
+                        initialValue: query,
+                        style: TextStyle(color: p.textPrimary),
+                        onChanged: (s) => setState(() => query = s.trim()),
+                        decoration: InputDecoration(
+                          prefixIcon: Icon(
+                            Icons.search_rounded,
+                            size: 20,
+                            color: accent,
                           ),
+                          prefixIconConstraints: const BoxConstraints(
+                            minWidth: 34,
+                            minHeight: 34,
+                          ),
+                          hintText: '搜索圈名、标签或编号',
+                          hintStyle: TextStyle(
+                            color: p.textSecondary,
+                            fontSize: 13.5,
+                          ),
+                          border: InputBorder.none,
                         ),
                       ),
+                    ),
+                    const SizedBox(height: 10),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          for (final f in {
+                            '推荐',
+                            '我的',
+                            '最近',
+                            '热门',
+                            '新晋',
+                            '官方',
+                            '已屏蔽',
+                            ...?data['categories'] as List?,
+                          })
+                            Padding(
+                              padding: const EdgeInsets.only(right: 7),
+                              child: _chip(
+                                c,
+                                f,
+                                () => setState(() => filter = f),
+                                active: f == filter,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),
-            ],
-            if (!busy && rows.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(22),
-                child: Center(child: Text('暂无匹配星圈，试试其他分类')),
-              ),
-            for (final h in rows)
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(20),
-                  onTap: () => enter(h),
-                  child: _hubArt(c, h),
+              if (busy)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: _sqProgressBar(c, 0.45),
                 ),
-              ),
-          ],
+              if (error.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: _empty(c, error, retry: load),
+                ),
+              if (filter == '推荐' && query.isEmpty && topics.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                JadeGlassCard(
+                  radius: 22,
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.local_fire_department_rounded,
+                            size: 18,
+                            color: const Color(0xFFF97316),
+                          ),
+                          const SizedBox(width: 5),
+                          Expanded(
+                            child: Text(
+                              '七日话题榜',
+                              style: TextStyle(
+                                color: p.textPrimary,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 15.5,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              minimumSize: const Size(44, 32),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed: () async {
+                              final t = await _prompt(
+                                c,
+                                '创建或参与话题',
+                                hint: '话题名称',
+                              );
+                              if (mounted && t != null && t.isNotEmpty) {
+                                visit(SquareComposer(tag: t, initial: ''));
+                              }
+                            },
+                            child: const Text('发起话题'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      for (var idx = 0; idx < topics.length; idx++)
+                        Builder(
+                          builder: (_) {
+                            final x = topics[idx];
+                            final medalColor = switch (idx) {
+                              0 => const Color(0xFFF59E0B),
+                              1 => const Color(0xFF94A3B8),
+                              2 => const Color(0xFFD97706),
+                              _ => p.textSecondary,
+                            };
+                            return InkWell(
+                              borderRadius: BorderRadius.circular(12),
+                              onTap: () => visit(
+                                SquarePage(
+                                  title: '#${x['tag']}',
+                                  channel: 'topic',
+                                  tag: x['tag'],
+                                ),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 7,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 22,
+                                      height: 22,
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(7),
+                                        color: idx < 3
+                                            ? medalColor.withValues(alpha: 0.18)
+                                            : p.softChipBg,
+                                      ),
+                                      child: Text(
+                                        '${idx + 1}',
+                                        style: TextStyle(
+                                          color: medalColor,
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w900,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 9),
+                                    Expanded(
+                                      child: Text(
+                                        '#${x['tag']}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: p.textPrimary,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      '${x['authors']} 人发帖',
+                                      style: TextStyle(
+                                        color: p.textSecondary,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+              if (!busy && rows.isEmpty)
+                _empty(c, '暂无匹配星圈，试试其他分类'),
+              for (final h in rows)
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(22),
+                      onTap: () => enter(h),
+                      child: _hubArt(c, h),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -428,14 +609,24 @@ class _EditHub extends State<_HubEditor> {
   @override
   Widget build(BuildContext c) {
     final p = _p(c);
-    Widget field(String k, String label, int n, {bool list = false}) =>
-        TextFormField(
+    final accent = jadePrimaryAccent(c);
+    Widget field(String k, String label, int n, {bool list = false}) => Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: _sqGlassBox(
+        c,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        radius: 15,
+        child: TextFormField(
           initialValue: list ? (d[k] as List? ?? []).join(' ') : d[k] ?? '',
           maxLength: n,
           minLines: 1,
           maxLines: 3,
           style: TextStyle(color: p.textPrimary),
-          decoration: InputDecoration(labelText: label),
+          decoration: InputDecoration(
+            labelText: label,
+            labelStyle: TextStyle(color: p.textSecondary),
+            border: InputBorder.none,
+          ),
           onChanged: (v) => setState(
             () => d[k] = list
                 ? v
@@ -445,75 +636,133 @@ class _EditHub extends State<_HubEditor> {
                       .toList()
                 : v.trim(),
           ),
-        );
+        ),
+      ),
+    );
     Widget flag(String k, String label) => SwitchListTile(
       contentPadding: EdgeInsets.zero,
-      title: Text(label),
+      activeThumbColor: accent,
+      title: Text(
+        label,
+        style: TextStyle(
+          color: p.textPrimary,
+          fontWeight: FontWeight.w600,
+          fontSize: 14,
+        ),
+      ),
       value: d[k] == true,
       onChanged: (v) => setState(() => d[k] = v),
     );
-    return JadeGlassPageScaffold(
-      title: widget.h == null ? '创建星圈' : '星圈设置',
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          _hubArt(c, {...d, 'name': d['name'] ?? '你的星圈'}, large: true),
-          const SizedBox(height: 12),
-          JadeGlassCard(
-            padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-            child: Column(
-              children: [
-                Wrap(
-                  spacing: 6,
-                  children: [
-                    for (int i = 0; i < 4; i++)
-                      _chip(
-                        c,
-                        _covers[i],
-                        () => setState(() => d['cover'] = i),
-                        active: d['cover'] == i,
-                      ),
-                  ],
-                ),
-                if (widget.h == null) ...[
-                  field('name', '星圈名称', 16),
-                  field('tags', '兴趣标签 · 空格分隔，最多 5 个', 60, list: true),
-                  ListTile(
-                    title: const Text('兴趣分类'),
-                    trailing: Text(d['category'] ?? '加载中'),
-                    onTap: () async {
-                      final x = await _menu(
-                        c,
-                        '选择分类',
-                        widget.categories.cast<String>(),
-                      );
-                      if (x != null && mounted) {
-                        setState(() => d['category'] = x);
-                      }
-                    },
+    return _SquarePulseScope(
+      child: JadeGlassPageScaffold(
+        title: widget.h == null ? '创建星圈' : '星圈设置',
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 48),
+          children: [
+            _hubArt(c, {...d, 'name': d['name'] ?? '你的星圈'}, large: true),
+            const SizedBox(height: 12),
+            JadeGlassCard(
+              radius: 22,
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    '星圈封面风格',
+                    style: TextStyle(
+                      color: p.textSecondary,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                  flag('closed', '私密星圈 · 审核后浏览，创建后不可更改'),
+                  const SizedBox(height: 8),
+                  _sqCoverSelector(
+                    c,
+                    selected: (d['cover'] as int? ?? 0).clamp(0, 3),
+                    onSelect: (i) => setState(() => d['cover'] = i),
+                  ),
+                  if (widget.h == null) ...[
+                    field('name', '星圈名称', 16),
+                    field('tags', '兴趣标签 · 空格分隔，最多 5 个', 60, list: true),
+                    const SizedBox(height: 6),
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        '兴趣分类',
+                        style: TextStyle(
+                          color: p.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      trailing: _sqBadge(
+                        c,
+                        (d['category'] ?? '加载中').toString(),
+                        color: accent,
+                      ),
+                      onTap: () async {
+                        final x = await _menu(
+                          c,
+                          '选择分类',
+                          widget.categories.cast<String>(),
+                        );
+                        if (x != null && mounted) {
+                          setState(() => d['category'] = x);
+                        }
+                      },
+                    ),
+                    flag('closed', '私密星圈 · 审核后浏览，创建后不可更改'),
+                  ],
+                  field('bio', '公开简介', 150),
+                  field('rules', '圈内规则', 220),
+                  if (widget.h != null) ...[
+                    field('notice', '置顶公告', 220),
+                    if (d['role'] == 'owner')
+                      field(
+                        'groups',
+                        '关联自己创建的群号 · 最多 6 个，空格分隔',
+                        100,
+                        list: true,
+                      ),
+                    flag('staffOnly', '仅圈主和管理员可发帖'),
+                  ],
+                  if (d['closed'] != true) flag('approval', '加入需要审核'),
+                  if (d['closed'] == true)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        '圈名、分类、简介和成员数量公开。帖子、附件与成员列表仅成员可见。',
+                        style: TextStyle(
+                          color: p.textSecondary,
+                          fontSize: 12.5,
+                          height: 1.5,
+                        ),
+                      ),
+                    ),
                 ],
-                field('bio', '公开简介', 150),
-                field('rules', '圈内规则', 220),
-                if (widget.h != null) ...[
-                  field('notice', '置顶公告', 220),
-                  if (d['role'] == 'owner')
-                    field('groups', '关联自己创建的群号 · 最多 6 个，空格分隔', 100, list: true),
-                  flag('staffOnly', '仅圈主和管理员可发帖'),
-                ],
-                if (d['closed'] != true) flag('approval', '加入需要审核'),
-                if (d['closed'] == true)
-                  const Text('圈名、分类、简介和成员数量公开。帖子、附件与成员列表仅成员可见。'),
-              ],
+              ),
             ),
-          ),
-          const SizedBox(height: 16),
-          FilledButton(
-            onPressed: busy ? null : submit,
-            child: Text(widget.h == null ? '创建星圈' : '保存设置'),
-          ),
-        ],
+            const SizedBox(height: 16),
+            SizedBox(
+              height: 48,
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: accent,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  textStyle: const TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                onPressed: busy ? null : submit,
+                child: Text(widget.h == null ? '创建星圈' : '保存设置'),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -622,89 +871,287 @@ class _Members extends State<_Roster> {
   Widget build(BuildContext c) {
     final mine = rows.where((x) => x['user'] == _me).firstOrNull;
     final p = _p(c);
+    final grad = jadePrimaryGradientColors(c);
+    final accent = grad.first;
     final members = rows.where(_joined).toList();
-    return JadeGlassPageScaffold(
-      title: '成员与活跃榜',
-      body: RefreshIndicator(
-        onRefresh: load,
-        child: ListView(
-          padding: const EdgeInsets.all(14),
-          physics: const AlwaysScrollableScrollPhysics(),
-          children: [
-            if (busy) const LinearProgressIndicator(),
-            if (error != '')
-              TextButton(onPressed: load, child: Text('$error · 重试')),
-            if (mine != null)
-              JadeGlassCard(
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Lv.${mine['level']}   ${mine['xp']} 经验   ${mine['medal']}',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: p.accentIcon,
-                        fontSize: 18,
+    final ordered = [...rows.where((x) => !_joined(x)), ...members];
+    return _SquarePulseScope(
+      child: JadeGlassPageScaffold(
+        title: '成员与活跃榜',
+        body: RefreshIndicator(
+          onRefresh: load,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 48),
+            physics: const AlwaysScrollableScrollPhysics(),
+            children: [
+              if (busy)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _sqProgressBar(c, 0.45),
+                ),
+              if (error != '') _empty(c, error, retry: load),
+              if (mine != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(22),
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: grad,
                       ),
-                    ),
-                    Text(
-                      "连续签到 ${mine['sign']?['streak'] ?? 0} 天 · 累计 ${mine['sign']?['total'] ?? 0} 天",
-                    ),
-                    const Text('每连续签到 7 天额外奖励 20 经验。有效发帖、评论、获赞和精华帖可提升等级。'),
-                    Wrap(
-                      spacing: 10,
-                      children: [
-                        FilledButton(
-                          onPressed: mine['checked'] == true || busy
-                              ? null
-                              : () => act('sign'),
-                          child: Text(
-                            mine['checked'] == true ? '今天已签到' : '每日签到',
-                          ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: accent.withValues(alpha: 0.28),
+                          blurRadius: 16,
+                          offset: const Offset(0, 6),
                         ),
-                        if (_staff(h))
-                          TextButton(
-                            onPressed: () async {
-                              final u = await _prompt(
-                                c,
-                                '邀请加入星圈',
-                                hint: '全信账号',
-                              );
-                              if (u != null && u != '') act('invite', user: u);
-                            },
-                            child: const Text('邀请成员'),
-                          ),
                       ],
                     ),
-                  ],
-                ),
-              ),
-            for (final x in [...rows.where((x) => !_joined(x)), ...members])
-              ListTile(
-                leading: _avatar(c, x),
-                title: Text("${x['name']} · ${_roles[x['role']]}"),
-                subtitle: Text(
-                  _joined(x)
-                      ? "第 ${members.indexOf(x) + 1} 名 · Lv.${x['level']} · ${x['xp']} 经验  ${x['hubTitle'] ?? ''} ${x['medal']}"
-                      : x['user'],
-                ),
-                trailing: _staff(h) && x['user'] != _me && x['role'] != 'owner'
-                    ? IconButton(
-                        icon: const Icon(Icons.more_horiz),
-                        onPressed: () => manage(x),
-                      )
-                    : null,
-                onTap: () => _open(
-                  c,
-                  SquarePage(
-                    title: x['name'],
-                    channel: 'author',
-                    user: x['user'],
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(999),
+                                color: Colors.white.withValues(alpha: 0.22),
+                              ),
+                              child: Text(
+                                'Lv.${mine['level']} · ${mine['medal']}',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 12.5,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              '${mine['xp']} 经验',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w900,
+                                fontSize: 19,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          "连续签到 ${mine['sign']?['streak'] ?? 0} 天 · 累计 ${mine['sign']?['total'] ?? 0} 天",
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.92),
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '每连续签到 7 天额外奖励 20 经验。有效发帖、评论、获赞和精华帖可提升等级。',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.78),
+                            fontSize: 12,
+                            height: 1.45,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: Colors.white,
+                                foregroundColor: accent,
+                                disabledBackgroundColor: Colors.white
+                                    .withValues(alpha: 0.28),
+                                disabledForegroundColor: Colors.white,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                              ),
+                              onPressed: mine['checked'] == true || busy
+                                  ? null
+                                  : () => act('sign'),
+                              icon: Icon(
+                                mine['checked'] == true
+                                    ? Icons.check_circle_rounded
+                                    : Icons.bolt_rounded,
+                                size: 17,
+                              ),
+                              label: Text(
+                                mine['checked'] == true ? '今天已签到' : '每日签到',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            if (_staff(h))
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: Colors.white,
+                                  side: BorderSide(
+                                    color: Colors.white.withValues(alpha: 0.55),
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                ),
+                                onPressed: () async {
+                                  final u = await _prompt(
+                                    c,
+                                    '邀请加入星圈',
+                                    hint: '全信账号',
+                                  );
+                                  if (u != null && u != '') {
+                                    act('invite', user: u);
+                                  }
+                                },
+                                icon: const Icon(
+                                  Icons.person_add_alt_1_rounded,
+                                  size: 16,
+                                ),
+                                label: const Text('邀请成员'),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-          ],
+              for (final x in ordered)
+                Builder(
+                  builder: (_) {
+                    final joined = _joined(x);
+                    final rankIdx = joined ? members.indexOf(x) : -1;
+                    final medalColor = switch (rankIdx) {
+                      0 => const Color(0xFFF59E0B),
+                      1 => const Color(0xFF94A3B8),
+                      2 => const Color(0xFFD97706),
+                      _ => p.textSecondary,
+                    };
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 9),
+                      child: JadeGlassCard(
+                        radius: 18,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () => _open(
+                            c,
+                            SquarePage(
+                              title: x['name'],
+                              channel: 'author',
+                              user: x['user'],
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              if (joined) ...[
+                                Container(
+                                  width: 26,
+                                  height: 26,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(8),
+                                    color: rankIdx < 3
+                                        ? medalColor.withValues(alpha: 0.20)
+                                        : p.softChipBg,
+                                  ),
+                                  child: Text(
+                                    '${rankIdx + 1}',
+                                    style: TextStyle(
+                                      color: medalColor,
+                                      fontWeight: FontWeight.w900,
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 9),
+                              ],
+                              _avatar(c, x, size: 38),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Wrap(
+                                      spacing: 5,
+                                      runSpacing: 4,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        Text(
+                                          x['name'].toString(),
+                                          style: TextStyle(
+                                            color: p.textPrimary,
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 14.5,
+                                          ),
+                                        ),
+                                        if (_roles[x['role']] != null)
+                                          _sqBadge(
+                                            c,
+                                            _roles[x['role']]!,
+                                            color: x['role'] == 'owner'
+                                                ? const Color(0xFFF59E0B)
+                                                : accent,
+                                          ),
+                                        if ((x['hubTitle'] ?? '') != '')
+                                          _sqBadge(
+                                            c,
+                                            x['hubTitle'].toString(),
+                                            color: const Color(0xFF8B5CF6),
+                                          ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      joined
+                                          ? 'Lv.${x['level']} · ${x['xp']} 经验 · ${x['medal']}'
+                                          : '@${x['user']}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: p.textSecondary,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (_staff(h) &&
+                                  x['user'] != _me &&
+                                  x['role'] != 'owner')
+                                IconButton(
+                                  icon: Icon(
+                                    Icons.more_horiz_rounded,
+                                    color: p.textSecondary,
+                                  ),
+                                  onPressed: () => manage(x),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -714,6 +1161,7 @@ class _Members extends State<_Roster> {
 extension _CircleHeader on _SquareState {
   Widget hubHeader(BuildContext c, Sq h) {
     final p = _p(c);
+    final accent = jadePrimaryAccent(c);
     Future<void> send(String k, {String? val}) async {
       if (!mounted) return;
       if (await _do(context, 'hub', {
@@ -735,52 +1183,126 @@ extension _CircleHeader on _SquareState {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _hubArt(c, h, large: true),
-        for (final pin in extra['pins'] ?? [])
-          ListTile(
-            dense: true,
-            leading: Icon(Icons.push_pin_rounded, color: p.accentIcon),
-            title: Text(
-              pin['body'] == '' ? '查看置顶帖子' : pin['body'],
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+        if ((h['notice'] ?? '') != '' || (extra['pins'] as List? ?? []).isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: JadeGlassCard(
+              radius: 18,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (h['notice'] != null && h['notice'] != '')
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.campaign_rounded,
+                            size: 18,
+                            color: accent,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              h['notice'].toString(),
+                              style: TextStyle(
+                                color: p.textPrimary,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13.5,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  for (final pin in extra['pins'] ?? [])
+                    InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => visit(_Detail(pin['id'])),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 5),
+                        child: Row(
+                          children: [
+                            _sqBadge(
+                              c,
+                              '置顶',
+                              icon: Icons.push_pin_rounded,
+                              color: accent,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                pin['body'] == '' ? '查看置顶帖子' : pin['body'],
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: p.textPrimary,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: 17,
+                              color: p.textSecondary,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
-            onTap: () => visit(_Detail(pin['id'])),
           ),
-        if (h['notice'] != null && h['notice'] != '')
-          ListTile(
-            leading: Icon(Icons.campaign, color: p.accentIcon),
-            title: Text(h['notice']),
-          ),
+        const SizedBox(height: 10),
         Wrap(
           spacing: 7,
+          runSpacing: 7,
           children: [
             if (_joined(h)) ...[
               if (h['staffOnly'] != true || _staff(h))
-                _chip(c, '发帖', compose, active: true, icon: Icons.edit),
-              _chip(c, '签到 · 成员榜', () => visit(_Roster(widget.hub!))),
+                _chip(c, '发帖', compose, active: true, icon: Icons.edit_rounded),
+              _chip(
+                c,
+                '签到 · 成员榜',
+                () => visit(_Roster(widget.hub!)),
+                icon: Icons.emoji_events_rounded,
+              ),
               if (_staff(h))
-                _chip(c, '管理', () => visit(_HubEditor(const [], h: h))),
+                _chip(
+                  c,
+                  '管理',
+                  () => visit(_HubEditor(const [], h: h)),
+                  icon: Icons.tune_rounded,
+                ),
               if (h['role'] != 'owner')
                 _chip(c, '退出', () async {
                   if (await _prompt(c, '确认退出星圈？', danger: true) != null) {
                     send('leave');
                   }
-                }),
+                }, icon: Icons.logout_rounded),
               for (final g in h['groups'] ?? [])
                 _chip(c, '申请加入群 $g', () async {
                   if (await _prompt(c, '向群主发送入群申请？') != null) {
                     send('groupApply', val: g);
                   }
-                }),
+                }, icon: Icons.groups_rounded),
             ] else if (h['role'] != 'request')
               _chip(
                 c,
                 h['approval'] == true ? '申请加入' : '加入星圈',
                 () => send('join'),
                 active: true,
+                icon: Icons.add_rounded,
               ),
             if ((h['rules'] ?? '') != '')
-              _chip(c, '圈规', () => _prompt(c, h['rules'])),
+              _chip(
+                c,
+                '圈规',
+                () => _prompt(c, h['rules']),
+                icon: Icons.gavel_rounded,
+              ),
             _chip(c, '圈内搜索', () async {
               final q = await _prompt(c, '圈内搜索', hint: '关键词');
               if (q != null && q.isNotEmpty && mounted) {
@@ -793,11 +1315,13 @@ extension _CircleHeader on _SquareState {
                   ),
                 );
               }
-            }),
+            }, icon: Icons.search_rounded),
           ],
         ),
+        const SizedBox(height: 10),
         Wrap(
           spacing: 7,
+          runSpacing: 6,
           children: [
             for (final e in const {
               'latest': '最新',
@@ -812,6 +1336,7 @@ extension _CircleHeader on _SquareState {
               ),
           ],
         ),
+        const SizedBox(height: 6),
       ],
     );
   }

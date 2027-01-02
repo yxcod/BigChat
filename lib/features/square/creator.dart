@@ -8,41 +8,26 @@ int _style(Sq a, String key) => a['fx'] == false ? 0 : (a[key] as int? ?? 0);
 Widget _signature(BuildContext c, Sq a) {
   final p = _p(c);
   final lv = (a['level'] as int? ?? 1).clamp(1, 6);
-  final official = a['official'] ?? '';
+  final official = (a['official'] ?? '').toString();
+  final suiteId = _authorSuiteId(a);
   return Wrap(
-    spacing: 6,
+    spacing: 5,
     runSpacing: 4,
     crossAxisAlignment: WrapCrossAlignment.center,
     children: [
-      if (_style(a, 'palette') > 0) Charm(_style(a, 'palette'), size: 13),
-      Text(
+      _sqBadge(
+        c,
         'Lv.$lv · ${_levels[lv - 1]}',
-        style: TextStyle(
-          fontSize: 12,
-          color: p.accentIcon,
-          fontWeight: FontWeight.w700,
-        ),
+        color: jadePrimaryAccent(c),
       ),
-      if (official != '')
-        Text.rich(
-          TextSpan(
-            children: [
-              WidgetSpan(
-                alignment: PlaceholderAlignment.middle,
-                child: Icon(
-                  Icons.verified_rounded,
-                  size: 16,
-                  color: p.accentIcon,
-                ),
-              ),
-              TextSpan(text: ' 官方 · $official'),
-            ],
-          ),
-          style: TextStyle(
-            fontSize: 12,
-            color: p.textPrimary,
-            fontWeight: FontWeight.w700,
-          ),
+      if (suiteId > 0)
+        FriendSuiteBadgePill(suiteId: suiteId, isDark: p.isDark),
+      if (official.isNotEmpty)
+        _sqBadge(
+          c,
+          '官方 · $official',
+          icon: Icons.verified_rounded,
+          color: const Color(0xFF0EA5E9),
         ),
     ],
   );
@@ -50,27 +35,45 @@ Widget _signature(BuildContext c, Sq a) {
 
 Widget _banner(BuildContext c, Sq a) {
   final p = _p(c);
+  final accent = jadePrimaryAccent(c);
   final cover = (a['cover'] as int? ?? 0).clamp(0, 3);
+  final suiteId = _authorSuiteId(a) > 0 ? _authorSuiteId(a) : ShopSkin.of(c).suite;
+  final pulse = _SquarePulseScope.maybeOf(c);
   final colors = [
     [p.jadeTileBg, p.tealTileBg],
-    [p.tealTileBg, p.accentIcon.withValues(alpha: .38), p.jadeTileBg],
-    [p.slateTileBg, p.jadeTileBg, p.tealTileBg],
-    [p.jadeTileBg, p.slateTileBg],
+    [
+      accent.withValues(alpha: p.isDark ? 0.42 : 0.28),
+      const Color(0xFF1D4ED8).withValues(alpha: p.isDark ? 0.44 : 0.24),
+      p.jadeTileBg,
+    ],
+    [
+      const Color(0xFF312E81).withValues(alpha: p.isDark ? 0.56 : 0.28),
+      p.tealTileBg,
+      accent.withValues(alpha: p.isDark ? 0.36 : 0.22),
+    ],
+    [
+      const Color(0xFF0F172A).withValues(alpha: 0.78),
+      p.slateTileBg,
+      accent.withValues(alpha: 0.34),
+    ],
   ][cover];
   return SizedBox(
-    height: 116,
+    height: 128,
     child: Stack(
       alignment: Alignment.center,
       children: [
         Positioned.fill(
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(20),
             child: DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                   colors: colors,
+                ),
+                border: Border.all(
+                  color: accent.withValues(alpha: p.isDark ? 0.30 : 0.22),
                 ),
               ),
               child: Stack(
@@ -80,22 +83,39 @@ Widget _banner(BuildContext c, Sq a) {
                     Image.asset(
                       'assets/games/bug_hunter/cover.webp',
                       fit: BoxFit.cover,
-                      opacity: const AlwaysStoppedAnimation(.7),
+                      opacity: const AlwaysStoppedAnimation(0.55),
                     ),
                   if (cover == 2)
-                    Icon(
-                      Icons.blur_circular_rounded,
-                      size: 156,
-                      color: p.accentIcon.withValues(alpha: .21),
+                    Align(
+                      alignment: const Alignment(0.75, -0.3),
+                      child: Icon(
+                        Icons.blur_circular_rounded,
+                        size: 130,
+                        color: accent.withValues(alpha: 0.18),
+                      ),
                     ),
-                  if (a['fx'] != false)
-                    ShopSuiteAmbientLayer(suite: ShopSkin.of(c).suite),
+                  if (a['fx'] != false && suiteId > 0)
+                    Opacity(
+                      opacity: 0.65,
+                      child: ShopSuiteAmbientLayer(suite: suiteId),
+                    ),
+                  if (a['fx'] != false && suiteId > 0)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: 0,
+                      child: _SuiteShimmerRibbon(
+                        suiteId: suiteId,
+                        isDark: p.isDark,
+                        pulse: pulse,
+                      ),
+                    ),
                 ],
               ),
             ),
           ),
         ),
-        _avatar(c, a, size: 70),
+        _avatar(c, a, size: 72),
       ],
     ),
   );
@@ -113,91 +133,136 @@ class _EditProfileState extends State<_EditProfile> {
   bool saving = false;
   @override
   Widget build(BuildContext c) {
-    final xp = a['xp'] ?? 0;
+    final p = _p(c);
+    final accent = jadePrimaryAccent(c);
+    final xp = (a['xp'] as int? ?? 0);
     final next = const [10, 40, 120, 300, 800].where((x) => x > xp).firstOrNull;
-    return JadeGlassPageScaffold(
-      title: '装扮主页',
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          JadeGlassCard(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _banner(c, a),
-                const SizedBox(height: 14),
-                Wrap(
-                  spacing: 6,
-                  children: [
-                    for (var i = 0; i < 4; i++)
-                      _chip(
-                        c,
-                        _covers[i],
-                        () => setState(() => a['cover'] = i),
-                        active: (a['cover'] ?? 0) == i,
-                      ),
-                  ],
-                ),
-                TextFormField(
-                  initialValue: a['bio'] ?? '',
-                  maxLength: 90,
-                  minLines: 2,
-                  maxLines: 4,
-                  decoration: const InputDecoration(
-                    labelText: '公开简介',
-                    hintText: '向来访的朋友介绍自己',
+    final progress = next == null ? 1.0 : (xp / next).clamp(0.0, 1.0);
+    return _SquarePulseScope(
+      child: JadeGlassPageScaffold(
+        title: '装扮主页',
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
+          children: [
+            JadeGlassCard(
+              radius: 22,
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _banner(c, a),
+                  const SizedBox(height: 14),
+                  Text(
+                    '主页封面风格',
+                    style: TextStyle(
+                      color: p.textSecondary,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                  onChanged: (v) => a['bio'] = v.trim(),
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('展示套装特效'),
-                  subtitle: const Text('在主页、帖子和评论中展示当前装扮'),
-                  value: a['fx'] != false,
-                  onChanged: (v) => setState(() => a['fx'] = v),
-                ),
-              ],
+                  const SizedBox(height: 8),
+                  _sqCoverSelector(
+                    c,
+                    selected: (a['cover'] as int? ?? 0).clamp(0, 3),
+                    onSelect: (i) => setState(() => a['cover'] = i),
+                  ),
+                  const SizedBox(height: 14),
+                  _sqGlassBox(
+                    c,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    child: TextFormField(
+                      initialValue: a['bio'] ?? '',
+                      maxLength: 90,
+                      minLines: 2,
+                      maxLines: 4,
+                      style: TextStyle(color: p.textPrimary, height: 1.5),
+                      decoration: InputDecoration(
+                        labelText: '公开简介',
+                        labelStyle: TextStyle(color: p.textSecondary),
+                        hintText: '向来访的朋友介绍自己',
+                        border: InputBorder.none,
+                      ),
+                      onChanged: (v) => a['bio'] = v.trim(),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    activeThumbColor: accent,
+                    title: Text(
+                      '展示套装特效',
+                      style: TextStyle(
+                        color: p.textPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    subtitle: Text(
+                      '在主页、帖子和评论中展示当前装扮',
+                      style: TextStyle(color: p.textSecondary, fontSize: 12.5),
+                    ),
+                    value: a['fx'] != false,
+                    onChanged: (v) => setState(() => a['fx'] = v),
+                  ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 14),
-          JadeGlassCard(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _signature(c, a),
-                const SizedBox(height: 8),
-                LinearProgressIndicator(value: next == null ? 1 : xp / next),
-                const SizedBox(height: 8),
-                Text(next == null ? '$xp 成长值 · 已达到最高等级' : '$xp / $next 成长值'),
-                const Text(
-                  '每篇已公开的原创帖积 3 点，最多计 50 篇。每位给原创帖点赞的其他用户积 5 点，按人去重。根据当前有效内容和点赞重新计算。',
-                ),
-              ],
+            const SizedBox(height: 14),
+            JadeGlassCard(
+              radius: 22,
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _signature(c, a),
+                  const SizedBox(height: 12),
+                  _sqProgressBar(c, progress),
+                  const SizedBox(height: 8),
+                  Text(
+                    next == null ? '$xp 成长值 · 已达到最高等级' : '$xp / $next 成长值',
+                    style: TextStyle(
+                      color: p.textPrimary,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13.5,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '每篇已公开的原创帖积 3 点，最多计 50 篇。每位给原创帖点赞的其他用户积 5 点，按人去重。根据当前有效内容和点赞重新计算。',
+                    style: TextStyle(
+                      color: p.textSecondary,
+                      fontSize: 12.5,
+                      height: 1.5,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 14),
-          FilledButton(
-            onPressed: saving
-                ? null
-                : () async {
-                    setState(() => saving = true);
-                    final ok = await _do(c, 'profile', {
-                      'bio': a['bio'] ?? '',
-                      'cover': a['cover'] ?? 0,
-                      'fx': a['fx'] != false,
-                    });
-                    if (!c.mounted) return;
-                    if (ok) {
-                      Navigator.pop(c, true);
-                    } else {
-                      setState(() => saving = false);
-                    }
-                  },
-            child: const Text('保存主页'),
-          ),
-        ],
+            const SizedBox(height: 16),
+            JadePrimaryButton(
+              loading: saving,
+              onPressed: saving
+                  ? null
+                  : () async {
+                      setState(() => saving = true);
+                      final ok = await _do(c, 'profile', {
+                        'bio': a['bio'] ?? '',
+                        'cover': a['cover'] ?? 0,
+                        'fx': a['fx'] != false,
+                      });
+                      if (!c.mounted) return;
+                      if (ok) {
+                        Navigator.pop(c, true);
+                      } else {
+                        setState(() => saving = false);
+                      }
+                    },
+              child: const Text('保存主页'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -222,94 +287,227 @@ class _RunCard extends StatelessWidget {
   const _RunCard(this.run, {this.preview = false});
   final Sq run;
   final bool preview;
+
   @override
   Widget build(BuildContext c) {
     final p = _p(c);
+    final grad = jadePrimaryGradientColors(c);
+    final accent = grad.first;
     final hero = run['hero'] as int? ?? -1;
     final known = hero >= 0 && hero < _heroes.length;
     final seconds = run['seconds'] as int;
     final elapsed =
         '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
     final won = run['progress'] == 100 && run['mode'] == 0;
+    final darkSurface = p.isDark
+        ? [const Color(0xFF0F172A), const Color(0xFF13293D)]
+        : [const Color(0xFF0F1E2E), const Color(0xFF173647)];
+
+    Widget statBox(String label, String val, {bool highlight = false}) =>
+        Expanded(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              color: Colors.white.withValues(alpha: highlight ? 0.14 : 0.08),
+              border: Border.all(
+                color: highlight
+                    ? accent.withValues(alpha: 0.55)
+                    : Colors.white.withValues(alpha: 0.10),
+              ),
+            ),
+            child: Column(
+              children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    val,
+                    style: TextStyle(
+                      color: highlight ? const Color(0xFF6EE7B7) : Colors.white,
+                      fontSize: highlight ? 15 : 13.5,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.68),
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 10),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: p.accentIcon.withValues(alpha: .46)),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: accent.withValues(alpha: 0.45), width: 1.2),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [p.tealTileBg, p.jadeTileBg, p.slateTileBg],
+          colors: darkSurface,
         ),
+        boxShadow: [
+          BoxShadow(
+            color: accent.withValues(alpha: p.isDark ? 0.24 : 0.16),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
+        ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(17),
+        borderRadius: BorderRadius.circular(19),
         child: Stack(
           children: [
             Positioned.fill(
               child: Opacity(
-                opacity: .12,
+                opacity: 0.18,
                 child: Image.asset(
                   'assets/games/bug_hunter/cover.webp',
                   fit: BoxFit.cover,
                 ),
               ),
             ),
+            Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      const Color(0xFF0F172A).withValues(alpha: 0.20),
+                      const Color(0xFF0F172A).withValues(alpha: 0.72),
+                    ],
+                  ),
+                ),
+              ),
+            ),
             Padding(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(13),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    '消灭 BUG  ·  第${run['stage']}关',
-                    style: TextStyle(
-                      color: p.textPrimary,
-                      fontWeight: FontWeight.w800,
-                    ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(999),
+                          gradient: LinearGradient(colors: grad),
+                        ),
+                        child: Text(
+                          '消灭 BUG · 第${run['stage']}关',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2.5,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(999),
+                          color: (won
+                                  ? const Color(0xFF10B981)
+                                  : const Color(0xFFF59E0B))
+                              .withValues(alpha: 0.24),
+                        ),
+                        child: Text(
+                          won ? '完美通关' : '激战记录',
+                          style: TextStyle(
+                            color: won
+                                ? const Color(0xFF6EE7B7)
+                                : const Color(0xFFFCD34D),
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
+                  const SizedBox(height: 10),
                   Row(
                     children: [
-                      if (known)
-                        Flexible(
-                          flex: 4,
+                      if (known) ...[
+                        Container(
+                          width: 62,
+                          height: 62,
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(14),
+                            color: Colors.white.withValues(alpha: 0.09),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.16),
+                            ),
+                          ),
                           child: Image.asset(
                             'assets/games/bug_hunter/hero-$hero.png',
                             fit: BoxFit.contain,
                           ),
                         ),
+                        const SizedBox(width: 10),
+                      ],
                       Expanded(
-                        flex: 6,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(known ? _heroes[hero] : '战斗记录'),
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                '${run['score']} 分',
-                                style: TextStyle(
-                                  fontSize: 23,
-                                  fontWeight: FontWeight.w900,
-                                  color: p.accentIcon,
-                                ),
+                            Text(
+                              known ? _heroes[hero] : '战斗记录',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
                               ),
                             ),
+                            const SizedBox(height: 3),
                             Text(
-                              '击杀 ${run['kills']} · ${won ? '通关' : '用时'} $elapsed',
+                              _time(run['at']),
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: Colors.white.withValues(alpha: 0.65),
+                              ),
                             ),
                           ],
                         ),
                       ),
                     ],
                   ),
-                  Text(
-                    _time(run['at']),
-                    style: TextStyle(fontSize: 12, color: p.textSecondary),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      statBox('得分', '${run['score']}', highlight: true),
+                      const SizedBox(width: 7),
+                      statBox('击杀', '${run['kills']}'),
+                      const SizedBox(width: 7),
+                      statBox(won ? '通关用时' : '用时', elapsed),
+                    ],
                   ),
-                  if (!preview)
-                    FilledButton.tonalIcon(
-                      icon: const Icon(Icons.sports_esports_rounded),
-                      label: const Text('我也来挑战'),
+                  if (!preview) ...[
+                    const SizedBox(height: 10),
+                    JadePrimaryButton(
+                      height: 40,
+                      borderRadius: 13,
                       onPressed: () {
                         final game = BuiltInGame.catalog['bug_hunter']!;
                         if (GameSession.current.active &&
@@ -319,7 +517,16 @@ class _RunCard extends StatelessWidget {
                         }
                         openGame(c, game);
                       },
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.sports_esports_rounded, size: 18),
+                          SizedBox(width: 6),
+                          Text('我也来挑战'),
+                        ],
+                      ),
                     ),
+                  ],
                 ],
               ),
             ),
@@ -338,6 +545,16 @@ const _giftIcons = [
   Icons.public_rounded,
   Icons.workspace_premium_rounded,
 ];
+
+const _giftTints = [
+  Color(0xFFEC4899),
+  Color(0xFFD97706),
+  Color(0xFF0EA5E9),
+  Color(0xFF8B5CF6),
+  Color(0xFF10B981),
+  Color(0xFFF59E0B),
+];
+
 Future<void> _tip(BuildContext c, Sq post) async {
   final owner = _me;
   final a = post['author'];
@@ -356,23 +573,66 @@ Future<void> _tip(BuildContext c, Sq post) async {
       context: c,
       builder: (s) => StatefulBuilder(
         builder: (s, update) {
+          final p = _p(s);
           final gift = gifts[choice];
           final enough = data['balance'] >= gift['price'];
           return PopScope(
             canPop: !busy,
             child: AppSheet(
-              title: Text('支持 ${a['name']}'),
+              title: Row(
+                children: [
+                  _avatar(s, a, size: 30),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Text(
+                      '支持 ${a['name']}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('余额 ${data['balance']} 星贝 · 24 小时限额 ${data['cap']} 星贝'),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(14),
+                      color: p.softChipBg,
+                      border: Border.all(color: p.softChipBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        Image.asset(
+                          'assets/images/points/star_shell.png',
+                          width: 18,
+                          height: 18,
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            '余额 ${data['balance']} 星贝 · 24 小时限额 ${data['cap']} 星贝',
+                            style: TextStyle(
+                              color: p.textPrimary,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                   const SizedBox(height: 12),
                   LayoutBuilder(
                     builder: (ctx, box) {
-                      final p = _p(ctx);
+                      final lp = _p(ctx);
                       final columns =
-                          box.maxWidth >= 291 &&
+                          box.maxWidth >= 270 &&
                               MediaQuery.textScalerOf(ctx).scale(14) < 18
                           ? 3
                           : 2;
@@ -394,56 +654,88 @@ Future<void> _tip(BuildContext c, Sq post) async {
                                   child: AnimatedContainer(
                                     duration: const Duration(milliseconds: 180),
                                     padding: const EdgeInsets.symmetric(
-                                      vertical: 9,
+                                      vertical: 10,
+                                      horizontal: 6,
                                     ),
                                     decoration: BoxDecoration(
                                       borderRadius: BorderRadius.circular(16),
                                       gradient: LinearGradient(
                                         begin: Alignment.topLeft,
                                         end: Alignment.bottomRight,
-                                        colors: [
-                                          choice == i
-                                              ? p.accentIcon.withValues(
-                                                  alpha: .17,
-                                                )
-                                              : p.slateTileBg,
-                                          p.jadeTileBg,
-                                        ],
+                                        colors: choice == i
+                                            ? [
+                                                _giftTints[i % _giftTints.length]
+                                                    .withValues(
+                                                      alpha: lp.isDark
+                                                          ? 0.28
+                                                          : 0.18,
+                                                    ),
+                                                lp.jadeTileBg,
+                                              ]
+                                            : [lp.softChipBg, lp.glassCardBg],
                                       ),
                                       border: Border.all(
-                                        color: p.accentIcon.withValues(
-                                          alpha: choice == i ? .95 : .16,
-                                        ),
-                                        width: 1.5,
+                                        color: choice == i
+                                            ? _giftTints[i % _giftTints.length]
+                                            : lp.softChipBorder,
+                                        width: choice == i ? 1.6 : 1,
                                       ),
+                                      boxShadow: choice == i
+                                          ? [
+                                              BoxShadow(
+                                                color: _giftTints[
+                                                        i % _giftTints.length]
+                                                    .withValues(alpha: 0.22),
+                                                blurRadius: 10,
+                                                offset: const Offset(0, 3),
+                                              ),
+                                            ]
+                                          : null,
                                     ),
                                     child: Column(
                                       children: [
-                                        Icon(
-                                          _giftIcons[i],
-                                          color: p.accentIcon,
-                                          size: 26,
-                                          shadows: [
-                                            Shadow(
-                                              color: p.accentIcon.withValues(
-                                                alpha: .28,
-                                              ),
-                                              blurRadius: 8,
-                                            ),
-                                          ],
-                                        ),
-                                        Text(
-                                          gifts[i]['name'],
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            color: p.textPrimary,
+                                        Container(
+                                          width: 38,
+                                          height: 38,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color:
+                                                _giftTints[
+                                                        i % _giftTints.length]
+                                                    .withValues(
+                                                      alpha: lp.isDark
+                                                          ? 0.24
+                                                          : 0.14,
+                                                    ),
+                                          ),
+                                          child: Icon(
+                                            _giftIcons[i % _giftIcons.length],
+                                            color: _giftTints[
+                                                i % _giftTints.length],
+                                            size: 22,
                                           ),
                                         ),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          gifts[i]['name'],
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 13.5,
+                                            color: lp.textPrimary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
                                         Text(
                                           '${gifts[i]['price']} 星贝',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
-                                            fontSize: 12,
-                                            color: p.accentIcon,
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: _giftTints[
+                                                i % _giftTints.length],
                                           ),
                                         ),
                                       ],
@@ -463,6 +755,10 @@ Future<void> _tip(BuildContext c, Sq post) async {
                         : enough
                         ? '星贝将全额转入作者账户，确认后无法撤回。'
                         : '余额不足，请选择其他礼物。',
+                    style: TextStyle(
+                      color: enough ? p.textSecondary : p.dangerFg,
+                      fontSize: 12.5,
+                    ),
                   ),
                 ],
               ),

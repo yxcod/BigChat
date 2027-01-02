@@ -95,6 +95,8 @@ class _AttachmentState extends State<_Attachment> {
             ? Container(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
                     colors: [p.jadeTileBg, p.tealTileBg, p.slateTileBg],
                   ),
                 ),
@@ -103,10 +105,18 @@ class _AttachmentState extends State<_Attachment> {
                   children: [
                     Icon(
                       Icons.play_circle_fill_rounded,
-                      size: 50,
-                      color: p.accentIcon,
+                      size: 46,
+                      color: jadePrimaryAccent(c),
                     ),
-                    const Text('点击播放视频'),
+                    const SizedBox(height: 4),
+                    Text(
+                      '点击播放视频',
+                      style: TextStyle(
+                        color: p.textPrimary,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ],
                 ),
               )
@@ -591,29 +601,52 @@ class _ComposerState extends State<SquareComposer> {
   @override
   Widget build(BuildContext c) {
     final p = _p(c);
+    final accent = jadePrimaryAccent(c);
     Widget field(
       TextEditingController ctrl,
       String hint,
       IconData icon, {
       int max = 60,
       int lines = 1,
-    }) => TextField(
-      controller: ctrl,
-      minLines: lines,
-      maxLines: lines == 1 ? 1 : null,
-      maxLength: max,
-      style: TextStyle(color: p.textPrimary, height: 1.6),
-      decoration: InputDecoration(
-        prefixIcon: Icon(icon, color: p.accentIcon),
-        hintText: hint,
-        counterText: '',
-        border: InputBorder.none,
+    }) => Padding(
+      padding: const EdgeInsets.only(top: 9),
+      child: _sqGlassBox(
+        c,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+        radius: 14,
+        child: TextField(
+          controller: ctrl,
+          minLines: lines,
+          maxLines: lines == 1 ? 1 : null,
+          maxLength: max,
+          style: TextStyle(color: p.textPrimary, height: 1.5),
+          decoration: InputDecoration(
+            prefixIcon: Icon(icon, color: accent, size: 19),
+            prefixIconConstraints: const BoxConstraints(
+              minWidth: 34,
+              minHeight: 34,
+            ),
+            hintText: hint,
+            hintStyle: TextStyle(color: p.textSecondary, fontSize: 13.5),
+            counterText: '',
+            border: InputBorder.none,
+          ),
+        ),
       ),
     );
     Widget toggle(String title, bool value, ValueChanged<bool> change) =>
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          title: Text(title),
+          dense: true,
+          activeThumbColor: accent,
+          title: Text(
+            title,
+            style: TextStyle(
+              color: p.textPrimary,
+              fontWeight: FontWeight.w600,
+              fontSize: 14,
+            ),
+          ),
           value: value,
           onChanged: (v) {
             setState(() => change(v));
@@ -628,33 +661,49 @@ class _ComposerState extends State<SquareComposer> {
             : widget.source == null
             ? '发布帖子'
             : '转载帖子',
-        trailing: TextButton(
+        trailing: JadePrimaryButton(
+          height: 34,
+          borderRadius: 999,
+          expand: false,
+          padding: const EdgeInsets.symmetric(horizontal: 15),
+          loading: busy,
           onPressed: busy ? null : publish,
-          child: Text(editing ? '保存' : '发布'),
+          child: Text(
+            editing ? '保存' : '发布',
+            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+          ),
         ),
         body: AbsorbPointer(
           absorbing: busy,
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 60),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 60),
             children: [
               if (busy)
-                LinearProgressIndicator(value: progress == 0 ? null : progress),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: _sqProgressBar(c, progress == 0 ? 0.25 : progress),
+                ),
               JadeGlassCard(
-                padding: const EdgeInsets.all(14),
+                radius: 22,
+                padding: const EdgeInsets.all(15),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    _sqBadge(
+                      c,
                       hub?['closed'] == true
                           ? '私密星圈 · 仅圈内可见'
                           : followers
                           ? '仅关注者可见'
                           : '公开发布 · 陌生人也可浏览',
-                      style: TextStyle(
-                        color: p.accentIcon,
-                        fontWeight: FontWeight.w600,
-                      ),
+                      icon: hub?['closed'] == true
+                          ? Icons.lock_rounded
+                          : followers
+                          ? Icons.people_outline_rounded
+                          : Icons.public_rounded,
+                      color: accent,
                     ),
+                    const SizedBox(height: 8),
                     TextField(
                       controller: body,
                       onChanged: (v) {
@@ -665,80 +714,135 @@ class _ComposerState extends State<SquareComposer> {
                       maxLength: 2000,
                       style: TextStyle(
                         color: p.textPrimary,
-                        fontSize: 17,
-                        height: 1.6,
+                        fontSize: 16.5,
+                        height: 1.62,
                       ),
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         hintText: '这一刻，想和大家分享什么？',
+                        hintStyle: TextStyle(color: p.textSecondary),
                         border: InputBorder.none,
                       ),
                     ),
                     if (widget.source != null)
-                      Text(
-                        '转载自 @${widget.source!['author']['name']}',
-                        style: TextStyle(color: p.textSecondary),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        margin: const EdgeInsets.only(bottom: 8),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(12),
+                          color: p.softChipBg,
+                        ),
+                        child: Text(
+                          '转载自 @${widget.source!['author']['name']}',
+                          style: TextStyle(
+                            color: accent,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                       ),
                     if (files.isNotEmpty)
-                      SizedBox(
-                        height: 112,
-                        child: ReorderableListView(
-                          scrollDirection: Axis.horizontal,
-                          onReorder: (a, b) {
-                            setState(() {
-                              if (b > a) b--;
-                              files.insert(b, files.removeAt(a));
-                            });
-                            save();
-                          },
-                          children: [
-                            for (final f in files)
-                              SizedBox(
-                                key: ObjectKey(f),
-                                width: 110,
-                                child: Stack(
-                                  fit: StackFit.expand,
-                                  children: [
-                                    if (f['type'] == 'video')
-                                      const Icon(Icons.movie_outlined)
-                                    else if (f['path'] != null)
-                                      Image.file(
-                                        File(f['path']),
-                                        fit: BoxFit.cover,
-                                        cacheWidth: 220,
-                                        errorBuilder: (_, _, _) =>
-                                            const Icon(Icons.error_outline),
-                                      )
-                                    else
-                                      _Attachment(widget.edit!['id'], f),
-                                    Align(
-                                      alignment: Alignment.topRight,
-                                      child: IconButton.filledTonal(
-                                        onPressed: () {
-                                          setState(() => files.remove(f));
-                                          save();
-                                        },
-                                        icon: const Icon(Icons.close, size: 16),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: SizedBox(
+                          height: 108,
+                          child: ReorderableListView(
+                            scrollDirection: Axis.horizontal,
+                            onReorder: (a, b) {
+                              setState(() {
+                                if (b > a) b--;
+                                files.insert(b, files.removeAt(a));
+                              });
+                              save();
+                            },
+                            children: [
+                              for (final f in files)
+                                Container(
+                                  key: ObjectKey(f),
+                                  width: 104,
+                                  margin: const EdgeInsets.only(right: 8),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(14),
+                                    color: p.softChipBg,
+                                    border: Border.all(color: p.softChipBorder),
+                                  ),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: Stack(
+                                    fit: StackFit.expand,
+                                    children: [
+                                      if (f['type'] == 'video')
+                                        Icon(
+                                          Icons.movie_outlined,
+                                          color: accent,
+                                          size: 30,
+                                        )
+                                      else if (f['path'] != null)
+                                        Image.file(
+                                          File(f['path']),
+                                          fit: BoxFit.cover,
+                                          cacheWidth: 220,
+                                          errorBuilder: (_, _, _) =>
+                                              const Icon(Icons.error_outline),
+                                        )
+                                      else
+                                        _Attachment(widget.edit!['id'], f),
+                                      Positioned(
+                                        right: 4,
+                                        top: 4,
+                                        child: GestureDetector(
+                                          onTap: () {
+                                            setState(() => files.remove(f));
+                                            save();
+                                          },
+                                          child: Container(
+                                            width: 24,
+                                            height: 24,
+                                            decoration: BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              color: Colors.black.withValues(
+                                                alpha: 0.62,
+                                              ),
+                                            ),
+                                            child: const Icon(
+                                              Icons.close_rounded,
+                                              size: 15,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
-                              ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     if (run != null) ...[
                       _RunCard(run!, preview: true),
                       if (!editing)
-                        TextButton(
-                          onPressed: () {
-                            setState(() => run = null);
-                            save();
-                          },
-                          child: const Text('移除战绩'),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            onPressed: () {
+                              setState(() => run = null);
+                              save();
+                            },
+                            icon: Icon(
+                              Icons.close_rounded,
+                              size: 16,
+                              color: p.dangerFg,
+                            ),
+                            label: Text(
+                              '移除战绩',
+                              style: TextStyle(color: p.dangerFg),
+                            ),
+                          ),
                         ),
                     ],
+                    Divider(height: 18, color: p.divider),
                     Wrap(
-                      spacing: 8,
+                      spacing: 7,
+                      runSpacing: 7,
                       children: [
                         if (run == null &&
                             files.length < limit &&
@@ -792,11 +896,17 @@ class _ComposerState extends State<SquareComposer> {
                       ],
                     ),
                     if (run == null)
-                      Text(
-                        files.length > 1
-                            ? '长按拖动排序 · 单张图片最多 $_imageMB MB'
-                            : '单张图片最多 $_imageMB MB · 单个视频最多 $_videoMB MB',
-                        style: TextStyle(color: p.textSecondary),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          files.length > 1
+                              ? '长按拖动排序 · 单张图片最多 $_imageMB MB'
+                              : '单张图片最多 $_imageMB MB · 单个视频最多 $_videoMB MB',
+                          style: TextStyle(
+                            color: p.textSecondary,
+                            fontSize: 12,
+                          ),
+                        ),
                       ),
                     if (poll && !editing) ...[
                       field(
@@ -809,6 +919,7 @@ class _ComposerState extends State<SquareComposer> {
                       toggle('允许多选', multi, (v) => multi = v),
                       Wrap(
                         spacing: 6,
+                        runSpacing: 6,
                         children: [
                           for (final h in [1, 24, 72, 168])
                             _chip(
@@ -825,14 +936,27 @@ class _ComposerState extends State<SquareComposer> {
               ),
               const SizedBox(height: 12),
               JadeGlassCard(
-                padding: const EdgeInsets.all(14),
+                radius: 22,
+                padding: const EdgeInsets.all(15),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     ListTile(
+                      dense: true,
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('内容分类'),
-                      trailing: Text(category.isEmpty ? '重新加载' : category),
+                      leading: Icon(Icons.category_rounded, color: accent),
+                      title: Text(
+                        '内容分类',
+                        style: TextStyle(
+                          color: p.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      trailing: _sqBadge(
+                        c,
+                        category.isEmpty ? '重新加载' : category,
+                        color: accent,
+                      ),
                       onTap: () async {
                         if (categories.isEmpty) {
                           await load();
@@ -843,31 +967,54 @@ class _ComposerState extends State<SquareComposer> {
                       },
                     ),
                     if (!editing && widget.source == null) ...[
+                      Divider(height: 1, color: p.divider),
                       ListTile(
+                        dense: true,
                         contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.hub_rounded),
-                        title: Text(hub?['name'] ?? '选择星圈'),
-                        trailing: const Icon(Icons.chevron_right),
+                        leading: Icon(Icons.hub_rounded, color: accent),
+                        title: Text(
+                          hub?['name'] ?? '选择星圈',
+                          style: TextStyle(
+                            color: p.textPrimary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          color: p.textSecondary,
+                        ),
                         onTap: pickHub,
                       ),
+                      const SizedBox(height: 6),
                       Wrap(
-                        spacing: 6,
+                        spacing: 7,
+                        runSpacing: 7,
                         children: [
                           for (final f in ['普通', '提问', '连载'])
                             _chip(c, f, () {
                               setState(() => format = f);
                               save();
                             }, active: format == f),
-                          _chip(c, '选择话题', pickTopic, icon: Icons.tag),
+                          _chip(c, '选择话题', pickTopic, icon: Icons.tag_rounded),
                         ],
                       ),
-                      if (format == '连载') const Text('发布后在楼内回复，订阅者会收到更新提醒。'),
+                      if (format == '连载')
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            '发布后在楼内回复，订阅者会收到更新提醒。',
+                            style: TextStyle(
+                              color: p.textSecondary,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
                     ],
-                    field(tags, '添加话题，用空格分隔', Icons.tag),
+                    field(tags, '添加话题，用空格分隔', Icons.tag_rounded),
                     field(
                       mentions,
                       '提及全信账号，用空格分隔',
-                      Icons.alternate_email,
+                      Icons.alternate_email_rounded,
                       max: 200,
                     ),
                     field(
@@ -876,6 +1023,7 @@ class _ComposerState extends State<SquareComposer> {
                       Icons.location_on_outlined,
                       max: 16,
                     ),
+                    const SizedBox(height: 6),
                     toggle('仅关注者可见', followers, (v) => followers = v),
                     toggle('允许评论', comments, (v) => comments = v),
                     if (hub?['closed'] != true)
@@ -884,16 +1032,30 @@ class _ComposerState extends State<SquareComposer> {
                 ),
               ),
               if (!editing && widget.initial == null)
-                TextButton(
-                  onPressed: () async {
-                    if (await _prompt(c, '放弃并清除草稿？', danger: true) == null) {
-                      return;
-                    }
-                    done = true;
-                    await StorageUtil.remove(draft);
-                    if (c.mounted) Navigator.pop(c);
-                  },
-                  child: const Text('清除草稿'),
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Center(
+                    child: TextButton.icon(
+                      onPressed: () async {
+                        if (await _prompt(c, '放弃并清除草稿？', danger: true) ==
+                            null) {
+                          return;
+                        }
+                        done = true;
+                        await StorageUtil.remove(draft);
+                        if (c.mounted) Navigator.pop(c);
+                      },
+                      icon: Icon(
+                        Icons.delete_outline_rounded,
+                        size: 17,
+                        color: p.dangerFg,
+                      ),
+                      label: Text(
+                        '清除草稿',
+                        style: TextStyle(color: p.dangerFg),
+                      ),
+                    ),
+                  ),
                 ),
             ],
           ),
