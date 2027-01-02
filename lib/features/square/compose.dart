@@ -270,12 +270,14 @@ class SquareComposer extends StatefulWidget {
     this.edit,
     this.run,
     this.source,
+    this.hub,
     this.tag,
     this.initial,
     this.paths = const [],
     this.video = false,
   });
   final Sq? edit, source, run;
+  final Sq? hub;
   final String? tag, initial;
   final List<String> paths;
   final bool video;
@@ -290,9 +292,67 @@ class _ComposerState extends State<SquareComposer> {
       city = TextEditingController(),
       options = TextEditingController(),
       mentions = TextEditingController();
-  String get draft => 'square.v1.$owner.${widget.source?['id'] ?? 'new'}';
+  String get draft =>
+      'square.v1.$owner.${widget.hub == null ? '' : 'hub.${widget.hub!['id']}.'}${widget.source?['id'] ?? 'new'}';
   final files = <Sq>[];
   late Sq? run = widget.run ?? widget.edit?['run'];
+  Sq? hub;
+  String format = '普通';
+  List<String> topicList() => {
+    ...split(tags.text),
+    ...RegExp(r'#([^#@，,。！!？?、：:\s]+)').allMatches(body.text).map((m) => m[1]!),
+  }.toList();
+  Future<void> pickHub() async {
+    try {
+      final result = await _api('directory', {'onlyHubs': true});
+      if (!mounted) return;
+      final options = (result['rows'] as List)
+          .cast<Sq>()
+          .where(
+            (e) =>
+                _joined(e) &&
+                e['state'] == 0 &&
+                (e['staffOnly'] != true || _staff(e)),
+          )
+          .toList();
+      final choice = await _menu(context, '发布到星圈', [
+        '不关联星圈',
+        for (final h in options) '${h['name']} · #${h['id']}',
+      ]);
+      if (!mounted || choice == null) return;
+      setState(
+        () => hub = options
+            .where((e) => choice.endsWith('· #${e['id']}'))
+            .firstOrNull,
+      );
+      save();
+    } catch (e) {
+      if (mounted) _toast(context, e);
+    }
+  }
+
+  Future<void> pickTopic() async {
+    try {
+      final result = await _api('directory');
+      if (!mounted) return;
+      final picked = await _menu(context, '选择话题', [
+        '新建话题',
+        for (final t in result['topics']) '#${t['tag']}',
+      ]);
+      if (!mounted || picked == null) return;
+      final tag = picked == '新建话题'
+          ? await _prompt(context, '新建话题', hint: '请输入话题名称')
+          : picked.substring(1);
+      if (!mounted || tag == null || tag.isEmpty) return;
+      tags.text = {...split(tags.text), tag}.join(' ');
+      if (body.text.endsWith('#')) {
+        body.text = body.text.substring(0, body.text.length - 1);
+      }
+    } catch (e) {
+      if (mounted) _toast(context, e);
+    }
+  }
+
   String category = '';
   List<String> categories = [];
   int limit = 9, hours = 24;
@@ -316,6 +376,16 @@ class _ComposerState extends State<SquareComposer> {
         d = jsonDecode(StorageUtil.getString(draft) ?? '{}');
       } catch (_) {}
     }
+    hub =
+        widget.hub ??
+        (d['hub'] == null
+            ? null
+            : {
+                'id': d['hub'],
+                'name': d['hubName'] ?? '星圈',
+                'closed': d['sealed'] == true,
+              });
+    format = d['format'] ?? '普通';
     body.text = widget.initial ?? d['body'] ?? '';
     tags.text = widget.tag ?? (d['tags'] ?? []).join(' ');
     city.text = d['city'] ?? '';
@@ -327,7 +397,7 @@ class _ComposerState extends State<SquareComposer> {
     followers = d['private'] == true;
     share = d['allowShare'] != false;
     comments = d['allowComment'] != false;
-    category = d['category'] ?? (run != null ? '游戏' : '');
+    category = d['category'] ?? (run != null ? '游戏' : hub?['category'] ?? '');
     if (!editing && widget.run == null && widget.initial == null) {
       run = d['draftRun'];
     }
@@ -362,7 +432,13 @@ class _ComposerState extends State<SquareComposer> {
     if (run != null && !editing) 'runAt': run!['at'],
     'body': body.text.trim(),
     'category': category,
-    'tags': split(tags.text),
+    'tags': topicList(),
+    'format': format,
+    if (hub != null) ...{
+      'hub': hub!['id'],
+      'hubName': hub!['name'],
+      'sealed': hub!['closed'] == true,
+    },
     'mentions': split(mentions.text),
     'city': city.text.trim(),
     'private': followers,
@@ -459,7 +535,11 @@ class _ComposerState extends State<SquareComposer> {
       _toast(context, '请添加正文或附件');
       return;
     }
-    if (split(tags.text).length > 5 || split(mentions.text).length > 8) {
+    if (topicList().any((t) => utf8.encode(t).length > 60)) {
+      _toast(context, '话题名称过长，请控制在 20 个汉字以内');
+      return;
+    }
+    if (topicList().length > 5 || split(mentions.text).length > 8) {
       _toast(context, '最多 5 个话题、8 位用户');
       return;
     }
@@ -565,7 +645,11 @@ class _ComposerState extends State<SquareComposer> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      followers ? '仅关注者可见' : '公开发布 · 陌生人也可浏览',
+                      hub?['closed'] == true
+                          ? '私密星圈 · 仅圈内可见'
+                          : followers
+                          ? '仅关注者可见'
+                          : '公开发布 · 陌生人也可浏览',
                       style: TextStyle(
                         color: p.accentIcon,
                         fontWeight: FontWeight.w600,
@@ -573,6 +657,9 @@ class _ComposerState extends State<SquareComposer> {
                     ),
                     TextField(
                       controller: body,
+                      onChanged: (v) {
+                        if (v.endsWith('#')) pickTopic();
+                      },
                       minLines: 5,
                       maxLines: null,
                       maxLength: 2000,
@@ -755,6 +842,27 @@ class _ComposerState extends State<SquareComposer> {
                         if (v != null && mounted) setState(() => category = v);
                       },
                     ),
+                    if (!editing && widget.source == null) ...[
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.hub_rounded),
+                        title: Text(hub?['name'] ?? '选择星圈'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: pickHub,
+                      ),
+                      Wrap(
+                        spacing: 6,
+                        children: [
+                          for (final f in ['普通', '提问', '连载'])
+                            _chip(c, f, () {
+                              setState(() => format = f);
+                              save();
+                            }, active: format == f),
+                          _chip(c, '选择话题', pickTopic, icon: Icons.tag),
+                        ],
+                      ),
+                      if (format == '连载') const Text('发布后在楼内回复，订阅者会收到更新提醒。'),
+                    ],
                     field(tags, '添加话题，用空格分隔', Icons.tag),
                     field(
                       mentions,
@@ -770,7 +878,8 @@ class _ComposerState extends State<SquareComposer> {
                     ),
                     toggle('仅关注者可见', followers, (v) => followers = v),
                     toggle('允许评论', comments, (v) => comments = v),
-                    toggle('允许转载', share, (v) => share = v),
+                    if (hub?['closed'] != true)
+                      toggle('允许转载', share, (v) => share = v),
                   ],
                 ),
               ),

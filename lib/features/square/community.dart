@@ -34,7 +34,8 @@ class _Profile extends StatelessWidget {
               icon: const Icon(Icons.tune_rounded),
               label: const Text('装扮主页'),
               onPressed: () async {
-                if (await _open<bool>(c, _EditProfile(a)) == true && c.mounted) {
+                if (await _open<bool>(c, _EditProfile(a)) == true &&
+                    c.mounted) {
                   reload();
                 }
               },
@@ -183,7 +184,20 @@ class _PeopleState extends State<_People> {
   );
 }
 
-const _types = ['更新', '打赏', '赞', '评论', '回复', '转载', '粉丝', '提及', '系统'];
+const _types = [
+  '更新',
+  '星圈',
+  '连载更新',
+  '采纳',
+  '打赏',
+  '赞',
+  '评论',
+  '回复',
+  '转载',
+  '粉丝',
+  '提及',
+  '系统',
+];
 
 class _Preferences extends StatefulWidget {
   const _Preferences({
@@ -515,6 +529,8 @@ class _InboxState extends State<SquareInbox> {
                       n['message'] ??
                           "${n['author']['name']} · ${switch (n['type']) {
                             '更新' => '发布了新帖子',
+                            '采纳' => '采纳了你的回答',
+                            '连载更新' => '更新了你订阅的连载',
                             '粉丝' => '关注了你',
                             '赞' => '赞了你的内容',
                             '转载' => '转载了你的帖子',
@@ -532,7 +548,9 @@ class _InboxState extends State<SquareInbox> {
                           !c.mounted) {
                         return;
                       }
-                      if (n['post'] > 0) {
+                      if (n['hub'] != null && n['post'] == 0) {
+                        await _open(c, const HubDirectory());
+                      } else if (n['post'] > 0) {
                         await _open(c, _Detail(n['post']));
                       } else if (n['type'] == '粉丝') {
                         await _open(

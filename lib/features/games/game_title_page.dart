@@ -1,3 +1,4 @@
+import '../square/square.dart' show HubDirectory;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../star_shop/skin.dart';
@@ -235,8 +236,26 @@ class _GameTitlePageState extends State<GameTitlePage> {
     ],
   );
 
-  Widget _bugHunterTitle() =>
-      BugHunterCover(onEnter: _opening == null ? () => _play('solo') : null);
+  Widget _bugHunterTitle() => Stack(
+    fit: StackFit.expand,
+    children: [
+      BugHunterCover(onEnter: _opening == null ? () => _play('solo') : null),
+      Positioned(
+        top: 8,
+        right: 10,
+        child: SafeArea(
+          child: FilledButton.tonalIcon(
+            icon: const Icon(Icons.hub_rounded),
+            label: const Text('玩家社区'),
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const HubDirectory(game: true)),
+            ),
+          ),
+        ),
+      ),
+    ],
+  );
 
   Widget _arenaTitle() {
     Widget mode(String key, String title, List<Color> colors, IconData icon) =>
@@ -343,19 +362,15 @@ class _GameTitlePageState extends State<GameTitlePage> {
                         ),
                       ),
                       const SizedBox(height: 18),
-                      mode(
-                        'solo',
-                        '人机对战',
-                        const [Color(0xFFEA580C), Color(0xFFB91C1C)],
-                        Icons.sports_martial_arts_rounded,
-                      ),
+                      mode('solo', '人机对战', const [
+                        Color(0xFFEA580C),
+                        Color(0xFFB91C1C),
+                      ], Icons.sports_martial_arts_rounded),
                       const SizedBox(height: 12),
-                      mode(
-                        'online',
-                        '联网对战',
-                        const [Color(0xFF38BDF8), Color(0xFF4F46E5)],
-                        Icons.bolt_rounded,
-                      ),
+                      mode('online', '联网对战', const [
+                        Color(0xFF38BDF8),
+                        Color(0xFF4F46E5),
+                      ], Icons.bolt_rounded),
                       const SizedBox(height: 6),
                       _titleActions(),
                     ],

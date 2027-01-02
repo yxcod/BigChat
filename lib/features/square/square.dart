@@ -1,3 +1,4 @@
+import '../flash/flash.dart' show flash, FlashTile;
 import '../../shared/widgets/jade_glass_effects.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -20,6 +21,7 @@ import '../games/game_room.dart' show BuiltInGame;
 import '../games/games_page.dart' show openGame;
 import '../games/game_session.dart' show GameSession;
 part 'creator.dart';
+part 'hubs.dart';
 part 'compose.dart';
 part 'community.dart';
 part 'post.dart';
@@ -58,6 +60,8 @@ Future<Sq> _api(String op, [Sq args = const {}]) async {
   }
   if (owner != _me) throw '账号已切换';
   if (result['code'] != 100) {
+    if (op == 'hub' && result['code'] == 409) throw '圈名已存在或申请已提交';
+    if (op == 'hub' && result['code'] == 429) throw '已达到创建或申请上限，请稍后再试';
     if (op == 'tip') {
       if ([400, 403, 404].contains(result['code'])) {
         throw const _TipRejected('当前帖子不可打赏，未扣款');
@@ -262,12 +266,14 @@ Widget _empty(BuildContext c, String label, {VoidCallback? retry}) {
 class SquarePage extends StatefulWidget {
   const SquarePage({
     super.key,
+    this.hub,
     this.channel = 'recommend',
     this.title,
     this.user,
     this.tag,
     this.q,
   });
+  final int? hub;
   final String channel;
   final String? title, user, tag, q;
   @override
@@ -315,6 +321,9 @@ class _SquareState extends State<SquarePage> {
       error = '';
     });
     try {
+      if (!more && widget.hub != null) {
+        await _api('hub', {'kind': 'visit', 'id': widget.hub});
+      }
       final start = more ? init : await _api('init');
       if (!mounted || seq != version) return;
       if (!more && widget.user != null) {
@@ -324,6 +333,7 @@ class _SquareState extends State<SquarePage> {
       }
       final data = await _api('feed', {
         'channel': channel,
+        'hub': ?widget.hub,
         'user': ?widget.user,
         'q': ?widget.q,
         'tag': ?widget.tag,
@@ -352,6 +362,11 @@ class _SquareState extends State<SquarePage> {
     } catch (e) {
       if (mounted && seq == version) {
         setState(() {
+          if (widget.hub != null) {
+            rows.clear();
+            extra = {};
+            cursor = null;
+          }
           loading = false;
           error = e.toString();
         });
@@ -370,6 +385,7 @@ class _SquareState extends State<SquarePage> {
     try {
       final result = await _api('feed', {
         'channel': channel,
+        'hub': ?widget.hub,
         'user': ?widget.user,
         'tag': ?widget.tag,
         'q': ?widget.q,
@@ -405,7 +421,10 @@ class _SquareState extends State<SquarePage> {
   }
 
   Future<void> compose() async {
-    final result = await _open<bool>(context, SquareComposer(tag: widget.tag));
+    final result = await _open<bool>(
+      context,
+      SquareComposer(tag: widget.tag, hub: extra['hub']),
+    );
     if (result == true && mounted) {
       scroll.jumpTo(0);
       _load();
@@ -522,11 +541,14 @@ class _SquareState extends State<SquarePage> {
                 'following': '关注',
                 'recommend': '推荐',
                 'hot': '热门',
+                'hubs': '星圈',
                 'city': '同城',
               }.entries)
                 InkWell(
                   borderRadius: BorderRadius.circular(16),
-                  onTap: () => switchTab(e.key),
+                  onTap: () => e.key == 'hubs'
+                      ? visit(const HubDirectory())
+                      : switchTab(e.key),
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(12, 8, 18, 6),
                     child: Column(
@@ -572,6 +594,20 @@ class _SquareState extends State<SquarePage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (extra['hub'] != null) hubHeader(c, extra['hub']),
+        if (widget.tag != null)
+          Wrap(
+            spacing: 6,
+            children: [
+              for (final e in const {'topic': '最新', 'hot': '热门'}.entries)
+                _chip(
+                  c,
+                  e.value,
+                  () => switchTab(e.key),
+                  active: channel == e.key,
+                ),
+            ],
+          ),
         if (main)
           JadeGlassCard(
             child: InkWell(

@@ -212,7 +212,7 @@ Future<void> shareHunterRun(BuildContext c, {int? expected}) async {
       _toast(c, '记录已更新，请从发帖页选择最近战绩');
       return;
     }
-    await _open(c, SquareComposer(run: run, initial: ''));
+    await _open(c, SquareComposer(run: run, initial: '', tag: '消灭BUG 游戏战绩'));
   } catch (e) {
     if (c.mounted) _toast(c, e == '内容已删除或暂不可见' ? '暂无已同步的正式战绩' : e);
   }
