@@ -12,6 +12,14 @@ val sdkKeys = Properties().apply {
     if (source.isFile) source.inputStream().use { load(it) }
 }
 
+// Only the official application ID is registered with the vivo console.
+val vivoAppId = sdkKeys.getProperty("official.vivo.appId", "").trim()
+val vivoAppKey = sdkKeys.getProperty("official.vivo.appKey", "").trim()
+require(vivoAppId.isEmpty() == vivoAppKey.isEmpty()) {
+    "请同时配置 official.vivo.appId 和 official.vivo.appKey"
+}
+val vivoConfigured = vivoAppId.isNotEmpty()
+
 android {
     namespace = "com.example.flutter_base"
     compileSdk = flutter.compileSdkVersion
@@ -58,6 +66,11 @@ android {
                 manifestPlaceholders["JPUSH_PKGNAME"] =
                     if (production) "com.yxcod.bigchat" else "com.yxcod.bigchat.dev"
                 val pushKey = sdkKeys.getProperty("$edition.jpush", "").trim()
+                if (production && vivoConfigured) {
+                    require(pushKey.isNotEmpty()) { "vivo 推送需要同时配置极光 AppKey" }
+                    manifestPlaceholders["VIVO_APPID"] = vivoAppId
+                    manifestPlaceholders["VIVO_APPKEY"] = vivoAppKey
+                }
                 manifestPlaceholders["JPUSH_APPKEY"] = pushKey
                 resValue("string", "bigchat_push_key", pushKey)
                 resValue("string", "bigchat_map_key", sdkKeys.getProperty("$edition.baidu", "").trim())
@@ -85,6 +98,10 @@ flutter {
 }
 
 dependencies {
+    if (vivoConfigured) {
+        // Match the JPush version used by jpush_flutter 3.5.6.
+        add("officialImplementation", "cn.jiguang.sdk.plugin:vivo:6.2.0")
+    }
     // The Flutter wrapper exposes this dependency only internally, while the
     // app-level bootstrap needs SDKInitializer to enforce privacy-first setup.
     implementation("com.baidu.lbsyun:base_flutter:8.1.0")
