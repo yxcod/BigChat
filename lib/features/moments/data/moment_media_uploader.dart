@@ -36,6 +36,8 @@ abstract class MomentMediaUploader {
 }
 
 class ServerMomentMediaUploader implements MomentMediaUploader {
+  static const maxPhotoBytes = 50 * 1024 * 1024;
+
   ServerMomentMediaUploader({HttpUtil? httpUtil, GlobalUtil? globalUtil})
     : _httpUtil = httpUtil ?? HttpUtil(),
       _globalUtil = globalUtil ?? GlobalUtil();
@@ -153,8 +155,8 @@ class ServerMomentMediaUploader implements MomentMediaUploader {
         report(index, 1, '视频上传完成');
         continue;
       }
-      if (await file.length() > 5 * 1024 * 1024) {
-        throw Exception('第${index + 1}张图片压缩后仍超过5MB');
+      if (await file.length() > maxPhotoBytes) {
+        throw Exception('第${index + 1}张图片压缩后仍超过50MB');
       }
       final extension = await supportedImageExtension(file.path);
 
@@ -164,6 +166,10 @@ class ServerMomentMediaUploader implements MomentMediaUploader {
         imageName,
         file.path,
         userName: authorId,
+        options: Options(
+          sendTimeout: const Duration(minutes: 10),
+          receiveTimeout: const Duration(minutes: 1),
+        ),
         onSendProgress: (sent, total) {
           if (total <= 0) return;
           report(index, (sent / total).clamp(0.0, 1.0), '正在上传图片');

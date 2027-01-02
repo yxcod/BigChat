@@ -13,6 +13,21 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   const capture = bool.fromEnvironment('SQUARE_PREVIEW');
+  test('单视频最多150MB，图片保持24MB，空附件和越界均不允许上传', () {
+    const mb = 1024 * 1024;
+    expect(squarePartCount(150 * mb, video: true), 400);
+    expect(squarePartCount(24 * mb, video: false), 64);
+    expect(squarePartCount(24 * mb + 1, video: true), 65);
+    expect(
+      () => squarePartCount(150 * mb + 1, video: true),
+      throwsA(contains('150 MB')),
+    );
+    expect(
+      () => squarePartCount(24 * mb + 1, video: false),
+      throwsA(contains('24 MB')),
+    );
+    expect(() => squarePartCount(0, video: true), throwsA(contains('为空')));
+  });
   final calls = <Sq>[];
   final author = {
     'name': '山野来信',

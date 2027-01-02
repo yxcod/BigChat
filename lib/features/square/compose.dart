@@ -1,6 +1,18 @@
 part of 'square.dart';
 
 const _unit = 384 * 1024;
+const _videoMB = 150;
+const _imageMB = 24;
+
+int squarePartCount(int size, {required bool video}) {
+  final limit = video ? _videoMB : _imageMB;
+  if (size <= 0) throw '附件为空，请重新选择';
+  if (size > limit * 1024 * 1024) {
+    throw video ? '单个视频不能超过 $_videoMB MB' : '单张图片不能超过 $_imageMB MB';
+  }
+  return (size + _unit - 1) ~/ _unit;
+}
+
 Future<Sq> _upload(
   String path,
   bool video,
@@ -10,9 +22,8 @@ Future<Sq> _upload(
   final file = File(path);
   if (!await file.exists()) throw '附件已失效，请重新选择';
   final size = await file.length();
-  if (size == 0 || size > 64 * _unit) throw '单个附件不能超过 24 MB';
+  final parts = squarePartCount(size, video: video);
   final key = _nonce();
-  final parts = (size / _unit).ceil();
   final stream = await file.open();
   try {
     for (var i = 0; i < parts; i++) {
@@ -21,6 +32,8 @@ Future<Sq> _upload(
       await _api('upload', {
         'target': key,
         'part': i,
+        'parts': parts,
+        'type': video ? 'video' : 'image',
         'data': base64Encode(data),
       });
       progress((i + 1) / parts);
@@ -61,7 +74,7 @@ class _AttachmentState extends State<_Attachment> {
   @override
   void initState() {
     super.initState();
-    if (!video || widget.large) bytes = _bytes(widget.id, widget.data);
+    if (!video) bytes = _bytes(widget.id, widget.data);
   }
 
   @override
@@ -100,6 +113,7 @@ class _AttachmentState extends State<_Attachment> {
             : content(c),
       );
     }
+    if (video) return _Movie(widget.id, widget.data);
     return content(c);
   }
 
@@ -114,7 +128,6 @@ class _AttachmentState extends State<_Attachment> {
         );
       }
       if (!s.hasData) return const Center(child: CircularProgressIndicator());
-      if (video) return _Movie(s.data!);
       final image = Image.memory(
         s.data!,
         cacheWidth: widget.large ? null : 720,
@@ -129,8 +142,9 @@ class _AttachmentState extends State<_Attachment> {
 }
 
 class _Movie extends StatefulWidget {
-  const _Movie(this.bytes);
-  final Uint8List bytes;
+  const _Movie(this.id, this.media);
+  final int id;
+  final Sq media;
   @override
   State<_Movie> createState() => _MovieState();
 }
@@ -138,6 +152,7 @@ class _Movie extends StatefulWidget {
 class _MovieState extends State<_Movie> {
   VideoPlayerController? player;
   File? file;
+  double progress = 0;
   bool failed = false;
   @override
   void initState() {
@@ -146,41 +161,86 @@ class _MovieState extends State<_Movie> {
   }
 
   Future<void> start() async {
+    final owner = _me;
+    File? temp;
     try {
       final dir = await getTemporaryDirectory();
-      final f = await File(
-        '${dir.path}/square-${_nonce()}.mp4',
-      ).writeAsBytes(widget.bytes);
-      if (!mounted) {
-        await f.delete();
-        return;
+      if (!mounted) return;
+      temp = File('${dir.path}/square-${_nonce()}.mp4');
+      final sink = await temp.open(mode: FileMode.write);
+      try {
+        final count = widget.media['parts'] as int;
+        for (var i = 0; i < count; i++) {
+          if (!mounted || owner != _me) return;
+          final chunk = await _api('media', {
+            'id': widget.id,
+            'target': widget.media['key'],
+            'part': i,
+          });
+          if (!mounted || owner != _me) return;
+          await sink.writeFrom(base64Decode(chunk['data']));
+          if (mounted) setState(() => progress = (i + 1) / count);
+        }
+      } finally {
+        await sink.close();
       }
-      file = f;
-      final v = player = VideoPlayerController.file(f);
+      if (!mounted || owner != _me) return;
+      final v = VideoPlayerController.file(temp);
+      file = temp;
+      temp = null;
+      player = v;
       await v.initialize();
       if (!mounted) return;
       setState(() {});
       await v.play();
     } catch (_) {
       if (mounted) setState(() => failed = true);
+    } finally {
+      await _removeTemp(temp);
+    }
+  }
+
+  static Future<void> _removeTemp(File? f) async {
+    if (f == null) return;
+    try {
+      await f.delete();
+    } on FileSystemException {
+      // The platform may already have evicted the temporary file.
     }
   }
 
   @override
   void dispose() {
-    final f = file;
-    player?.dispose().whenComplete(() async {
-      if (f != null && await f.exists()) await f.delete();
-    });
+    player?.dispose().whenComplete(() => _removeTemp(file));
     super.dispose();
   }
 
   @override
   Widget build(BuildContext c) {
     final v = player;
-    if (failed) return _empty(c, '视频格式不支持');
+    if (failed) {
+      return _empty(
+        c,
+        '视频加载失败，请检查网络、剩余空间和格式',
+        retry: () async {
+          final old = player;
+          final oldFile = file;
+          setState(() {
+            failed = false;
+            progress = 0;
+            player = null;
+            file = null;
+          });
+          await old?.dispose();
+          await _removeTemp(oldFile);
+          if (mounted) await start();
+        },
+      );
+    }
     if (v == null || !v.value.isInitialized) {
-      return const CircularProgressIndicator();
+      return CircularProgressIndicator(
+        value: progress > 0 && progress < 1 ? progress : null,
+      );
     }
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -352,6 +412,8 @@ class _ComposerState extends State<SquareComposer> {
       if (video) {
         final f = await picker.pickVideo(source: ImageSource.gallery);
         if (f != null && mounted) {
+          squarePartCount(await f.length(), video: true);
+          if (!mounted) return;
           setState(() => files.add({'type': 'video', 'path': f.path}));
         }
       } else {
@@ -370,6 +432,8 @@ class _ComposerState extends State<SquareComposer> {
         }
       }
       save();
+    } on String catch (message) {
+      if (mounted) _toast(context, message);
     } catch (_) {
       if (mounted) _toast(context, '无法读取相册，请检查权限');
     }
@@ -597,11 +661,12 @@ class _ComposerState extends State<SquareComposer> {
                           ),
                       ],
                     ),
-                    if (files.isNotEmpty)
-                      Text(
-                        '长按拖动排序 · 单个附件最多 24 MB',
-                        style: TextStyle(color: p.textSecondary),
-                      ),
+                    Text(
+                      files.length > 1
+                          ? '长按拖动排序 · 单张图片最多 $_imageMB MB'
+                          : '单张图片最多 $_imageMB MB · 单个视频最多 $_videoMB MB',
+                      style: TextStyle(color: p.textSecondary),
+                    ),
                     if (poll && !editing) ...[
                       field(
                         options,
