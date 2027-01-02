@@ -875,41 +875,53 @@ class _SquareState extends State<SquarePage> {
     );
     if (!main && widget.user != null) {
       final skin = ShopSkin.of(c);
+      final topInset = MediaQuery.paddingOf(c).top;
       final bottomInset = MediaQuery.paddingOf(c).bottom;
       return _SquarePulseScope(
-        child: Scaffold(
-          backgroundColor: p.pageBg,
-          body: Stack(
-            children: [
-              Positioned.fill(child: JadeAmbientBackdrop(palette: p)),
-              if (skin.suite > 0)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: Opacity(
-                      opacity: p.isDark ? 0.34 : 0.24,
-                      child: ShopSuiteAmbientLayer(suite: skin.suite),
+        child: AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle.light.copyWith(
+            statusBarColor: Colors.transparent,
+          ),
+          child: Scaffold(
+            backgroundColor: p.pageBg,
+            body: Stack(
+              children: [
+                Positioned.fill(child: JadeAmbientBackdrop(palette: p)),
+                if (skin.suite > 0)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: Opacity(
+                        opacity: p.isDark ? 0.34 : 0.24,
+                        child: ShopSuiteAmbientLayer(suite: skin.suite),
+                      ),
                     ),
                   ),
-                ),
-              MediaQuery.removePadding(
-                context: c,
-                removeTop: true,
-                child: RefreshIndicator(
-                  onRefresh: () => _load(),
-                  child: ListView.builder(
-                    controller: scroll,
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    padding: EdgeInsets.only(bottom: bottomInset + 56),
-                    itemCount: rows.length + 2,
-                    itemBuilder: (c, i) {
-                      if (i == 0) {
-                        if (person.isNotEmpty) {
-                          return _Profile(person, () => _load());
-                        }
-                        return SafeArea(
-                          bottom: false,
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                MediaQuery.removePadding(
+                  context: c,
+                  removeTop: true,
+                  child: RefreshIndicator(
+                    onRefresh: () => _load(),
+                    child: ListView.builder(
+                      controller: scroll,
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: EdgeInsets.only(bottom: bottomInset + 56),
+                      itemCount: rows.length + 2,
+                      itemBuilder: (c, i) {
+                        if (i == 0) {
+                          if (person.isNotEmpty) {
+                            return _Profile(
+                              person,
+                              () => _load(),
+                              topInset: topInset,
+                            );
+                          }
+                          return Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              16,
+                              topInset + 10,
+                              16,
+                              12,
+                            ),
                             child: Row(
                               children: [
                                 JadeGlassCircleButton(
@@ -930,59 +942,59 @@ class _SquareState extends State<SquarePage> {
                                 ),
                               ],
                             ),
-                          ),
-                        );
-                      }
-                      if (i <= rows.length) {
-                        final d = rows[i - 1];
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          child: _Post(
-                            d,
-                            () => _refreshCard(d),
-                            key: ValueKey(d['id']),
-                            onBlock: () {
-                              final user = d['author']['user'];
-                              setState(() {
-                                rows.removeWhere(
-                                  (r) => r['author']['user'] == user,
-                                );
-                              });
-                            },
-                          ),
-                        );
-                      }
-                      if (error.isNotEmpty) {
+                          );
+                        }
+                        if (i <= rows.length) {
+                          final d = rows[i - 1];
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            child: _Post(
+                              d,
+                              () => _refreshCard(d),
+                              key: ValueKey(d['id']),
+                              onBlock: () {
+                                final user = d['author']['user'];
+                                setState(() {
+                                  rows.removeWhere(
+                                    (r) => r['author']['user'] == user,
+                                  );
+                                });
+                              },
+                            ),
+                          );
+                        }
+                        if (error.isNotEmpty) {
+                          return _empty(
+                            c,
+                            error,
+                            retry: () =>
+                                _load(more: rows.isNotEmpty && cursor != null),
+                          );
+                        }
+                        if (loading) {
+                          return const Center(
+                            child: Padding(
+                              padding: EdgeInsets.all(24),
+                              child: CircularProgressIndicator(),
+                            ),
+                          );
+                        }
+                        if (cursor != null) {
+                          return TextButton(
+                            onPressed: () => _load(more: true),
+                            child: const Text('加载更多'),
+                          );
+                        }
                         return _empty(
                           c,
-                          error,
-                          retry: () =>
-                              _load(more: rows.isNotEmpty && cursor != null),
+                          rows.isNotEmpty ? '已经到底了' : '这里还没有帖子',
                         );
-                      }
-                      if (loading) {
-                        return const Center(
-                          child: Padding(
-                            padding: EdgeInsets.all(24),
-                            child: CircularProgressIndicator(),
-                          ),
-                        );
-                      }
-                      if (cursor != null) {
-                        return TextButton(
-                          onPressed: () => _load(more: true),
-                          child: const Text('加载更多'),
-                        );
-                      }
-                      return _empty(
-                        c,
-                        rows.isNotEmpty ? '已经到底了' : '这里还没有帖子',
-                      );
-                    },
+                      },
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       );
