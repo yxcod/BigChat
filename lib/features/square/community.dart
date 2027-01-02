@@ -400,18 +400,18 @@ class _PreferenceState extends State<_Preferences> {
     }
   }
 
-  IconData _typeIcon(String type) => switch (type) {
-    '赞' => Icons.favorite_rounded,
-    '打赏' => Icons.workspace_premium_rounded,
-    '粉丝' => Icons.person_add_alt_1_rounded,
-    '采纳' => Icons.check_circle_rounded,
-    '星圈' => Icons.hub_rounded,
-    '连载更新' => Icons.auto_stories_rounded,
-    '转载' => Icons.repeat_rounded,
-    '提及' => Icons.alternate_email_rounded,
-    '系统' => Icons.campaign_rounded,
-    '更新' => Icons.bolt_rounded,
-    _ => Icons.chat_bubble_rounded,
+  (IconData, Color) _typeMeta(String type, Color fallback) => switch (type) {
+    '赞' => (Icons.favorite_rounded, const Color(0xFFEC4899)),
+    '打赏' => (Icons.workspace_premium_rounded, const Color(0xFFF59E0B)),
+    '粉丝' => (Icons.person_add_alt_1_rounded, const Color(0xFF0EA5E9)),
+    '采纳' => (Icons.check_circle_rounded, const Color(0xFF10B981)),
+    '星圈' => (Icons.hub_rounded, const Color(0xFF8B5CF6)),
+    '连载更新' => (Icons.auto_stories_rounded, const Color(0xFF6366F1)),
+    '转载' => (Icons.repeat_rounded, const Color(0xFF14B8A6)),
+    '提及' => (Icons.alternate_email_rounded, const Color(0xFF3B82F6)),
+    '系统' => (Icons.campaign_rounded, const Color(0xFFF97316)),
+    '更新' => (Icons.bolt_rounded, const Color(0xFFEAB308)),
+    _ => (Icons.chat_bubble_rounded, fallback),
   };
 
   @override
@@ -516,16 +516,23 @@ class _PreferenceState extends State<_Preferences> {
                         final type = _types[idx];
                         final muted = has('mute', type);
                         final push = has('push', type);
+                        final meta = _typeMeta(type, accent);
                         return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          padding: const EdgeInsets.symmetric(vertical: 5),
                           child: Row(
                             children: [
-                              Icon(
-                                _typeIcon(type),
-                                size: 16,
-                                color: accent.withValues(alpha: 0.85),
+                              Container(
+                                width: 28,
+                                height: 28,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(9),
+                                  color: meta.$2.withValues(
+                                    alpha: p.isDark ? 0.22 : 0.13,
+                                  ),
+                                ),
+                                child: Icon(meta.$1, size: 15, color: meta.$2),
                               ),
-                              const SizedBox(width: 8),
+                              const SizedBox(width: 9),
                               Expanded(
                                 child: Text(
                                   type,
@@ -896,12 +903,26 @@ class _InboxState extends State<SquareInbox> {
                   children: [
                     for (final g in _inboxGroups.keys)
                       Padding(
-                        padding: const EdgeInsets.only(right: 7),
-                        child: _chip(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: _sqChannelTab(
                           c,
-                          g,
-                          () => setState(() => filter = g),
+                          label: g,
+                          icon: switch (g) {
+                            '全部' => Icons.auto_awesome_rounded,
+                            '互动' => Icons.chat_bubble_rounded,
+                            '打赏' => Icons.workspace_premium_rounded,
+                            '星圈' => Icons.hub_rounded,
+                            _ => Icons.person_add_alt_1_rounded,
+                          },
+                          tint: switch (g) {
+                            '互动' => const Color(0xFFEC4899),
+                            '打赏' => const Color(0xFFF59E0B),
+                            '星圈' => const Color(0xFF8B5CF6),
+                            '关注' => const Color(0xFF0EA5E9),
+                            _ => accent,
+                          },
                           active: filter == g,
+                          onTap: () => setState(() => filter = g),
                         ),
                       ),
                   ],

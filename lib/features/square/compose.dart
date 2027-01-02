@@ -859,8 +859,8 @@ class _ComposerState extends State<SquareComposer> {
                     ],
                     Divider(height: 18, color: p.divider),
                     Wrap(
-                      spacing: 7,
-                      runSpacing: 7,
+                      spacing: 8,
+                      runSpacing: 8,
                       children: [
                         if (run == null &&
                             files.length < limit &&
@@ -869,36 +869,51 @@ class _ComposerState extends State<SquareComposer> {
                             c,
                             '图片',
                             () => pick(false),
-                            icon: Icons.photo_outlined,
+                            icon: Icons.photo_rounded,
+                            iconColor: const Color(0xFF10B981),
+                            fontSize: 14,
                           ),
                         if (!editing &&
                             widget.source == null &&
                             files.isEmpty &&
                             run == null)
-                          _chip(c, '战绩', () async {
-                            try {
-                              final result = await _api('lastRun');
-                              if (!mounted || files.isNotEmpty || busy) return;
-                              setState(() {
-                                run = result['run'];
-                                if (categories.contains('游戏')) category = '游戏';
-                              });
-                              save();
-                            } catch (e) {
-                              if (mounted) {
-                                _toast(
-                                  context,
-                                  e == '内容已删除或暂不可见' ? '暂无已同步的正式战绩' : e,
-                                );
+                          _chip(
+                            c,
+                            '战绩',
+                            () async {
+                              try {
+                                final result = await _api('lastRun');
+                                if (!mounted || files.isNotEmpty || busy) {
+                                  return;
+                                }
+                                setState(() {
+                                  run = result['run'];
+                                  if (categories.contains('游戏')) {
+                                    category = '游戏';
+                                  }
+                                });
+                                save();
+                              } catch (e) {
+                                if (mounted) {
+                                  _toast(
+                                    context,
+                                    e == '内容已删除或暂不可见' ? '暂无已同步的正式战绩' : e,
+                                  );
+                                }
                               }
-                            }
-                          }, icon: Icons.sports_esports_rounded),
+                            },
+                            icon: Icons.sports_esports_rounded,
+                            iconColor: const Color(0xFF8B5CF6),
+                            fontSize: 14,
+                          ),
                         if (files.isEmpty && run == null)
                           _chip(
                             c,
                             '视频',
                             () => pick(true),
-                            icon: Icons.movie_outlined,
+                            icon: Icons.videocam_rounded,
+                            iconColor: const Color(0xFF0EA5E9),
+                            fontSize: 14,
                           ),
                         if (!editing && widget.source == null)
                           _chip(
@@ -909,7 +924,9 @@ class _ComposerState extends State<SquareComposer> {
                               save();
                             },
                             active: poll,
-                            icon: Icons.poll_outlined,
+                            icon: Icons.poll_rounded,
+                            iconColor: const Color(0xFFF59E0B),
+                            fontSize: 14,
                           ),
                       ],
                     ),
@@ -1025,6 +1042,11 @@ class _ComposerState extends State<SquareComposer> {
                               ('提问', '提问'),
                               ('连载', '连载'),
                             ],
+                            icons: const {
+                              '普通': Icons.article_rounded,
+                              '提问': Icons.help_outline_rounded,
+                              '连载': Icons.auto_stories_rounded,
+                            },
                             selected: format,
                             onSelect: (f) {
                               setState(() => format = f);

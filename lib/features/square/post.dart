@@ -56,8 +56,8 @@ Widget _followButton(
         height: expand ? 42 : null,
         alignment: expand ? Alignment.center : null,
         padding: EdgeInsets.symmetric(
-          horizontal: expand ? 16 : 11,
-          vertical: expand ? 0 : 5.5,
+          horizontal: expand ? 16 : 12,
+          vertical: expand ? 0 : 6,
         ),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(expand ? 14 : 999),
@@ -66,18 +66,45 @@ Widget _followButton(
           border: Border.all(
             color: following
                 ? _sqFrostedBorder(c)
-                : grad.first.withValues(alpha: 0.35),
+                : Colors.white.withValues(alpha: p.isDark ? 0.25 : 0.42),
           ),
+          boxShadow: following
+              ? null
+              : [
+                  BoxShadow(
+                    color: grad.first.withValues(alpha: p.isDark ? 0.34 : 0.24),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
         ),
-        child: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            color: following ? p.textSecondary : Colors.white,
-            fontSize: expand ? 14 : 12,
-            fontWeight: FontWeight.w700,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (following) ...[
+              Icon(
+                a['follow'] == 'special'
+                    ? Icons.star_rounded
+                    : Icons.check_rounded,
+                size: 13.5,
+                color: _sqAccentFg(c),
+              ),
+              const SizedBox(width: 3),
+            ],
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: following ? p.textPrimary : Colors.white,
+                  fontSize: expand ? 14.5 : 12.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     ),
@@ -415,77 +442,114 @@ class _PostState extends State<_Post> {
       IconData icon,
       String name,
       VoidCallback? onTap, {
+      required Color tint,
       bool active = false,
       bool isHeart = false,
-    }) => TextButton.icon(
-      style: TextButton.styleFrom(
-        minimumSize: const Size(34, 38),
-        padding: const EdgeInsets.symmetric(horizontal: 6),
-        foregroundColor: active ? burstColor : p.textSecondary,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      ),
-      onPressed: onTap,
-      icon: AnimatedSwitcher(
-        duration: MediaQuery.disableAnimationsOf(c)
-            ? Duration.zero
-            : const Duration(milliseconds: 380),
-        transitionBuilder: (child, anim) {
-          final core = ScaleTransition(
-            scale: anim.drive(CurveTween(curve: Curves.easeOutBack)),
-            child: child,
-          );
-          if (!isHeart || child.key != const ValueKey(Icons.favorite)) {
-            return core;
-          }
-          return AnimatedBuilder(
-            animation: anim,
-            child: core,
-            builder: (context, heart) {
-              final t = anim.value;
-              if (t >= 1 || anim.status == AnimationStatus.reverse) {
-                return heart!;
-              }
-              return Stack(
-                alignment: Alignment.center,
-                clipBehavior: Clip.none,
-                children: [
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: burstColor.withValues(alpha: 0.45 * (1 - t)),
-                          blurRadius: 11,
-                          spreadRadius: 6 * t,
-                        ),
-                      ],
-                    ),
-                    child: heart,
+    }) {
+      final fg = active ? tint : p.textSecondary;
+      final iconColor = onTap == null
+          ? p.textSecondary.withValues(alpha: 0.42)
+          : active
+          ? tint
+          : tint.withValues(alpha: p.isDark ? 0.85 : 0.78);
+      return Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(999),
+              color: active
+                  ? tint.withValues(alpha: p.isDark ? 0.22 : 0.12)
+                  : Colors.transparent,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedSwitcher(
+                  duration: MediaQuery.disableAnimationsOf(c)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 380),
+                  transitionBuilder: (child, anim) {
+                    final core = ScaleTransition(
+                      scale: anim.drive(CurveTween(curve: Curves.easeOutBack)),
+                      child: child,
+                    );
+                    if (!isHeart ||
+                        child.key != const ValueKey(Icons.favorite)) {
+                      return core;
+                    }
+                    return AnimatedBuilder(
+                      animation: anim,
+                      child: core,
+                      builder: (context, heart) {
+                        final t = anim.value;
+                        if (t >= 1 || anim.status == AnimationStatus.reverse) {
+                          return heart!;
+                        }
+                        return Stack(
+                          alignment: Alignment.center,
+                          clipBehavior: Clip.none,
+                          children: [
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: burstColor.withValues(
+                                      alpha: 0.48 * (1 - t),
+                                    ),
+                                    blurRadius: 12,
+                                    spreadRadius: 6 * t,
+                                  ),
+                                ],
+                              ),
+                              child: heart,
+                            ),
+                            for (int j = 0; j < 6; j++)
+                              Transform.translate(
+                                offset: Offset.fromDirection(
+                                  j * 2 * pi / 6 - 0.52,
+                                  7 + 19 * t,
+                                ),
+                                child: Icon(
+                                  burstIcon,
+                                  size: 10,
+                                  color: burstColor.withValues(alpha: 1 - t * t),
+                                ),
+                              ),
+                          ],
+                        );
+                      },
+                    );
+                  },
+                  child: Icon(
+                    icon,
+                    key: ValueKey(icon),
+                    size: 18.5,
+                    color: iconColor,
                   ),
-                  for (int j = 0; j < 6; j++)
-                    Transform.translate(
-                      offset: Offset.fromDirection(
-                        j * 2 * pi / 6 - 0.52,
-                        7 + 18 * t,
-                      ),
-                      child: Icon(
-                        burstIcon,
-                        size: 9.5,
-                        color: burstColor.withValues(alpha: 1 - t * t),
-                      ),
-                    ),
-                ],
-              );
-            },
-          );
-        },
-        child: Icon(icon, key: ValueKey(icon), size: 18),
-      ),
-      label: Text(
-        name,
-        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-      ),
-    );
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  name,
+                  style: TextStyle(
+                    color: onTap == null
+                        ? p.textSecondary.withValues(alpha: 0.45)
+                        : fg,
+                    fontSize: 13,
+                    fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 13),
@@ -882,11 +946,12 @@ class _PostState extends State<_Post> {
             const SizedBox(height: 8),
             Divider(height: 1, color: p.divider),
             Padding(
-              padding: const EdgeInsets.only(top: 2),
+              padding: const EdgeInsets.only(top: 5, bottom: 2),
               child: Wrap(
                 alignment: WrapAlignment.spaceBetween,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 spacing: 2,
+                runSpacing: 4,
                 children: [
                   action(
                     Icons.repeat_rounded,
@@ -895,13 +960,15 @@ class _PostState extends State<_Post> {
                             (d['source'] == null || original != null)
                         ? () => go(SquareComposer(source: d))
                         : null,
+                    tint: const Color(0xFF14B8A6),
                   ),
                   action(
-                    Icons.chat_bubble_outline_rounded,
+                    Icons.chat_bubble_rounded,
                     d['comments'] == 0 ? '评论' : d['comments'].toString(),
                     widget.detail
                         ? () => _comment(c, d, widget.refresh)
                         : detail,
+                    tint: const Color(0xFF0EA5E9),
                   ),
                   GestureDetector(
                     onLongPress: () async {
@@ -923,20 +990,41 @@ class _PostState extends State<_Post> {
                           ? '赞'
                           : d['likes'].toString(),
                       () => act('like', liked ? '' : '赞'),
+                      tint: const Color(0xFFEC4899),
                       active: liked,
                       isHeart: true,
                     ),
                   ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => act('save', saved ? '' : '默认收藏'),
-                    tooltip: saved ? '取消收藏' : '收藏',
-                    icon: Icon(
-                      saved
-                          ? Icons.bookmark_rounded
-                          : Icons.bookmark_border_rounded,
-                      size: 19,
-                      color: saved ? burstColor : p.textSecondary,
+                  Tooltip(
+                    message: saved ? '取消收藏' : '收藏',
+                    child: Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: () => act('save', saved ? '' : '默认收藏'),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          padding: const EdgeInsets.all(6.5),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: saved
+                                ? const Color(0xFFF59E0B)
+                                    .withValues(alpha: p.isDark ? 0.24 : 0.14)
+                                : Colors.transparent,
+                          ),
+                          child: Icon(
+                            saved
+                                ? Icons.bookmark_rounded
+                                : Icons.bookmark_border_rounded,
+                            size: 19,
+                            color: saved
+                                ? const Color(0xFFF59E0B)
+                                : const Color(0xFFF59E0B).withValues(
+                                    alpha: p.isDark ? 0.80 : 0.72,
+                                  ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                   if (a['user'] != _me)
@@ -947,37 +1035,45 @@ class _PostState extends State<_Post> {
                         onTap: () => _tip(c, d),
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 9,
-                            vertical: 5,
+                            horizontal: 10.5,
+                            vertical: 5.5,
                           ),
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(999),
-                            color: const Color(0xFFF59E0B).withValues(
-                              alpha: p.isDark ? 0.22 : 0.13,
+                            gradient: const LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [Color(0xFFF59E0B), Color(0xFFEA580C)],
                             ),
                             border: Border.all(
-                              color: const Color(0xFFF59E0B).withValues(
-                                alpha: 0.40,
-                              ),
+                              color: Colors.white.withValues(alpha: 0.35),
+                              width: 0.9,
                             ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: const Color(0xFFF59E0B).withValues(
+                                  alpha: p.isDark ? 0.36 : 0.26,
+                                ),
+                                blurRadius: 8,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Image.asset(
                                 'assets/images/points/star_shell.png',
-                                width: 15,
-                                height: 15,
+                                width: 15.5,
+                                height: 15.5,
                               ),
                               const SizedBox(width: 4),
-                              Text(
+                              const Text(
                                 '打赏',
                                 style: TextStyle(
-                                  color: p.isDark
-                                      ? const Color(0xFFFCD34D)
-                                      : const Color(0xFFB45309),
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w800,
                                 ),
                               ),
                             ],
@@ -1363,6 +1459,11 @@ class _DetailState extends State<_Detail> {
                                             (true, '热门'),
                                             (false, '最新'),
                                           ],
+                                          icons: const {
+                                            true: Icons
+                                                .local_fire_department_rounded,
+                                            false: Icons.schedule_rounded,
+                                          },
                                           selected: hot,
                                           onSelect: (v) =>
                                               setState(() => hot = v),

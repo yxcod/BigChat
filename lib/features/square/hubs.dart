@@ -430,12 +430,34 @@ class _DirectoryState extends State<HubDirectory> {
                             ...?data['categories'] as List?,
                           })
                             Padding(
-                              padding: const EdgeInsets.only(right: 7),
+                              padding: const EdgeInsets.only(right: 8),
                               child: _chip(
                                 c,
                                 f,
                                 () => setState(() => filter = f),
                                 active: f == filter,
+                                icon: switch (f) {
+                                  '推荐' => Icons.auto_awesome_rounded,
+                                  '我的' => Icons.star_rounded,
+                                  '最近' => Icons.schedule_rounded,
+                                  '热门' => Icons.local_fire_department_rounded,
+                                  '新晋' => Icons.eco_rounded,
+                                  '官方' => Icons.verified_rounded,
+                                  '已屏蔽' => Icons.block_rounded,
+                                  '游戏' => Icons.sports_esports_rounded,
+                                  '摄影' => Icons.camera_alt_rounded,
+                                  '旅行' => Icons.explore_rounded,
+                                  _ => Icons.tag_rounded,
+                                },
+                                iconColor: switch (f) {
+                                  '热门' => const Color(0xFFF97316),
+                                  '我的' => const Color(0xFFF59E0B),
+                                  '官方' => const Color(0xFF0EA5E9),
+                                  '游戏' => const Color(0xFF8B5CF6),
+                                  '新晋' => const Color(0xFF10B981),
+                                  _ => accent,
+                                },
+                                fontSize: 14,
                               ),
                             ),
                         ],
@@ -1317,18 +1339,14 @@ extension _CircleHeader on _SquareState {
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Container(
-                                width: 32,
-                                height: 32,
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(10),
-                                  color: t.$3.withValues(
-                                    alpha: p.isDark ? 0.24 : 0.14,
-                                  ),
-                                ),
-                                child: Icon(t.$2, size: 17, color: t.$3),
+                              _sqGlowSquircle(
+                                icon: t.$2,
+                                tint: t.$3,
+                                size: 36,
+                                iconSize: 18,
+                                radius: 11,
                               ),
-                              const SizedBox(height: 6),
+                              const SizedBox(height: 7),
                               FittedBox(
                                 fit: BoxFit.scaleDown,
                                 child: Text(
@@ -1337,8 +1355,8 @@ extension _CircleHeader on _SquareState {
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
                                     color: p.textPrimary,
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
                                   ),
                                 ),
                               ),
@@ -1440,6 +1458,11 @@ extension _CircleHeader on _SquareState {
               ('hot', '热门'),
               ('fine', '精华'),
             ],
+            icons: const {
+              'latest': Icons.schedule_rounded,
+              'hot': Icons.local_fire_department_rounded,
+              'fine': Icons.workspace_premium_rounded,
+            },
             selected: channel,
             onSelect: switchTab,
           ),

@@ -638,27 +638,148 @@ Widget _sqBadge(
   );
 }
 
-/// Suite-adaptive pill chip used across channels, tags, hub filters, and forms.
-Widget _chip(
-  BuildContext c,
-  String label,
-  VoidCallback onTap, {
-  bool active = false,
-  IconData? icon,
+/// 3D-feel tactile gradient squircle icon badge with top specular highlight
+/// and soft colored halo shadow.
+Widget _sqGlowSquircle({
+  required IconData icon,
+  required Color tint,
+  Color? tintEnd,
+  double size = 36,
+  double iconSize = 18,
+  double radius = 11,
+}) {
+  final end = tintEnd ?? Color.lerp(tint, Colors.black, 0.16)!;
+  return Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(radius),
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Color.lerp(tint, Colors.white, 0.14)!,
+          tint,
+          end,
+        ],
+      ),
+      border: Border.all(
+        color: Colors.white.withValues(alpha: 0.34),
+        width: 0.9,
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: tint.withValues(alpha: 0.32),
+          blurRadius: 8,
+          offset: const Offset(0, 3),
+        ),
+      ],
+    ),
+    child: Icon(icon, size: iconSize, color: Colors.white),
+  );
+}
+
+/// Tactile 38×38 header glass action button with subtle semantic icon tint
+/// and specular rim highlight.
+Widget _sqHeaderAction(
+  BuildContext c, {
+  required IconData icon,
+  required String tooltip,
+  required VoidCallback? onPressed,
+  Color? iconTint,
+  int badgeCount = 0,
+  bool accentRing = false,
+}) {
+  final p = _p(c);
+  final accent = iconTint ?? _sqAccentFg(c);
+  final button = Tooltip(
+    message: tooltip,
+    child: Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: p.isDark
+                  ? [
+                      Color.alphaBlend(
+                        accent.withValues(alpha: 0.18),
+                        p.glassCardBg,
+                      ),
+                      p.glassCardBg,
+                    ]
+                  : [
+                      Colors.white.withValues(alpha: 0.94),
+                      Color.alphaBlend(
+                        accent.withValues(alpha: 0.08),
+                        p.softChipBg,
+                      ),
+                    ],
+            ),
+            border: Border.all(
+              color: accentRing
+                  ? accent.withValues(alpha: p.isDark ? 0.58 : 0.45)
+                  : _sqFrostedBorder(c),
+              width: accentRing ? 1.3 : 1.0,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: accent.withValues(alpha: p.isDark ? 0.18 : 0.12),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Icon(
+            icon,
+            size: 19.5,
+            color: onPressed == null
+                ? p.textSecondary.withValues(alpha: 0.45)
+                : accent,
+          ),
+        ),
+      ),
+    ),
+  );
+  if (badgeCount <= 0) return button;
+  return Badge.count(
+    count: badgeCount,
+    backgroundColor: const Color(0xFFEF4444),
+    textColor: Colors.white,
+    offset: const Offset(-2, 2),
+    child: button,
+  );
+}
+
+/// Large, expressive primary channel pill for the Star Plaza feed header.
+Widget _sqChannelTab(
+  BuildContext c, {
+  required String label,
+  required IconData icon,
+  required Color tint,
+  required bool active,
+  required VoidCallback onTap,
 }) {
   final p = _p(c);
   final grad = _sqActionGradient(c);
-  final accentFg = _sqAccentFg(c);
   return Material(
     color: Colors.transparent,
     child: InkWell(
       borderRadius: BorderRadius.circular(999),
       onTap: onTap,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
         padding: EdgeInsets.symmetric(
-          horizontal: icon != null ? 11 : 13,
-          vertical: 7,
+          horizontal: active ? 15 : 13,
+          vertical: 8.5,
         ),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(999),
@@ -672,14 +793,99 @@ Widget _chip(
           color: active ? null : _sqFrostedFill(c),
           border: Border.all(
             color: active
-                ? grad.first.withValues(alpha: 0.40)
+                ? Colors.white.withValues(alpha: p.isDark ? 0.28 : 0.45)
+                : _sqFrostedBorder(c),
+            width: active ? 1.15 : 1,
+          ),
+          boxShadow: active
+              ? [
+                  BoxShadow(
+                    color: grad.first.withValues(alpha: p.isDark ? 0.42 : 0.30),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ]
+              : [
+                  BoxShadow(
+                    color: Colors.black.withValues(
+                      alpha: p.isDark ? 0.14 : 0.04,
+                    ),
+                    blurRadius: 5,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: active ? 17 : 16,
+              color: active ? Colors.white : tint,
+            ),
+            const SizedBox(width: 5.5),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: active ? 15.5 : 14.5,
+                fontWeight: active ? FontWeight.w900 : FontWeight.w700,
+                color: active ? Colors.white : p.textPrimary,
+                height: 1.12,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// Suite-adaptive pill chip used across channels, tags, hub filters, and forms.
+Widget _chip(
+  BuildContext c,
+  String label,
+  VoidCallback onTap, {
+  bool active = false,
+  IconData? icon,
+  Color? iconColor,
+  double fontSize = 13.5,
+}) {
+  final p = _p(c);
+  final grad = _sqActionGradient(c);
+  final accentFg = iconColor ?? _sqAccentFg(c);
+  return Material(
+    color: Colors.transparent,
+    child: InkWell(
+      borderRadius: BorderRadius.circular(999),
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: EdgeInsets.symmetric(
+          horizontal: icon != null ? 12 : 14,
+          vertical: 7.5,
+        ),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(999),
+          gradient: active
+              ? LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: grad,
+                )
+              : null,
+          color: active ? null : _sqFrostedFill(c),
+          border: Border.all(
+            color: active
+                ? Colors.white.withValues(alpha: p.isDark ? 0.25 : 0.40)
                 : _sqFrostedBorder(c),
             width: 1,
           ),
           boxShadow: active
               ? [
                   BoxShadow(
-                    color: grad.first.withValues(alpha: p.isDark ? 0.34 : 0.24),
+                    color: grad.first.withValues(alpha: p.isDark ? 0.36 : 0.26),
                     blurRadius: 10,
                     offset: const Offset(0, 3),
                   ),
@@ -692,7 +898,7 @@ Widget _chip(
             if (icon != null) ...[
               Icon(
                 icon,
-                size: 15,
+                size: 15.5,
                 color: active ? Colors.white : accentFg,
               ),
               const SizedBox(width: 5),
@@ -703,8 +909,8 @@ Widget _chip(
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+                  fontSize: fontSize,
+                  fontWeight: active ? FontWeight.w800 : FontWeight.w600,
                   color: active ? Colors.white : p.textPrimary,
                   height: 1.15,
                 ),
@@ -837,7 +1043,8 @@ Widget _sqCoverSelector(
   );
 }
 
-/// Floating bottom-right suite-adaptive gradient compose pill FAB.
+/// Floating bottom-right suite-adaptive gradient compose pill FAB with
+/// circular luminous icon gem and subtle animated shimmer sheen.
 class _SqComposeFab extends StatelessWidget {
   const _SqComposeFab({required this.onPressed});
   final VoidCallback onPressed;
@@ -848,69 +1055,117 @@ class _SqComposeFab extends StatelessWidget {
     final skin = ShopSkin.of(context);
     final colors = _sqActionGradient(context);
     final accent = colors.first;
+    final pulse = _SquarePulseScope.maybeOf(context);
     final icon = skin.suite > 0
         ? friendSuiteMotifIcon(skin.spec.ambientMotif)
-        : Icons.edit_rounded;
+        : Icons.auto_awesome_rounded;
+
+    Widget buildBody(double phase) {
+      final sheenPos = (phase * 2.6) - 1.3;
+      return Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(999),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: colors,
+          ),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: p.isDark ? 0.34 : 0.52),
+            width: 1.15,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: accent.withValues(alpha: p.isDark ? 0.50 : 0.38),
+              blurRadius: 18,
+              spreadRadius: 1,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(999),
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment(sheenPos - 0.55, -1),
+                        end: Alignment(sheenPos + 0.55, 1),
+                        colors: [
+                          Colors.white.withValues(alpha: 0),
+                          Colors.white.withValues(alpha: 0.22),
+                          Colors.white.withValues(alpha: 0),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 9, 18, 9),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.white.withValues(alpha: 0.24),
+                      ),
+                      child: Icon(icon, size: 16, color: Colors.white),
+                    ),
+                    const SizedBox(width: 7),
+                    const Text(
+                      '发帖',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onPressed,
         borderRadius: BorderRadius.circular(999),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(999),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: colors,
-            ),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: p.isDark ? 0.24 : 0.42),
-              width: 1,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: accent.withValues(alpha: p.isDark ? 0.44 : 0.34),
-                blurRadius: 16,
-                offset: const Offset(0, 6),
+        child: pulse == null
+            ? buildBody(0.35)
+            : AnimatedBuilder(
+                animation: pulse,
+                builder: (_, _) => buildBody(pulse.value),
               ),
-            ],
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 18, color: Colors.white),
-              const SizedBox(width: 6),
-              const Text(
-                '发帖',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.4,
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
 }
 
-/// Unified segmented pill switcher matching Boards 2 & 3 (`热门|最新`, `普通|提问|连载`, `最新|热门|精华`).
+/// Unified segmented pill switcher matching Boards 2 & 3 with optional icons.
 Widget _sqSegmentedBar<T>(
   BuildContext c, {
   required List<(T, String)> items,
   required T selected,
   required ValueChanged<T> onSelect,
+  Map<T, IconData>? icons,
 }) {
   final p = _p(c);
   final grad = _sqActionGradient(c);
+  final accent = _sqAccentFg(c);
   return Container(
-    padding: const EdgeInsets.all(3),
+    padding: const EdgeInsets.all(3.5),
     decoration: BoxDecoration(
       borderRadius: BorderRadius.circular(999),
       color: _sqFrostedFill(c),
@@ -930,28 +1185,53 @@ Widget _sqSegmentedBar<T>(
                   duration: const Duration(milliseconds: 180),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 13,
-                    vertical: 6,
+                    vertical: 6.5,
                   ),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(999),
                     gradient: selected == item.$1
                         ? LinearGradient(colors: grad)
                         : null,
+                    boxShadow: selected == item.$1
+                        ? [
+                            BoxShadow(
+                              color: grad.first.withValues(alpha: 0.28),
+                              blurRadius: 8,
+                              offset: const Offset(0, 2),
+                            ),
+                          ]
+                        : null,
                   ),
-                  child: Text(
-                    item.$2,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: selected == item.$1
-                          ? FontWeight.w800
-                          : FontWeight.w600,
-                      color: selected == item.$1
-                          ? Colors.white
-                          : p.textSecondary,
-                    ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (icons != null && icons[item.$1] != null) ...[
+                        Icon(
+                          icons[item.$1],
+                          size: 14,
+                          color: selected == item.$1 ? Colors.white : accent,
+                        ),
+                        const SizedBox(width: 4),
+                      ],
+                      Flexible(
+                        child: Text(
+                          item.$2,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: selected == item.$1
+                                ? FontWeight.w800
+                                : FontWeight.w600,
+                            color: selected == item.$1
+                                ? Colors.white
+                                : p.textPrimary.withValues(alpha: 0.78),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -1001,14 +1281,12 @@ Future<String?> _showMySquareSheet(BuildContext c) {
           ),
           child: Row(
             children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(11),
-                  color: tint.withValues(alpha: sp.isDark ? 0.24 : 0.14),
-                ),
-                child: Icon(icon, size: 19, color: tint),
+              _sqGlowSquircle(
+                icon: icon,
+                tint: tint,
+                size: 36,
+                iconSize: 18,
+                radius: 11,
               ),
               const SizedBox(width: 9),
               Expanded(
@@ -1062,14 +1340,12 @@ Future<String?> _showMySquareSheet(BuildContext c) {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
           child: Row(
             children: [
-              Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(10),
-                  color: tint.withValues(alpha: sp.isDark ? 0.24 : 0.14),
-                ),
-                child: Icon(icon, size: 17, color: tint),
+              _sqGlowSquircle(
+                icon: icon,
+                tint: tint,
+                size: 32,
+                iconSize: 16.5,
+                radius: 10,
               ),
               const SizedBox(width: 10),
               Expanded(
