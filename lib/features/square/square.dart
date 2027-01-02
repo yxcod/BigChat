@@ -42,6 +42,14 @@ String _badgeOwner = '';
 Future<Sq> Function(Sq)? squareRequestOverride;
 String _nonce() =>
     base64UrlEncode(List.generate(18, (_) => Random.secure().nextInt(256)));
+String _squareName(dynamic name, dynamic account) {
+  final value = (name ?? '').toString().trim();
+  if (value.isEmpty || value == account || RegExp(r'^[+0-9 ()-]{7,}$').hasMatch(value)) {
+    return '用户';
+  }
+  return value;
+}
+
 String _time(dynamic n) => DateFormat(
   'yyyy年M月d日 HH:mm',
 ).format(DateTime.fromMillisecondsSinceEpoch(n as int));
@@ -76,7 +84,20 @@ Future<Sq> _api(String op, [Sq args = const {}]) async {
   if (owner != _me) throw '账号已切换';
   if (result['code'] != 100) {
     if (op == 'hub' && result['code'] == 409) throw '圈名已存在或申请已提交';
-    if (op == 'hub' && result['code'] == 429) throw '已达到创建或申请上限，请稍后再试';
+    if (op == 'hub' && result['code'] == 429) {
+      if (args['kind'] == 'create') {
+        if (result['reason'] == 'hubLimit') {
+          throw '已达到星圈持有上限（${result['limit']} 个），请先转让已有星圈或联系管理员';
+        }
+        if (result['reason'] == 'hubCooldown' && result['retryAt'] is int) {
+          final next = DateTime.fromMillisecondsSinceEpoch(result['retryAt']);
+          throw '每 24 小时可创建一个星圈，${DateFormat('M月d日 HH:mm:ss').format(next)} 后可再创建';
+        }
+        throw '创建受限，请检查已有星圈数量及过去 24 小时的创建记录';
+      }
+      if (args['kind'] == 'invite') throw '邀请过于频繁，请稍后再试';
+      throw '申请过于频繁，请稍后再试';
+    }
     if (op == 'tip') {
       if ([400, 403, 404].contains(result['code'])) {
         throw const _TipRejected('当前帖子不可打赏，未扣款');

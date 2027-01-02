@@ -902,6 +902,14 @@ class _EditHub extends State<_HubEditor> {
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 48),
           children: [
+            if (widget.h != null && _staff(d)) ...[
+              OutlinedButton.icon(
+                onPressed: busy ? null : () => _open(c, _Roster(d['id'], requests: true)),
+                icon: const Icon(Icons.person_add_alt_1_rounded),
+                label: const Text('入圈申请'),
+              ),
+              const SizedBox(height: 10),
+            ],
             // Live Panoramic Hub Namecard Preview
             _hubArt(
               c,
@@ -1176,7 +1184,8 @@ class _EditHub extends State<_HubEditor> {
 }
 
 class _Roster extends StatefulWidget {
-  const _Roster(this.id);
+  const _Roster(this.id, {this.requests = false});
+  final bool requests;
   final int id;
   @override
   State<_Roster> createState() => _Members();
@@ -1227,6 +1236,15 @@ class _Members extends State<_Roster> {
     }
   }
 
+  String _maskedUser(Sq x) {
+    final id = x['user'].toString();
+    return id.length > 4 ? '账号尾号 ${id.substring(id.length - 4)}' : '星圈用户';
+  }
+
+  String _memberLabel(Sq x) {
+    return _squareName(x['name'], x['user']);
+  }
+
   Future<void> manage(Sq x) async {
     final user = x['user'];
     final actions = <String, String>{
@@ -1244,7 +1262,8 @@ class _Members extends State<_Roster> {
       },
     };
     if (actions.isEmpty) return;
-    final cmd = await _menu(context, x['name'], actions.keys.toList());
+    final label = _memberLabel(x);
+    final cmd = await _menu(context, label, actions.keys.toList());
     if (!mounted || cmd == null) return;
     final k = actions[cmd]!;
     if (k == 'title') {
@@ -1269,7 +1288,7 @@ class _Members extends State<_Roster> {
       if (t != null) await act(k, user: user, hours: hours[t]!);
       return;
     }
-    if (await _prompt(context, '确认对 $user 执行「$cmd」？', danger: true) != null) {
+    if (await _prompt(context, '确认对 $label 执行「$cmd」？', danger: true) != null) {
       await act(k, user: user);
     }
   }
@@ -1281,10 +1300,12 @@ class _Members extends State<_Roster> {
     final grad = _sqActionGradient(c);
     final accent = _sqAccentFg(c);
     final members = rows.where(_joined).toList();
-    final ordered = [...rows.where((x) => !_joined(x)), ...members];
+    final ordered = widget.requests
+        ? rows.where((x) => x['role'] == 'request').toList()
+        : [...rows.where((x) => !_joined(x)), ...members];
     return _SquarePulseScope(
       child: JadeGlassPageScaffold(
-        title: '成员与活跃榜',
+        title: widget.requests ? '入圈申请' : '成员与活跃榜',
         body: RefreshIndicator(
           onRefresh: load,
           child: ListView(
@@ -1297,7 +1318,9 @@ class _Members extends State<_Roster> {
                   child: _sqProgressBar(c, 0.45),
                 ),
               if (error != '') _empty(c, error, retry: load),
-              if (mine != null)
+              if (widget.requests && !busy && error.isEmpty && ordered.isEmpty)
+                _empty(c, '暂无待审核的入圈申请', retry: load),
+              if (!widget.requests && mine != null)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Container(
@@ -1502,7 +1525,7 @@ class _Members extends State<_Roster> {
                                           WrapCrossAlignment.center,
                                       children: [
                                         Text(
-                                          x['name'].toString(),
+                                          _memberLabel(x),
                                           style: TextStyle(
                                             color: p.textPrimary,
                                             fontWeight: FontWeight.w700,
@@ -1529,7 +1552,7 @@ class _Members extends State<_Roster> {
                                     Text(
                                       joined
                                           ? 'Lv.${x['level']} · ${x['xp']} 经验 · ${x['medal']}'
-                                          : '@${x['user']}',
+                                          : _maskedUser(x),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
@@ -1544,8 +1567,9 @@ class _Members extends State<_Roster> {
                                   x['user'] != _me &&
                                   x['role'] != 'owner')
                                 IconButton(
+                                  tooltip: widget.requests ? '审核申请' : '成员操作',
                                   icon: Icon(
-                                    Icons.more_horiz_rounded,
+                                    widget.requests ? Icons.how_to_reg_rounded : Icons.more_horiz_rounded,
                                     color: p.textSecondary,
                                   ),
                                   onPressed: () => manage(x),
