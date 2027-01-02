@@ -1,3 +1,4 @@
+import '../../features/square/square.dart';
 import "package:flutter_base/features/plans/plans.dart";
 import 'dart:async';
 import 'push_delivery.dart';
@@ -8,7 +9,7 @@ import 'package:dio/dio.dart' show CancelToken;
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:jpush_flutter/jpush_flutter.dart';
 import 'package:jpush_flutter/jpush_interface.dart';
@@ -273,6 +274,10 @@ class PushNotificationService {
     Map<String, dynamic> extras,
   ) async {
     final type = extras['eventType'];
+    if (type == 'square') {
+      navigator.push(MaterialPageRoute(builder: (_) => const SquareInbox()));
+      return;
+    }
     if (type == 'plan') {
       final id = extras['planId']?.toString() ?? '';
       if (RegExp(r'^[1-9][0-9]{0,19}$').hasMatch(id)) {
