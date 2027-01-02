@@ -1,6 +1,9 @@
 import 'package:flutter_base/features/flash/flash.dart';
 import 'package:flutter_base/features/circle/circle.dart'
-    show CircleNoticeAckStore, parseCircleNoticePreview;
+    show
+        CircleMemberLevelCache,
+        CircleNoticeAckStore,
+        parseCircleNoticePreview;
 import 'package:flutter_base/features/drive/drive.dart' show isDriveCard;
 import 'package:flutter_base/features/plans/plans.dart' show isPlanCard;
 import '../../features/star_shop/skin.dart';
@@ -1154,6 +1157,9 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
         _convertToChatList(const [], rows, groups),
         group: true,
       );
+      CircleMemberLevelCache.instance.prefetchGroups(
+        rows.map((r) => r.groupId),
+      );
       await _loadGroupChatRecordsForConversations(rows, owner);
     } catch (e) {
       debugPrint('刷新群聊会话失败：$e');
@@ -1241,7 +1247,10 @@ class _ChatpageState extends State<Chatpage> with WidgetsBindingObserver {
   Future<void> _openChat(Chat chat) async {
     if (chat.isGroup) {
       final groupId = int.tryParse(chat.userName);
-      if (groupId != null) _locallyReadGroupIds.add(groupId);
+      if (groupId != null) {
+        _locallyReadGroupIds.add(groupId);
+        unawaited(CircleMemberLevelCache.instance.refresh(groupId));
+      }
       final conversationKey = GlobalUtil.groupConversationKey(chat.userName);
       globalUtil.clearUnreadMessages(conversationKey);
       await Navigator.pushNamed(

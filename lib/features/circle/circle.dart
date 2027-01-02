@@ -5,6 +5,7 @@ import 'package:dio/dio.dart' show Options;
 import '../../core/network/large_transfer.dart' show transferAccountKey;
 import '../../shared/widgets/message_action_menu.dart';
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart' show EagerGestureRecognizer;
@@ -104,6 +105,142 @@ class CircleNoticeAckStore extends ChangeNotifier {
     _owner = '';
     _acked.clear();
     notifyListeners();
+  }
+}
+
+bool _sameIntMap(Map<String, int> a, Map<String, int> b) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (final e in a.entries) {
+    if (b[e.key] != e.value) return false;
+  }
+  return true;
+}
+
+/// Memory + local persistent cache for group member activity levels so
+/// [CircleMemberLevelBadge] renders on Frame 0 when entering a group chat
+/// without pop-in jitter, while silently refreshing in the background.
+class CircleMemberLevelCache {
+  CircleMemberLevelCache._();
+  static final CircleMemberLevelCache instance = CircleMemberLevelCache._();
+
+  static const Duration _freshTtl = Duration(seconds: 45);
+  static const int _maxPrefetchGroups = 6;
+
+  String _owner = '';
+  final Map<int, Map<String, int>> _levels = {};
+  final Map<int, DateTime> _syncedAt = {};
+  final Map<int, Future<Map<String, int>?>> _inflight = {};
+
+  String _storageKey(String owner, int groupId) =>
+      'circle_member_levels_v1_${Uri.encodeComponent(owner)}_$groupId';
+
+  void _ensureOwner() {
+    final owner = _me.trim();
+    if (owner == _owner) return;
+    _owner = owner;
+    _levels.clear();
+    _syncedAt.clear();
+    _inflight.clear();
+  }
+
+  /// Synchronously returns cached levels from memory or local storage.
+  Map<String, int> read(int groupId) {
+    if (groupId <= 0) return const {};
+    _ensureOwner();
+    final mem = _levels[groupId];
+    if (mem != null) return mem;
+    if (_owner.isEmpty) return const {};
+    final raw = StorageUtil.getString(_storageKey(_owner, groupId));
+    if (raw == null || raw.isEmpty) return const {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return const {};
+      final parsed = <String, int>{};
+      decoded.forEach((k, v) {
+        final acc = k?.toString().trim() ?? '';
+        final lv = (v as num?)?.toInt() ?? 0;
+        if (acc.isNotEmpty && lv > 0) parsed[acc] = lv;
+      });
+      if (parsed.isNotEmpty) {
+        final unmodifiable = Map<String, int>.unmodifiable(parsed);
+        _levels[groupId] = unmodifiable;
+        return unmodifiable;
+      }
+    } catch (_) {}
+    return const {};
+  }
+
+  /// Refreshes levels for [groupId] (deduplicated & throttled unless [force]).
+  Future<Map<String, int>?> refresh(int groupId, {bool force = false}) {
+    if (groupId <= 0) return Future.value(null);
+    _ensureOwner();
+    final owner = _owner;
+    if (owner.isEmpty) return Future.value(null);
+    if (circleOverride == null && (GlobalUtil().token ?? '').isEmpty) {
+      return Future.value(_levels[groupId]);
+    }
+    if (!force) {
+      final last = _syncedAt[groupId];
+      if (last != null && DateTime.now().difference(last) < _freshTtl) {
+        return Future.value(_levels[groupId]);
+      }
+    }
+    final existing = _inflight[groupId];
+    if (existing != null) return existing;
+
+    final future = () async {
+      try {
+        final r = await _Api(groupId, null).call('rank');
+        if (_me.trim() != owner) return null;
+        final map = <String, int>{};
+        for (final u in _rows(r['users'])) {
+          final acc = u['account']?.toString().trim() ?? '';
+          if (acc.isEmpty) continue;
+          final xp = (u['xp'] as num?)?.toInt() ?? 0;
+          map[acc] = 1 + xp ~/ 100;
+        }
+        final frozen = Map<String, int>.unmodifiable(map);
+        _levels[groupId] = frozen;
+        _syncedAt[groupId] = DateTime.now();
+        unawaited(
+          StorageUtil.setString(_storageKey(owner, groupId), jsonEncode(map)),
+        );
+        return frozen;
+      } catch (_) {
+        return _levels[groupId];
+      } finally {
+        _inflight.remove(groupId);
+      }
+    }();
+    _inflight[groupId] = future;
+    return future;
+  }
+
+  /// Gently warms the cache for top active group conversations in background.
+  void prefetchGroups(Iterable<int> groupIds) {
+    _ensureOwner();
+    if (_owner.isEmpty) return;
+    if (circleOverride == null && (GlobalUtil().token ?? '').isEmpty) return;
+    var count = 0;
+    for (final gid in groupIds) {
+      if (gid <= 0) continue;
+      if (count >= _maxPrefetchGroups) break;
+      final last = _syncedAt[gid];
+      if (last != null && DateTime.now().difference(last) < _freshTtl) {
+        continue;
+      }
+      count++;
+      unawaited(refresh(gid));
+    }
+  }
+
+  @visibleForTesting
+  void resetForTest() {
+    _owner = '';
+    _levels.clear();
+    _syncedAt.clear();
+    _inflight.clear();
   }
 }
 const _faces = ['👍', '❤️', '😂', '🎉', '👏', '🥹', '🔥', '🎮'];
@@ -270,14 +407,21 @@ class _Chat extends State<CircleChat> {
   late final api = _Api(widget.group, widget.peer);
   final visible = <int, int>{};
   final data = ValueNotifier<Data>({});
-  final memberLevels = ValueNotifier<Map<String, int>>({});
+  late final ValueNotifier<Map<String, int>> memberLevels =
+      ValueNotifier<Map<String, int>>(
+        widget.group != null
+            ? CircleMemberLevelCache.instance.read(widget.group!)
+            : const {},
+      );
   Timer? periodic, debounce;
-  bool busy = false, again = false, _loadingLevels = false;
-  DateTime? _lastLevelSync;
+  bool busy = false, again = false;
   int generation = 0;
   @override
   void initState() {
     super.initState();
+    // Kick off level sync immediately (0ms delay, parallel to sync) so even
+    // first-time uncached entries resolve during the route transition.
+    if (widget.group != null) unawaited(_syncLevels());
     schedule();
     periodic = Timer.periodic(const Duration(seconds: 9), (_) => sync());
   }
@@ -297,30 +441,15 @@ class _Chat extends State<CircleChat> {
   }
 
   Future<void> _syncLevels({bool force = false}) async {
-    if (!mounted || api.group == null || _loadingLevels) return;
-    if (!force &&
-        _lastLevelSync != null &&
-        DateTime.now().difference(_lastLevelSync!) <
-            const Duration(seconds: 60)) {
-      return;
-    }
-    _loadingLevels = true;
-    try {
-      final r = await api.call('rank');
-      if (!mounted) return;
-      final map = <String, int>{};
-      for (final u in _rows(r['users'])) {
-        final acc = u['account']?.toString() ?? '';
-        if (acc.isEmpty) continue;
-        final xp = (u['xp'] as num?)?.toInt() ?? 0;
-        map[acc] = 1 + xp ~/ 100;
-      }
-      _lastLevelSync = DateTime.now();
-      memberLevels.value = map;
-    } catch (_) {
-      // Non-critical decoration; keep previous cached levels if rank fails.
-    } finally {
-      _loadingLevels = false;
+    final groupId = api.group;
+    if (!mounted || groupId == null) return;
+    final fresh = await CircleMemberLevelCache.instance.refresh(
+      groupId,
+      force: force,
+    );
+    if (!mounted || fresh == null) return;
+    if (!_sameIntMap(memberLevels.value, fresh)) {
+      memberLevels.value = fresh;
     }
   }
 
