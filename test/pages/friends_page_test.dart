@@ -209,4 +209,102 @@ void main() {
     expect(find.byKey(const ValueKey('friend_suite_fx_7')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('不同套装、在线无套装与离线无套装好友的头像中轴、昵称和签名左边缘严格 0px 对齐', (tester) async {
+    PeerOutfitCache.clear();
+    PeerOutfitCache.remember('suite7_on', const [7, 7, 7, 7, 7]);
+    PeerOutfitCache.remember('suite5_off', const [5, 5, 5, 5, 5]);
+    addTearDown(PeerOutfitCache.clear);
+
+    final mixed = [
+      Friend(
+        userName: 'plain_on',
+        remark: '',
+        name: '在线无套装',
+        nickName: '在线无套装',
+        avatar: '👤',
+        previousAvatar: '',
+        signature: '在线无套装签名',
+        time: '',
+        isOnline: true,
+      ),
+      Friend(
+        userName: 'suite7_on',
+        remark: '',
+        name: '在线七套',
+        nickName: '在线七套',
+        avatar: '👤',
+        previousAvatar: '',
+        signature: '在线七套签名',
+        time: '',
+        isOnline: true,
+      ),
+      Friend(
+        userName: 'plain_off',
+        remark: '',
+        name: '离线无套装',
+        nickName: '离线无套装',
+        avatar: '👤',
+        previousAvatar: '',
+        signature: '离线无套装签名',
+        time: '',
+        isOnline: false,
+      ),
+      Friend(
+        userName: 'suite5_off',
+        remark: '',
+        name: '离线五套',
+        nickName: '离线五套',
+        avatar: '👤',
+        previousAvatar: '',
+        signature: '离线五套签名',
+        time: '',
+        isOnline: false,
+      ),
+    ];
+
+    await pumpFriendsPage(
+      tester,
+      theme: AppTheme.light,
+      size: const Size(412, 860),
+      list: mixed,
+    );
+
+    final users = ['plain_on', 'suite7_on', 'plain_off', 'suite5_off'];
+    final names = ['在线无套装', '在线七套', '离线无套装', '离线五套'];
+    final sigs = ['在线无套装签名', '在线七套签名', '离线无套装签名', '离线五套签名'];
+
+    final baseAvatarCenterX = tester
+        .getCenter(find.byKey(ValueKey('friend_avatar_slot_${users.first}')))
+        .dx;
+    final baseTextColX = tester
+        .getTopLeft(find.byKey(ValueKey('friend_text_col_${users.first}')))
+        .dx;
+    final baseNameX = tester.getTopLeft(find.text(names.first)).dx;
+    final baseSigX = tester.getTopLeft(find.text(sigs.first)).dx;
+
+    for (var i = 1; i < users.length; i++) {
+      expect(
+        tester
+            .getCenter(find.byKey(ValueKey('friend_avatar_slot_${users[i]}')))
+            .dx,
+        closeTo(baseAvatarCenterX, 0.01),
+      );
+      expect(
+        tester
+            .getTopLeft(find.byKey(ValueKey('friend_text_col_${users[i]}')))
+            .dx,
+        closeTo(baseTextColX, 0.01),
+      );
+      expect(
+        tester.getTopLeft(find.text(names[i])).dx,
+        closeTo(baseNameX, 0.01),
+      );
+      expect(
+        tester.getTopLeft(find.text(sigs[i])).dx,
+        closeTo(baseSigX, 0.01),
+      );
+    }
+    expect(tester.takeException(), isNull);
+  });
 }
