@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../api/getInfoAPI.dart';
 import '../features/star_shop/space_theme_fx.dart';
 import '../model/friendInfoModel.dart';
+import '../pages/friendManage/friendDetailPage.dart';
 import 'gloabl.dart';
 
 Future<void> openUserProfile(
@@ -27,36 +30,79 @@ Future<void> openUserProfile(
     }
   }
 
-  var nickname = friendInfo?.nickName ?? fallbackNickname ?? normalizedUserName;
-  var avatarName = friendInfo?.avatar ?? fallbackAvatarName ?? '';
-  var signature = friendInfo?.signature ?? '';
-  var gender = friendInfo?.gender ?? 0;
-  var region = friendInfo?.region ?? '';
+  final cached = FriendProfileSnapshotCache.instance.read(normalizedUserName);
+  var nickname = friendInfo?.nickName?.trim().isNotEmpty == true
+      ? friendInfo!.nickName!.trim()
+      : cached != null && cached.nickname.isNotEmpty
+      ? cached.nickname
+      : (fallbackNickname?.trim().isNotEmpty == true
+            ? fallbackNickname!.trim()
+            : normalizedUserName);
+  var avatarName = friendInfo?.avatar?.trim().isNotEmpty == true
+      ? friendInfo!.avatar!.trim()
+      : cached != null && cached.avatar.isNotEmpty
+      ? cached.avatar
+      : (fallbackAvatarName?.trim() ?? '');
+  var signature = friendInfo?.signature?.trim().isNotEmpty == true
+      ? friendInfo!.signature!.trim()
+      : (cached?.signature ?? '');
+  var gender = (friendInfo?.gender ?? 0) != 0
+      ? friendInfo!.gender
+      : (cached?.gender ?? 0);
+  var region = friendInfo?.region.trim().isNotEmpty == true
+      ? friendInfo!.region.trim()
+      : (cached?.region ?? '');
 
-  // Prefetch the peer's latest worn theme suite in parallel with basic profile
-  // loading so FriendDetailPage & Space render their NEW theme on Frame 1 with
-  // zero flash of default theme.
-  final outfitFuture = PeerOutfitCache.prefetch(
-    normalizedUserName,
-    timeout: const Duration(milliseconds: 500),
-  );
-  try {
-    final userInfo = await getUserInfoApi(normalizedUserName);
-    if ((userInfo.nickName ?? '').trim().isNotEmpty) {
-      nickname = userInfo.nickName!.trim();
+  final hasKnownProfile =
+      friendInfo != null ||
+      cached != null ||
+      (fallbackNickname?.trim().isNotEmpty == true);
+  final hasCachedOutfit = PeerOutfitCache.peek(normalizedUserName) != null;
+
+  if (hasKnownProfile) {
+    // Already have local/cached profile info: push immediately with zero tap
+    // lag while FriendDetailPage silently revalidates basic profile, outfit,
+    // space cover, and moments in the background.
+    if (hasCachedOutfit) {
+      unawaited(PeerOutfitCache.prefetch(normalizedUserName));
+    } else {
+      await PeerOutfitCache.prefetch(
+        normalizedUserName,
+        timeout: const Duration(milliseconds: 280),
+      );
     }
-    if ((userInfo.avatar ?? '').trim().isNotEmpty) {
-      avatarName = userInfo.avatar!.trim();
+  } else {
+    // First-time lookup of an unknown stranger with no local/fallback data.
+    final outfitFuture = PeerOutfitCache.prefetch(
+      normalizedUserName,
+      timeout: const Duration(milliseconds: 350),
+    );
+    try {
+      final userInfo = await getUserInfoApi(normalizedUserName);
+      if ((userInfo.nickName ?? '').trim().isNotEmpty) {
+        nickname = userInfo.nickName!.trim();
+      }
+      if ((userInfo.avatar ?? '').trim().isNotEmpty) {
+        avatarName = userInfo.avatar!.trim();
+      }
+      if ((userInfo.signature ?? '').trim().isNotEmpty) {
+        signature = userInfo.signature!.trim();
+      }
+      gender = userInfo.gender;
+      region = userInfo.region.trim();
+      FriendProfileSnapshotCache.instance.saveBasic(
+        normalizedUserName,
+        nickname: nickname,
+        avatar: avatarName,
+        signature: signature,
+        gender: gender,
+        region: region,
+      );
+    } catch (error) {
+      debugPrint('加载用户基础资料失败，使用聊天中的缓存信息: $error');
     }
-    if ((userInfo.signature ?? '').trim().isNotEmpty) {
-      signature = userInfo.signature!.trim();
-    }
-    gender = userInfo.gender;
-    region = userInfo.region.trim();
-  } catch (error) {
-    debugPrint('加载用户基础资料失败，使用聊天中的缓存信息: $error');
+    await outfitFuture;
   }
-  await outfitFuture;
 
   var avatarUrl = avatarName;
   if (avatarName.isNotEmpty &&

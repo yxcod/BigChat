@@ -10,11 +10,26 @@ import 'package:flutter_base/features/star_shop/space_theme_fx.dart';
 import 'package:flutter_base/pages/friendManage/friendDetailPage.dart';
 import 'package:flutter_base/features/user_space/domain/user_space.dart';
 import 'package:flutter_base/features/user_space/presentation/space_cover.dart';
+import 'package:flutter_base/model/userInfoModel.dart';
 import 'package:flutter_base/shared/widgets/user_avatar.dart';
+import 'package:flutter_base/utils/storageUtil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+class _CompleterMomentsRepository extends LocalMomentsRepository {
+  _CompleterMomentsRepository(this.loader);
+
+  final Future<List<Moment>> Function(String userName) loader;
+
+  @override
+  Future<List<Moment>> fetchUserMoments(String userName, {int? maxItems}) =>
+      loader(userName);
+}
+
 void main() {
+  setUp(() {
+    FriendProfileSnapshotCache.instance.resetForTest();
+  });
   testWidgets(
     'live game moves first once and clears without changing the history',
     (tester) async {
@@ -502,6 +517,156 @@ void main() {
         expect(find.text('发消息'), findsOneWidget);
         expect(tester.takeException(), isNull);
       }
+    },
+  );
+
+  testWidgets(
+    '已加载过的好友资料再次进入首帧秒显无加载圈，后台静默无感刷新并在失败时保留旧缓存',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await tester.runAsync(StorageUtil.init);
+      final firstMoment = Moment(
+        id: 'm1',
+        authorId: 'alice',
+        authorName: '林然',
+        authorAvatarUrl: '',
+        content: '今天天气真好',
+        mediaPaths: const [],
+        createdAt: DateTime(2027, 1, 2, 10, 0),
+        visibility: MomentVisibility.public,
+        location: null,
+        likeCount: 0,
+        isLiked: false,
+        comments: const [],
+      );
+      final updatedMoment = Moment(
+        id: 'm2',
+        authorId: 'alice',
+        authorName: '林然',
+        authorAvatarUrl: '',
+        content: '刚发的新动态来了',
+        mediaPaths: const [],
+        createdAt: DateTime(2027, 1, 2, 11, 30),
+        visibility: MomentVisibility.public,
+        location: null,
+        likeCount: 0,
+        isLiked: false,
+        comments: const [],
+      );
+
+      // 1. 首次进入：正常加载基础资料、空间近期游戏与最新动态
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: FriendDetailPage(
+            key: const ValueKey('visit_1'),
+            friendData: const {
+              'userName': 'alice',
+              'nickname': '林然',
+              'isFriend': true,
+            },
+            profileLoader: (_) async => UserInfoModel.formJSON({
+              'userName': 'alice',
+              'nickName': '林然',
+              'signature': '旧个性签名',
+              'gender': 2,
+              'region': '上海',
+            }),
+            spaceLoader: (name) async => UserSpaceData(
+              ownerUserName: name,
+              isOwner: false,
+              recentGames: const ['arena'],
+            ),
+            momentsRepository: _CompleterMomentsRepository(
+              (_) async => [firstMoment],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('旧个性签名'), findsOneWidget);
+      expect(find.text('上海'), findsOneWidget);
+      expect(find.text('全信对决'), findsOneWidget);
+      expect(find.text('今天天气真好'), findsOneWidget);
+
+      // 2. 再次进入（所有网络请求都挂起未返回）：首帧直接完整显示，绝不出现加载圈！
+      final slowProfile = Completer<UserInfoModel>();
+      final slowSpace = Completer<UserSpaceData>();
+      final slowMoments = Completer<List<Moment>>();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: FriendDetailPage(
+            key: const ValueKey('visit_2'),
+            friendData: const {
+              'userName': 'alice',
+              'nickname': '林然',
+              'isFriend': true,
+            },
+            profileLoader: (_) => slowProfile.future,
+            spaceLoader: (_) => slowSpace.future,
+            momentsRepository: _CompleterMomentsRepository(
+              (_) => slowMoments.future,
+            ),
+          ),
+        ),
+      );
+      // 第 0 帧：无加载指示器，已直接展示缓存内容
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text('旧个性签名'), findsOneWidget);
+      expect(find.text('上海'), findsOneWidget);
+      expect(find.text('全信对决'), findsOneWidget);
+      expect(find.text('今天天气真好'), findsOneWidget);
+
+      // 3. 后台静默刷新返回新数据：无感平滑更新为最新内容
+      slowProfile.complete(
+        UserInfoModel.formJSON({
+          'userName': 'alice',
+          'nickName': '林然',
+          'signature': '更新后的新签名',
+          'gender': 2,
+          'region': '深圳',
+        }),
+      );
+      slowSpace.complete(
+        const UserSpaceData(
+          ownerUserName: 'alice',
+          isOwner: false,
+          recentGames: ['mahjong'],
+        ),
+      );
+      slowMoments.complete([updatedMoment]);
+      await tester.pumpAndSettle();
+
+      expect(find.text('更新后的新签名'), findsOneWidget);
+      expect(find.text('深圳'), findsOneWidget);
+      expect(find.text('全信麻将'), findsOneWidget);
+      expect(find.text('刚发的新动态来了'), findsOneWidget);
+
+      // 4. 第三次进入但弱网失败：保留已缓存动态，不覆盖为“动态加载失败”
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: FriendDetailPage(
+            key: const ValueKey('visit_3'),
+            friendData: const {
+              'userName': 'alice',
+              'nickname': '林然',
+              'isFriend': true,
+            },
+            profileLoader: (_) async => throw Exception('offline'),
+            spaceLoader: (_) async => throw Exception('offline'),
+            momentsRepository: _CompleterMomentsRepository(
+              (_) async => throw Exception('offline'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('刚发的新动态来了'), findsOneWidget);
+      expect(find.text('动态加载失败，点击进入空间重试'), findsNothing);
+      expect(tester.takeException(), isNull);
     },
   );
 }
