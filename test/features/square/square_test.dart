@@ -912,9 +912,18 @@ void main() {
     await host(
       t,
       7,
-      const SquarePage(title: '我的主页', user: 'alice', channel: 'author'),
+      const MediaQuery(
+        data: MediaQueryData(
+          size: Size(390, 844),
+          padding: EdgeInsets.only(top: 59),
+          viewPadding: EdgeInsets.only(top: 59),
+        ),
+        child: SquarePage(title: '我的主页', user: 'alice', channel: 'author'),
+      ),
     );
     expect(find.text('装扮主页'), findsOneWidget);
+    // Top-right dress-up button must sit strictly below the iPhone Dynamic Island/status bar (59px).
+    expect(t.getTopLeft(find.text('装扮主页')).dy, greaterThanOrEqualTo(68));
     expect(find.text('全部帖子 · 16'), findsOneWidget);
     if (capture) {
       await expectLater(

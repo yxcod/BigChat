@@ -4,9 +4,10 @@ part of 'square.dart';
 /// avatar inside the lower wallpaper, delicate frosted top-right dress-up/follow
 /// pill, and a rounded frosted glass body sliding cleanly underneath.
 class _Profile extends StatelessWidget {
-  const _Profile(this.a, this.reload);
+  const _Profile(this.a, this.reload, {this.topInset});
   final Sq a;
   final VoidCallback reload;
+  final double? topInset;
 
   Widget _onDarkPill(
     String text, {
@@ -76,7 +77,7 @@ class _Profile extends StatelessWidget {
     final official = (a['official'] ?? '').toString();
     final verified = (a['verified'] ?? '').toString();
     final bio = (a['bio'] ?? '').toString().trim();
-    final topPad = MediaQuery.paddingOf(c).top;
+    final topPad = topInset ?? MediaQuery.viewPaddingOf(c).top;
     final postsCount = a['posts'] as int? ?? 0;
 
     final statEntries = const [
@@ -96,7 +97,7 @@ class _Profile extends StatelessWidget {
               c,
               a,
               child: Padding(
-                padding: EdgeInsets.fromLTRB(16, topPad + 8, 16, 40),
+                padding: EdgeInsets.fromLTRB(16, topPad + 10, 16, 40),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
