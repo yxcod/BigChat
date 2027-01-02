@@ -794,4 +794,95 @@ void main() {
     expect(b.containsKey('avatar'), isFalse);
     expect(t.takeException(), isNull);
   });
+
+  testWidgets('方案A 星广场沉浸式独立搜索页支持热议话题、热门星圈、历史记录与多维度检索', (t) async {
+    final base = squareRequestOverride!;
+    squareRequestOverride = (b) async {
+      final r = await base(b);
+      if (b['op'] == 'directory') {
+        r['topics'] = [
+          {'tag': '今日份绝美晚霞', 'authors': 128, 'score': 900},
+          {'tag': '弹幕射手冲榜配置', 'authors': 94, 'score': 700},
+          {'tag': '我的星广场新装扮', 'authors': 67, 'score': 500},
+        ];
+        r['rows'] = [
+          {
+            'id': 201,
+            'name': '战绩研究所',
+            'category': '游戏',
+            'members': 342,
+            'activity': 980,
+            'cover': 2,
+          },
+          {
+            'id': 202,
+            'name': '光影收藏家',
+            'category': '摄影',
+            'members': 219,
+            'activity': 820,
+            'cover': 4,
+          },
+        ];
+      }
+      if (b['op'] == 'people' && b['kind'] == 'search') {
+        r['rows'] = [
+          {
+            'user': 'u2',
+            'name': '星海摄影师',
+            'avatar': '',
+            'level': 4,
+            'palette': 1,
+          },
+        ];
+      }
+      return r;
+    };
+    await host(t, 1, const SquarePage());
+    await t.tap(find.byTooltip('搜索'));
+    await t.pumpAndSettle();
+    expect(find.text('搜索星广场'), findsNothing);
+    expect(find.text('广场热议话题'), findsOneWidget);
+    expect(find.text('探索热门星圈'), findsOneWidget);
+    expect(find.text('# 今日份绝美晚霞'), findsOneWidget);
+    expect(find.text('战绩研究所'), findsOneWidget);
+    if (capture) {
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('/tmp/183-square-search.png'),
+      );
+    }
+
+    await t.enterText(find.byType(TextField).first, '星海');
+    await t.tap(find.text('搜索'));
+    await t.pumpAndSettle();
+    expect(find.text('相关作者'), findsOneWidget);
+    expect(find.text('星海摄影师'), findsOneWidget);
+    expect(find.text('相关星圈'), findsOneWidget);
+    expect(find.text('相关帖子'), findsOneWidget);
+
+    await t.tap(find.byTooltip('清空输入'));
+    await t.pumpAndSettle();
+    expect(find.text('最近搜索'), findsOneWidget);
+    expect(find.text('星海'), findsOneWidget);
+
+    // Narrow 320px + 1.35x text scale + dark suite 4
+    t.view.physicalSize = const Size(320, 680);
+    t.view.devicePixelRatio = 1;
+    await t.pumpWidget(const SizedBox.shrink());
+    await host(
+      t,
+      4,
+      const MediaQuery(
+        data: MediaQueryData(
+          size: Size(320, 680),
+          textScaler: TextScaler.linear(1.35),
+        ),
+        child: SquarePage(),
+      ),
+    );
+    await t.tap(find.byTooltip('搜索'));
+    await t.pumpAndSettle();
+    expect(find.text('广场热议话题'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
 }

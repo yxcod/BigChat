@@ -31,6 +31,7 @@ part 'creator.dart';
 part 'hubs.dart';
 part 'compose.dart';
 part 'community.dart';
+part 'search.dart';
 part 'post.dart';
 
 typedef Sq = Map<String, dynamic>;
@@ -429,9 +430,35 @@ class _SquareState extends State<SquarePage> {
   }
 
   Future<void> search() async {
-    final q = await _prompt(context, '搜索星广场', hint: '帖子、话题或作者');
-    if (!mounted || q == null || q.isEmpty) return;
-    await visit(SquarePage(title: '搜索 · $q', q: q, channel: 'search'));
+    final seedTopics = (extra['topics'] as List? ?? const [])
+        .map((e) => e.toString())
+        .where((e) => e.isNotEmpty)
+        .toList();
+    await Navigator.of(context).push<void>(
+      PageRouteBuilder(
+        transitionDuration: const Duration(milliseconds: 220),
+        reverseTransitionDuration: const Duration(milliseconds: 180),
+        pageBuilder: (_, _, _) =>
+            _SquareSearchPage(initialTopics: seedTopics),
+        transitionsBuilder: (_, anim, _, child) {
+          final curved = CurvedAnimation(
+            parent: anim,
+            curve: Curves.easeOutCubic,
+          );
+          return FadeTransition(
+            opacity: curved,
+            child: SlideTransition(
+              position: Tween(
+                begin: const Offset(0, 0.04),
+                end: Offset.zero,
+              ).animate(curved),
+              child: child,
+            ),
+          );
+        },
+      ),
+    );
+    if (mounted) _load();
   }
 
   Future<void> switchTab(String key) async {
