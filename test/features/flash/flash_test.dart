@@ -2,13 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:geolocator/geolocator.dart';
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_base/app/theme/app_theme.dart';
 import 'package:flutter_base/features/star_shop/skin.dart';
 import 'package:flutter_base/features/flash/flash.dart';
 import 'package:flutter_base/model/userInfoModel.dart';
+import 'package:flutter_base/shared/widgets/user_avatar.dart';
 import 'package:flutter_base/utils/gloabl.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -117,6 +118,9 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await StorageUtil.init();
     GlobalUtil().userName = 'tom';
+    const recordChannel = MethodChannel('com.llfbandit.record/messages');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(recordChannel, (_) async => null);
   });
   late Directory temp;
   late List<FlashData> calls;
@@ -154,6 +158,7 @@ void main() {
     ..testAccount = 'tom';
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({});
+    flash.resetForTest();
     temp = Directory.systemTemp.createTempSync('flash-test');
     calls = [];
     state = 'live';
@@ -447,7 +452,8 @@ void main() {
     // 点击提交创建闪聊群
     await t.tap(find.byKey(const ValueKey('flash_create_submit')));
     await allowIO(t);
-    await t.pumpAndSettle();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 350));
     expect(
       calls.any(
         (b) =>
@@ -457,6 +463,129 @@ void main() {
       ),
       isTrue,
     );
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+    await allowIO(t);
+  });
+
+  testWidgets('闪聊聊天室方案A：头像直显、图片内联直出、无顶部加载横条、精简+面板与独立设置页', (t) async {
+    t.view.physicalSize = const Size(360, 740);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+
+    // Minimal valid 1x1 transparent PNG
+    final png1x1 = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=',
+    );
+
+    await t.runAsync(() async {
+      flash.testAccount = 'tom';
+      flash.testPath = temp;
+      flash.request = (b) async {
+        final r = await request(b);
+        if (b['op'] == 'send') {
+          final p = r['packet'] as FlashData;
+          final raw = jsonDecode(p['raw'] as String) as FlashData;
+          // Use stable key per nonce so multi-part media shares one packet key
+          raw['key'] = raw['nonce'].toString().padRight(64, 'a').substring(0, 64);
+          p['raw'] = jsonEncode(raw);
+        }
+        return r;
+      };
+      await flash.sync();
+      await flash.send(id, {'kind': 'text', 'body': '群聊同款气泡测试'});
+      await flash.send(id, {'kind': 'image', 'body': 'menu.png'}, bytes: png1x1);
+      await flash.send(
+        id,
+        {'kind': 'audio', 'body': '语音.m4a', 'durationMs': 6000},
+        bytes: Uint8List.fromList([1, 2, 3, 4, 5, 6, 7, 8]),
+      );
+      await flash.send(
+        id,
+        {'kind': 'file', 'body': '周末出行安排.pdf'},
+        bytes: Uint8List.fromList(utf8.encode('%PDF-1.4 sample')),
+      );
+    });
+    addTearDown(() async {
+      flash.request = null;
+      flash.testPath = null;
+      flash.testAccount = null;
+    });
+
+    Future<void> pumpFrame() async {
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 350));
+    }
+
+    await t.pumpWidget(
+      MaterialApp(
+        theme: ShopSkin(List.filled(5, 3)).apply(AppTheme.light),
+        home: Scaffold(
+          body: ListenableBuilder(
+            listenable: flash,
+            builder: (c, _) => ListView(
+              children: [for (final room in flash.tiles) FlashTile(room)],
+            ),
+          ),
+        ),
+      ),
+    );
+    await pumpFrame();
+
+    // Enter flash chat room
+    await t.tap(find.text('周末骑行'));
+    await pumpFrame();
+    await allowIO(t);
+    await pumpFrame();
+
+    // 1. Floating countdown pill visible & NO top LinearProgressIndicator
+    expect(find.byKey(const ValueKey('flash_countdown_pill')), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+
+    // 2. Avatars & DressedAvatar rendered alongside messages
+    expect(find.byType(UserAvatar), findsWidgets);
+    expect(find.byType(DressedAvatar), findsWidgets);
+
+    // 3. Inline photo rendered directly as Image (NOT '[图片]' text placeholder)
+    expect(find.text('[图片]'), findsNothing);
+    expect(find.byType(Image), findsWidgets);
+
+    // 4. Inline voice duration & sculpted PDF file card rendered
+    expect(find.text('6″'), findsOneWidget);
+    expect(find.text('周末出行安排.pdf'), findsOneWidget);
+    expect(find.text('PDF'), findsOneWidget);
+
+    // 5. Sending text has zero LinearProgressIndicator
+    await t.enterText(find.byType(TextField).first, '刚发的实时消息');
+    await t.pump();
+    await t.tap(find.byKey(const ValueKey('chat_send_button')));
+    await allowIO(t);
+    await pumpFrame();
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.text('刚发的实时消息'), findsOneWidget);
+
+    // 6. Slimmed '+' drawer shows flash-only 5 items, excludes heavy group items
+    await t.tap(find.byKey(const ValueKey('chat_more_button')));
+    await pumpFrame();
+    expect(find.byKey(const ValueKey('flash_more_drawer')), findsOneWidget);
+    expect(find.text('照片/视频'), findsOneWidget);
+    expect(find.text('拍摄'), findsOneWidget);
+    expect(find.text('文件'), findsOneWidget);
+    expect(find.text('提醒成员'), findsOneWidget);
+    expect(find.text('入群码'), findsOneWidget);
+    expect(find.text('群互动'), findsNothing);
+    expect(find.text('星贝福袋'), findsNothing);
+
+    // 7. Open independent Flash Settings page
+    await t.tap(find.byKey(const ValueKey('flash_settings_button')));
+    await pumpFrame();
+    expect(find.text('闪聊设置'), findsOneWidget);
+    expect(find.text('闪聊成员'), findsOneWidget);
+    expect(find.text('消息免打扰'), findsOneWidget);
+    expect(find.text('查找本机记录'), findsOneWidget);
+    expect(find.text('转为正式群聊'), findsOneWidget);
+    expect(find.text('提前解散闪聊群'), findsOneWidget);
+
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());
   });

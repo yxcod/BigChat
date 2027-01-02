@@ -18,6 +18,8 @@ class FlashStore extends ChangeNotifier {
   String owner = '';
   final rooms = <int, FlashData>{};
   final records = <int, List<FlashData>>{};
+  final _mediaCache = <String, Uint8List>{};
+  final _videoThumbCache = <String, Uint8List>{};
   final _gone = <int>{};
   final _keys = <int, secure.SecretKey>{};
   final _aes = secure.AesGcm.with256bits();
@@ -41,6 +43,26 @@ class FlashStore extends ChangeNotifier {
   Directory? testPath;
   @visibleForTesting
   String? testAccount;
+
+  @visibleForTesting
+  void resetForTest() {
+    _tail = Future.value();
+    _polling = false;
+    _again = false;
+    owner = '';
+    _root = null;
+    reading = null;
+    _rev = 0;
+    _elapsed.stop();
+    rooms.clear();
+    _keys.clear();
+    _gone.clear();
+    records.clear();
+    _mediaCache.clear();
+    _videoThumbCache.clear();
+    syncing.clear();
+    failed.clear();
+  }
   String get _actor => testAccount ?? _me;
   bool ended(FlashData r) =>
       _closed.contains(r['state']) ||
@@ -124,6 +146,8 @@ class FlashStore extends ChangeNotifier {
       _keys.clear();
       _gone.clear();
       records.clear();
+      _mediaCache.clear();
+      _videoThumbCache.clear();
       syncing.clear();
       failed.clear();
       if (actor.isEmpty) {
@@ -300,6 +324,8 @@ class FlashStore extends ChangeNotifier {
     _gone.add(id);
     _keys.remove(id);
     records.remove(id);
+    _mediaCache.removeWhere((k, _) => k.startsWith('$id:'));
+    _videoThumbCache.removeWhere((k, _) => k.startsWith('$id:'));
     rooms.remove(id);
     notifyListeners();
     try {
@@ -422,17 +448,43 @@ class FlashStore extends ChangeNotifier {
     await post(0, body);
   }
 
+  Uint8List? cachedMedia(int id, String key) => _mediaCache['$id:$key'];
+
+  Uint8List? cachedVideoThumb(int id, String key) =>
+      _videoThumbCache['$id:$key'];
+
+  void rememberVideoThumb(int id, String key, Uint8List bytes) {
+    final cacheKey = '$id:$key';
+    _videoThumbCache.remove(cacheKey);
+    _videoThumbCache[cacheKey] = bytes;
+    while (_videoThumbCache.length > 24) {
+      _videoThumbCache.remove(_videoThumbCache.keys.first);
+    }
+  }
+
+  void _rememberMedia(int id, String key, Uint8List bytes) {
+    final cacheKey = '$id:$key';
+    _mediaCache.remove(cacheKey);
+    _mediaCache[cacheKey] = bytes;
+    while (_mediaCache.length > 24) {
+      _mediaCache.remove(_mediaCache.keys.first);
+    }
+  }
+
   Future<Uint8List> media(int id, FlashData msg, {bool cloud = false}) async {
+    final key = msg['key']?.toString() ?? '';
+    final cached = key.isEmpty ? null : _mediaCache['$id:$key'];
+    if (cached != null) return cached;
     final data = BytesBuilder(copy: false);
     for (int i = 1; data.length < msg['size'] && i <= 256; i++) {
-      final name = '${msg['key']}.$i';
+      final name = '$key.$i';
       FlashData piece;
       if (await _file(id, name).exists()) {
         piece = jsonDecode((await _read(id, name))['raw']);
       } else if (cloud) {
         final res = await api('history', {
           'id': id,
-          'key': msg['key'],
+          'key': key,
           'part': i,
         });
         if (res['rows'].isEmpty) throw '该附件尚未补交完整';
@@ -444,6 +496,7 @@ class FlashStore extends ChangeNotifier {
     }
     final bytes = data.takeBytes();
     if (sha256.convert(bytes).toString() != msg['digest']) throw '附件不完整';
+    if (key.isNotEmpty) _rememberMedia(id, key, bytes);
     return bytes;
   }
 

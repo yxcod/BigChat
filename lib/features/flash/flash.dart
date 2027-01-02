@@ -17,14 +17,20 @@ import 'package:just_audio/just_audio.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:qr_flutter/qr_flutter.dart';
-import 'package:record/record.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
+import 'package:video_thumbnail/video_thumbnail.dart' as thumbnail;
+import '../../core/media/voice_message.dart';
 import '../../core/network/large_transfer.dart' show transferAccountKey;
 import '../../shared/widgets/app_modal.dart';
+import '../../shared/widgets/chat_background.dart';
+import '../../shared/widgets/chat_composer_panel.dart';
+import '../../shared/widgets/chat_composer_toolbar.dart';
+import '../../shared/widgets/chat_time_separator.dart';
+import '../../shared/widgets/hold_to_record_field.dart';
 import '../../shared/widgets/jade_glass_scaffold.dart';
-import '../../shared/widgets/user_avatar.dart';
 import '../../shared/widgets/top_aligned_reversed_list.dart';
+import '../../shared/widgets/user_avatar.dart';
 import '../star_shop/skin.dart';
 import '../../utils/gloabl.dart';
 import '../../utils/http.dart';
@@ -54,7 +60,73 @@ String _remaining(int deadline) {
 
 String _name(FlashData room, String user) {
   final n = room['members']?[user]?['name']?.toString() ?? '';
-  return n.isEmpty ? user : n;
+  if (n.isNotEmpty) return n;
+  if (user == _me) {
+    final meName = GlobalUtil().userInfoModel.nickName?.trim() ?? '';
+    if (meName.isNotEmpty) return meName;
+  }
+  final friends = GlobalUtil().userInfoModel.friendListData ?? const [];
+  for (final f in friends) {
+    if (f.userName == user) {
+      final remark = f.remarks?.trim() ?? '';
+      if (remark.isNotEmpty) return remark;
+      final nick = f.nickName?.trim() ?? '';
+      if (nick.isNotEmpty) return nick;
+    }
+  }
+  return user;
+}
+
+String _memberAvatarFile(FlashData room, String user) {
+  final direct = room['members']?[user]?['avatar']?.toString().trim() ?? '';
+  if (direct.isNotEmpty) return direct;
+  if (user == _me) {
+    final selfAvatar = GlobalUtil().userInfoModel.avatar?.trim() ?? '';
+    if (selfAvatar.isNotEmpty) return selfAvatar;
+  }
+  final friends = GlobalUtil().userInfoModel.friendListData ?? const [];
+  for (final f in friends) {
+    if (f.userName == user) {
+      final av = f.avatar?.trim() ?? '';
+      if (av.isNotEmpty) return av;
+    }
+  }
+  return '';
+}
+
+String _avatarUrl(FlashData room, String user) {
+  final file = _memberAvatarFile(room, user);
+  return file.isEmpty ? '' : GlobalUtil().getImageURL(user, file);
+}
+
+String _flashTimeLabel(int at) {
+  final dt = DateTime.fromMillisecondsSinceEpoch(at);
+  final nowDt = DateTime.fromMillisecondsSinceEpoch(flash.now);
+  final sameDay =
+      dt.year == nowDt.year && dt.month == nowDt.month && dt.day == nowDt.day;
+  if (sameDay) return DateFormat('HH:mm').format(dt);
+  final yesterday = nowDt.subtract(const Duration(days: 1));
+  if (dt.year == yesterday.year &&
+      dt.month == yesterday.month &&
+      dt.day == yesterday.day) {
+    return '昨天 ${DateFormat('HH:mm').format(dt)}';
+  }
+  if (dt.year == nowDt.year) return DateFormat('MM月dd日 HH:mm').format(dt);
+  return DateFormat('yyyy年MM月dd日 HH:mm').format(dt);
+}
+
+bool _shouldShowFlashTime(int currentAt, int? previousAt) {
+  if (previousAt == null) return true;
+  final c = DateTime.fromMillisecondsSinceEpoch(currentAt);
+  final p = DateTime.fromMillisecondsSinceEpoch(previousAt);
+  final changedDay = c.year != p.year || c.month != p.month || c.day != p.day;
+  return changedDay || c.difference(p).abs() >= const Duration(minutes: 5);
+}
+
+String _formatBytes(num rawBytes) {
+  final b = rawBytes.toInt();
+  if (b >= 1048576) return '${(b / 1048576).toStringAsFixed(1)} MB';
+  return '${max(1, (b / 1024).ceil())} KB';
 }
 
 void _toast(BuildContext c, Object error) {
@@ -96,7 +168,9 @@ Future<bool> _confirm(
 
 Widget _badge(BuildContext c, IconData icon, {double size = 48}) {
   final p = JadeGlassPalette.of(c);
-  final a = p.accentIcon;
+  final spec = ShopSkin.of(c).spec;
+  final a = spec.accent(p.isDark);
+  final end = p.isDark ? spec.accentEndDark : spec.accentEndLight;
   return Container(
     width: size,
     height: size,
@@ -105,16 +179,12 @@ Widget _badge(BuildContext c, IconData icon, {double size = 48}) {
       gradient: LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [
-          Color.lerp(a, Colors.white, .31)!,
-          a,
-          Color.lerp(a, Colors.black, .25)!,
-        ],
+        colors: [a, end],
       ),
       border: Border.all(color: Colors.white.withValues(alpha: .44)),
       boxShadow: [
         BoxShadow(
-          color: a.withValues(alpha: .21),
+          color: a.withValues(alpha: .26),
           blurRadius: 12,
           offset: const Offset(0, 5),
         ),
@@ -122,10 +192,8 @@ Widget _badge(BuildContext c, IconData icon, {double size = 48}) {
     ),
     child: Icon(
       icon,
-      color: ThemeData.estimateBrightnessForColor(a) == Brightness.light
-          ? Colors.black87
-          : Colors.white,
-      size: size * .56,
+      color: p.isDark && ShopSkin.of(c).suite != 0 ? spec.deep : Colors.white,
+      size: size * .54,
     ),
   );
 }
@@ -135,18 +203,19 @@ Widget _panel(
   Widget child, {
   bool highlight = false,
   EdgeInsets padding = const EdgeInsets.all(14),
+  double radius = 21,
 }) {
   final p = JadeGlassPalette.of(c);
   return Container(
     padding: padding,
     decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(21),
+      borderRadius: BorderRadius.circular(radius),
       gradient: LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
         colors: [
           Color.alphaBlend(
-            p.accentIcon.withValues(alpha: highlight ? .16 : .035),
+            p.accentIcon.withValues(alpha: highlight ? .15 : .035),
             p.glassCardBg,
           ),
           p.glassCardBg,
@@ -160,7 +229,7 @@ Widget _panel(
       boxShadow: [
         BoxShadow(
           color: p.glassShadow,
-          blurRadius: 12,
+          blurRadius: 14,
           offset: const Offset(0, 4),
         ),
       ],
@@ -213,81 +282,187 @@ class _FlashTileState extends State<FlashTile> {
   Widget build(BuildContext context) {
     final id = room['id'] as int;
     final p = JadeGlassPalette.of(context);
+    final spec = ShopSkin.of(context).spec;
+    final accent = spec.accent(p.isDark);
     final ended = flash.ended(room);
     final formal = room['state'] == 'formal';
+    final live = !ended && room['state'] == 'live';
+    final left = (room['expires'] as int? ?? 0) - flash.now;
+    final urgent = live && left <= 600000;
     final tag = flash.label(room);
     final owner = flash.owner;
-    final count = room['unread'] ?? 0;
-    final tile = InkWell(
-      onTap: () => _open(context, id),
-      borderRadius: BorderRadius.circular(21),
-      child: _panel(
-        context,
-        Row(
-          children: [
-            _badge(
-              context,
-              ended
-                  ? Icons.history_rounded
-                  : formal
-                  ? Icons.groups_rounded
-                  : Icons.bolt_rounded,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+    final count = (room['unread'] as int?) ?? 0;
+    final memberCount = (room['members'] as Map?)?.length ?? 0;
+
+    final tile = Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => _open(context, id),
+        borderRadius: BorderRadius.circular(20),
+        child: _panel(
+          context,
+          Row(
+            children: [
+              Stack(
+                clipBehavior: Clip.none,
                 children: [
-                  Text(
-                    room['name'],
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: p.textPrimary,
+                  _badge(
+                    context,
+                    ended
+                        ? Icons.history_rounded
+                        : formal
+                        ? Icons.groups_rounded
+                        : Icons.bolt_rounded,
+                    size: 46,
+                  ),
+                  if (count > 0 && !ended && room['mute'] != true)
+                    Positioned(
+                      right: -4,
+                      top: -4,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 5.5,
+                          vertical: 1.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEF4444),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: p.isDark ? spec.darkBg : Colors.white,
+                            width: 1.4,
+                          ),
+                        ),
+                        child: Text(
+                          count > 99 ? '99+' : '$count',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    (room['mentioned'] == true && !ended ? '[有人@我] ' : '') +
-                        (room['last'] ?? (ended ? '仅可浏览本机记录' : '点击进入群聊')),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 13, color: p.textSecondary),
-                  ),
                 ],
               ),
-            ),
-            const SizedBox(width: 6),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  tag,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: ended ? p.textSecondary : p.accentIcon,
-                  ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            room['name'],
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w700,
+                              color: p.textPrimary,
+                            ),
+                          ),
+                        ),
+                        if (memberCount > 0 && !ended) ...[
+                          const SizedBox(width: 5),
+                          Text(
+                            '($memberCount)',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: p.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        if (room['mentioned'] == true && !ended) ...[
+                          Text(
+                            '[有人@我] ',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: p.dangerFg,
+                            ),
+                          ),
+                        ],
+                        Expanded(
+                          child: Text(
+                            room['last'] ?? (ended ? '仅可浏览本机记录' : '点击进入闪聊'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: p.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-                if (room['mute'] == true && !ended)
-                  Icon(
-                    Icons.notifications_off_outlined,
-                    color: p.textSecondary,
-                    size: 16,
-                  )
-                else if (count > 0 && !ended)
-                  Badge(label: Text('$count'))
-                else if (ended)
-                  Icon(
-                    Icons.lock_outline_rounded,
-                    size: 16,
-                    color: p.textSecondary,
+              ),
+              const SizedBox(width: 8),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: ended
+                          ? p.softChipBg
+                          : urgent
+                          ? p.dangerTileBg
+                          : accent.withValues(alpha: p.isDark ? 0.22 : 0.12),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: ended
+                            ? p.softChipBorder
+                            : urgent
+                            ? p.dangerFg.withValues(alpha: 0.35)
+                            : accent.withValues(alpha: 0.28),
+                        width: 0.8,
+                      ),
+                    ),
+                    child: Text(
+                      tag,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: ended
+                            ? p.textSecondary
+                            : urgent
+                            ? p.dangerFg
+                            : accent,
+                      ),
+                    ),
                   ),
-              ],
-            ),
-          ],
+                  const SizedBox(height: 5),
+                  if (room['mute'] == true && !ended)
+                    Icon(
+                      Icons.notifications_off_outlined,
+                      color: p.textSecondary,
+                      size: 15,
+                    )
+                  else if (ended)
+                    Icon(
+                      Icons.lock_outline_rounded,
+                      size: 15,
+                      color: p.textSecondary,
+                    ),
+                ],
+              ),
+            ],
+          ),
+          radius: 20,
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
         ),
       ),
     );

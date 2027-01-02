@@ -3,9 +3,39 @@ part of 'flash.dart';
 class FlashCreatePage extends StatelessWidget {
   const FlashCreatePage({super.key, this.normal});
   final WidgetBuilder? normal;
+
+  Future<void> _showRules(BuildContext context) async {
+    final p = JadeGlassPalette.of(context);
+    final accent = ShopSkin.of(context).spec.accent(p.isDark);
+    await showAppDialog<void>(
+      context: context,
+      builder: (c) => AppDialog(
+        title: Row(
+          children: [
+            Icon(Icons.bolt_rounded, color: accent, size: 22),
+            const SizedBox(width: 6),
+            const Text('闪聊说明'),
+          ],
+        ),
+        content: Text(
+          _notice,
+          style: TextStyle(color: p.textSecondary, fontSize: 13.5, height: 1.6),
+        ),
+        actions: [
+          AppModalAction(
+            onPressed: () => Navigator.pop(c),
+            child: const Text('我知道了'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = JadeGlassPalette.of(context);
+    final spec = ShopSkin.of(context).spec;
+    final accent = spec.accent(p.isDark);
     void push(WidgetBuilder w) =>
         Navigator.push(context, MaterialPageRoute(builder: w));
     Widget option(
@@ -14,89 +44,178 @@ class FlashCreatePage extends StatelessWidget {
       String sub,
       VoidCallback action, {
       bool on = false,
+      String? tag,
     }) => Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: InkWell(
-        onTap: action,
-        borderRadius: BorderRadius.circular(21),
-        child: _panel(
-          context,
-          Row(
-            children: [
-              _badge(context, icon),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        color: p.textPrimary,
-                        fontSize: 17,
-                        fontWeight: FontWeight.bold,
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: action,
+          borderRadius: BorderRadius.circular(21),
+          child: _panel(
+            context,
+            Row(
+              children: [
+                _badge(context, icon, size: 46),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: p.textPrimary,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          if (tag != null) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: accent.withValues(
+                                  alpha: p.isDark ? 0.24 : 0.12,
+                                ),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                tag,
+                                style: TextStyle(
+                                  color: accent,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      sub,
-                      style: TextStyle(
-                        color: p.textSecondary,
-                        height: 1.45,
-                        fontSize: 13,
+                      const SizedBox(height: 4),
+                      Text(
+                        sub,
+                        style: TextStyle(
+                          color: p.textSecondary,
+                          height: 1.4,
+                          fontSize: 12.5,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              Icon(Icons.chevron_right_rounded, color: p.textSecondary),
-            ],
+                const SizedBox(width: 4),
+                Icon(Icons.chevron_right_rounded, color: p.textSecondary),
+              ],
+            ),
+            highlight: on,
           ),
-          highlight: on,
         ),
       ),
     );
     return JadeGlassPageScaffold(
       title: normal == null ? '发起闪聊' : '创建群聊',
       body: ListView(
-        padding: const EdgeInsets.all(18),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
         children: [
           if (normal != null)
-            option(Icons.groups_rounded, '普通群聊', '长期使用，保留完整群功能', () async {
-              final created = await Navigator.push<bool>(
-                context,
-                MaterialPageRoute<bool>(builder: normal!),
-              );
-              if (created == true && context.mounted) {
-                Navigator.pop(context, true);
-              }
-            }),
+            option(
+              Icons.groups_rounded,
+              '普通群聊',
+              '长期使用，保留完整群互动与群资料功能',
+              () async {
+                final created = await Navigator.push<bool>(
+                  context,
+                  MaterialPageRoute<bool>(builder: normal!),
+                );
+                if (created == true && context.mounted) {
+                  Navigator.pop(context, true);
+                }
+              },
+            ),
           option(
             Icons.bolt_rounded,
             '创建闪聊群',
             '邀请好友，24 小时后自动解散',
             () => push((_) => const _Invite()),
             on: true,
+            tag: '24h 轻聊',
           ),
           option(
             Icons.dialpad_rounded,
             '面对面建群',
-            '附近的朋友输入相同四位数字',
+            '附近的朋友输入相同四位数字即可加入',
             () => push((_) => const _Face()),
+            tag: '近距离',
           ),
           option(
             Icons.qr_code_scanner_rounded,
             '扫码加入闪聊',
             '扫描群主展示的二维码，无需定位',
             () => _scan(context),
+            tag: '免定位',
           ),
-          Text(
-            _notice,
-            style: TextStyle(
-              color: p.textSecondary,
-              height: 1.65,
-              fontSize: 13,
+          const SizedBox(height: 6),
+          _panel(
+            context,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final chip in const ['24h 自动解散', '仅本机加密留存', '可转正式群'])
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: p.softChipBg,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: p.softChipBorder),
+                        ),
+                        child: Text(
+                          chip,
+                          style: TextStyle(
+                            color: p.textSecondary,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                InkWell(
+                  onTap: () => _showRules(context),
+                  borderRadius: BorderRadius.circular(8),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Text(
+                      '闪聊仅在线转发且无云端备份，点此查看完整说明 ›',
+                      style: TextStyle(
+                        color: accent,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
+            padding: const EdgeInsets.all(13),
+            radius: 18,
           ),
         ],
       ),
@@ -147,32 +266,89 @@ Future<void> _qr(BuildContext context, int id) async {
   try {
     final result = await flash.action('ticket', {'id': id});
     if (!context.mounted) return;
+    final roomName = flash.rooms[id]?['name']?.toString() ?? '闪聊群';
     await showAppSheet<void>(
       context: context,
-      builder: (c) => AppSheet(
-        title: const Text('邀请身边的朋友'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
+      builder: (c) {
+        final p = JadeGlassPalette.of(c);
+        final accent = ShopSkin.of(c).spec.accent(p.isDark);
+        return AppSheet(
+          title: const Text('闪聊入群二维码'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(22),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      accent.withValues(alpha: p.isDark ? 0.24 : 0.12),
+                      p.glassCardBg,
+                    ],
+                  ),
+                  border: Border.all(color: accent.withValues(alpha: 0.30)),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.bolt_rounded, size: 17, color: accent),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            roomName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: p.textPrimary,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(18),
+                        boxShadow: [
+                          BoxShadow(
+                            color: accent.withValues(alpha: 0.16),
+                            blurRadius: 14,
+                            offset: const Offset(0, 5),
+                          ),
+                        ],
+                      ),
+                      child: QrImageView(
+                        data: "qxflash:$id:${result['ticket']}",
+                        size: 204,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              child: QrImageView(
-                data: "qxflash:$id:${result['ticket']}",
-                size: 208,
+              const SizedBox(height: 12),
+              Text(
+                '通过「创建群聊 → 扫码加入闪聊」进入\n${_time(result['valid'])} 前有效，再次生成后旧码失效',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: p.textSecondary,
+                  fontSize: 12.5,
+                  height: 1.5,
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              '通过「创建群聊 → 扫码加入闪聊」进入。\n${_time(result['valid'])} 前有效，再次生成后旧码失效。',
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
+            ],
+          ),
+        );
+      },
     );
   } catch (e) {
     if (context.mounted) _toast(context, e);
@@ -998,103 +1174,237 @@ class _FaceState extends State<_Face> {
   @override
   Widget build(BuildContext context) {
     final p = JadeGlassPalette.of(context);
+    final spec = ShopSkin.of(context).spec;
+    final accent = spec.accent(p.isDark);
+    final accentEnd = p.isDark ? spec.accentEndDark : spec.accentEndLight;
+    final canJoin = pin.length == 4 && !busy;
+
     return JadeGlassPageScaffold(
       title: '面对面建群',
       trailing: IconButton(
+        tooltip: '扫码加入',
         onPressed: busy ? null : () => _scan(context),
         icon: const Icon(Icons.qr_code_scanner_rounded),
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(22, 12, 22, 40),
-        children: [
-          Center(child: _badge(context, Icons.near_me_rounded, size: 60)),
-          const SizedBox(height: 17),
-          const Text(
-            '和身边的朋友输入相同的四位数字',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '仅在匹配时使用精确定位，在附近 100 米内匹配。等待大厅有效期 5 分钟，请核对成员后再建群。',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: p.textSecondary, height: 1.5),
-          ),
-          const SizedBox(height: 20),
-          Row(
-            children: [
-              for (int i = 0; i < 4; i++)
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: _panel(
-                      context,
-                      Center(
-                        child: Text(
-                          i < pin.length ? pin[i] : '·',
-                          style: TextStyle(
-                            color: p.accentIcon,
-                            fontSize: 30,
-                            fontWeight: FontWeight.w700,
+      body: SafeArea(
+        top: false,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+          children: [
+            // Radar + 4-digit crystal PIN card
+            _panel(
+              context,
+              Column(
+                children: [
+                  Container(
+                    width: 72,
+                    height: 72,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: RadialGradient(
+                        colors: [
+                          accent.withValues(alpha: p.isDark ? 0.30 : 0.20),
+                          accent.withValues(alpha: 0),
+                        ],
+                      ),
+                      border: Border.all(
+                        color: accent.withValues(alpha: 0.32),
+                        width: 1.2,
+                      ),
+                    ),
+                    alignment: Alignment.center,
+                    child: _badge(context, Icons.bolt_rounded, size: 46),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    '和身边的朋友输入相同 4 位数字',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: p.textPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    '附近 100 米精准匹配 · 大厅有效 5 分钟',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: p.textSecondary,
+                      fontSize: 12,
+                      height: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      for (int i = 0; i < 4; i++)
+                        Expanded(
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 160),
+                            margin: const EdgeInsets.symmetric(horizontal: 4),
+                            height: 58,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(16),
+                              color: p.isDark
+                                  ? Colors.white.withValues(alpha: 0.07)
+                                  : Colors.white.withValues(alpha: 0.90),
+                              border: Border.all(
+                                color: i == pin.length
+                                    ? accent
+                                    : i < pin.length
+                                    ? accent.withValues(alpha: 0.42)
+                                    : p.glassCardBorder,
+                                width: i == pin.length ? 1.8 : 1.1,
+                              ),
+                              boxShadow: i == pin.length
+                                  ? [
+                                      BoxShadow(
+                                        color: accent.withValues(alpha: 0.20),
+                                        blurRadius: 10,
+                                        offset: const Offset(0, 3),
+                                      ),
+                                    ]
+                                  : null,
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              i < pin.length ? pin[i] : '·',
+                              style: TextStyle(
+                                color: i < pin.length
+                                    ? accent
+                                    : p.textSecondary.withValues(alpha: 0.5),
+                                fontSize: 28,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+              highlight: true,
+              padding: const EdgeInsets.fromLTRB(14, 16, 14, 16),
+            ),
+            const SizedBox(height: 14),
+
+            // Frosted Glass Numeric Keypad
+            for (final row in const ['123', '456', '789', 'x0<'])
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  children: [
+                    for (final n in row.split(''))
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: TextButton(
+                            style: TextButton.styleFrom(
+                              backgroundColor: p.glassCardBg,
+                              foregroundColor: p.textPrimary,
+                              padding: const EdgeInsets.symmetric(vertical: 13),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                                side: BorderSide(color: p.glassCardBorder),
+                              ),
+                            ),
+                            onPressed: busy
+                                ? null
+                                : () {
+                                    HapticFeedback.selectionClick();
+                                    setState(() {
+                                      if (n == 'x') {
+                                        pin = '';
+                                      } else if (n == '<') {
+                                        if (pin.isNotEmpty) {
+                                          pin = pin.substring(0, pin.length - 1);
+                                        }
+                                      } else if (pin.length < 4) {
+                                        pin += n;
+                                      }
+                                    });
+                                  },
+                            child: n == '<'
+                                ? Icon(
+                                    Icons.backspace_outlined,
+                                    size: 20,
+                                    color: p.textSecondary,
+                                  )
+                                : Text(
+                                    n == 'x' ? '清空' : n,
+                                    style: TextStyle(
+                                      fontSize: n == 'x' ? 14 : 21,
+                                      fontWeight: FontWeight.w700,
+                                      color: n == 'x'
+                                          ? p.textSecondary
+                                          : p.textPrimary,
+                                    ),
+                                  ),
                           ),
                         ),
                       ),
-                      highlight: i == pin.length,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                    ),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 6),
+
+            DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                gradient: canJoin
+                    ? LinearGradient(colors: [accent, accentEnd])
+                    : null,
+                boxShadow: canJoin
+                    ? [
+                        BoxShadow(
+                          color: accent.withValues(alpha: 0.30),
+                          blurRadius: 14,
+                          offset: const Offset(0, 5),
+                        ),
+                      ]
+                    : null,
+              ),
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: canJoin ? Colors.transparent : null,
+                  shadowColor: Colors.transparent,
+                  minimumSize: const Size.fromHeight(48),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
                   ),
                 ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          for (final row in ['123', '456', '789', 'x0<'])
-            Row(
-              children: [
-                for (final n in row.split(''))
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.all(4),
-                      child: TextButton(
-                        style: TextButton.styleFrom(
-                          backgroundColor: p.glassCardBg,
-                          foregroundColor: p.textPrimary,
-                          padding: const EdgeInsets.symmetric(vertical: 11),
-                        ),
-                        onPressed: busy
-                            ? null
-                            : () => setState(() {
-                                if (n == 'x') {
-                                  pin = '';
-                                } else if (n == '<') {
-                                  if (pin.isNotEmpty) {
-                                    pin = pin.substring(0, pin.length - 1);
-                                  }
-                                } else if (pin.length < 4) {
-                                  pin += n;
-                                }
-                              }),
-                        child: n == '<'
-                            ? const Icon(Icons.backspace_outlined)
-                            : Text(
-                                n == 'x' ? '清空' : n,
-                                style: TextStyle(fontSize: n == 'x' ? 14 : 21),
-                              ),
-                      ),
-                    ),
+                onPressed: canJoin ? join : null,
+                child: Text(
+                  busy ? '正在匹配附近的人…' : '进入等待大厅',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
                   ),
-              ],
+                ),
+              ),
             ),
-          const SizedBox(height: 14),
-          FilledButton(
-            onPressed: pin.length == 4 && !busy ? join : null,
-            child: Text(busy ? '正在匹配附近的人…' : '进入等待大厅'),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            _notice,
-            style: TextStyle(color: p.textSecondary, fontSize: 12, height: 1.5),
-          ),
-        ],
+            const SizedBox(height: 10),
+            Center(
+              child: TextButton.icon(
+                onPressed: busy ? null : () => _scan(context),
+                icon: Icon(
+                  Icons.qr_code_scanner_rounded,
+                  size: 16,
+                  color: accent,
+                ),
+                label: Text(
+                  '定位不便？直接扫码加入 ›',
+                  style: TextStyle(
+                    color: accent,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
