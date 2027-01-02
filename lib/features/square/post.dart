@@ -185,6 +185,30 @@ class _PostState extends State<_Post> {
     }
   }
 
+  Future<void> manageHubPost() async {
+    final options = {
+      d['top'] == true ? '取消置顶' : '圈内置顶': 'top',
+      d['fine'] == true ? '取消精华' : '设为精华': 'fine',
+      '移除违规帖': 'remove',
+    };
+    final choice = await _menu(context, '圈内管理', options.keys.toList());
+    if (choice == null || !mounted) return;
+    final k = options[choice]!;
+    if (k == 'remove' &&
+        await _prompt(context, '确认移除这篇帖子？', danger: true) == null) {
+      return;
+    }
+    if (mounted &&
+        await _do(context, 'thread', {
+          'kind': k,
+          'id': d['id'],
+          'on': d[k] != true,
+        }) &&
+        mounted) {
+      widget.refresh();
+    }
+  }
+
   Future<void> more() async {
     final mine = a['user'] == _me;
     final action = await _menu(context, '帖子选项', [
@@ -643,6 +667,39 @@ class _PostState extends State<_Post> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (a['user'] != _me) _followButton(c, a, widget.refresh),
+                    if (d['manager'] == true) ...[
+                      const SizedBox(width: 5),
+                      Tooltip(
+                        message: '圈内管理',
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(999),
+                            onTap: manageHubPost,
+                            child: Container(
+                              width: 28,
+                              height: 28,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: accent.withValues(
+                                  alpha: p.isDark ? 0.22 : 0.12,
+                                ),
+                                border: Border.all(
+                                  color: accent.withValues(
+                                    alpha: p.isDark ? 0.42 : 0.26,
+                                  ),
+                                ),
+                              ),
+                              child: Icon(
+                                Icons.shield_rounded,
+                                size: 15,
+                                color: accent,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                     SizedBox(
                       width: 30,
                       height: 30,
@@ -746,86 +803,6 @@ class _PostState extends State<_Post> {
                 ],
               ),
             ),
-            if (d['hub'] != null ||
-                d['format'] == '连载' ||
-                d['manager'] == true)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Wrap(
-                  spacing: 7,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (d['hub'] != null)
-                      _chip(
-                        c,
-                        d['hubName'],
-                        () => go(
-                          SquarePage(
-                            title: d['hubName'],
-                            hub: d['hub'],
-                            channel: 'latest',
-                          ),
-                        ),
-                        icon: d['sealed'] == true
-                            ? Icons.lock_rounded
-                            : Icons.hub_rounded,
-                        active: true,
-                      ),
-                    if (d['format'] == '连载')
-                      _chip(
-                        c,
-                        d['subscribed'] == true ? '已订阅连载' : '订阅连载',
-                        () async {
-                          if (await _do(c, 'thread', {
-                                'id': d['id'],
-                                'kind': 'subscribe',
-                                'on': d['subscribed'] != true,
-                              }) &&
-                              mounted) {
-                            widget.refresh();
-                          }
-                        },
-                        active: d['subscribed'] == true,
-                        icon: Icons.auto_stories_rounded,
-                      ),
-                    if (d['manager'] == true)
-                      _chip(
-                        c,
-                        '管理帖子',
-                        () async {
-                          final options = {
-                            d['top'] == true ? '取消置顶' : '圈内置顶': 'top',
-                            d['fine'] == true ? '取消精华' : '设为精华': 'fine',
-                            '移除违规帖': 'remove',
-                          };
-                          final choice = await _menu(
-                            c,
-                            '圈内管理',
-                            options.keys.toList(),
-                          );
-                          if (choice == null || !c.mounted) return;
-                          final k = options[choice]!;
-                          if (k == 'remove' &&
-                              await _prompt(c, '确认移除这篇帖子？', danger: true) ==
-                                  null) {
-                            return;
-                          }
-                          if (c.mounted &&
-                              await _do(c, 'thread', {
-                                'kind': k,
-                                'id': d['id'],
-                                'on': d[k] != true,
-                              }) &&
-                              mounted) {
-                            widget.refresh();
-                          }
-                        },
-                        icon: Icons.admin_panel_settings_outlined,
-                      ),
-                  ],
-                ),
-              ),
             if (widget.detail && d['hub'] != null) ...[
               if (d['flash'] != null &&
                   flash.current &&
@@ -855,14 +832,141 @@ class _PostState extends State<_Post> {
                   ),
                 ),
             ],
-            if ((d['tags'] as List? ?? []).isNotEmpty)
+            if (d['hub'] != null ||
+                d['format'] == '连载' ||
+                (d['tags'] as List? ?? []).isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Wrap(
                   spacing: 6,
                   runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    for (final t in d['tags'])
+                    if (d['hub'] != null)
+                      Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: () => go(
+                            SquarePage(
+                              title: d['hubName'],
+                              hub: d['hub'],
+                              channel: 'latest',
+                            ),
+                          ),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8.5,
+                              vertical: 3.5,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(999),
+                              color: accent.withValues(
+                                alpha: p.isDark ? 0.18 : 0.10,
+                              ),
+                              border: Border.all(
+                                color: accent.withValues(
+                                  alpha: p.isDark ? 0.36 : 0.24,
+                                ),
+                                width: 0.85,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  d['sealed'] == true
+                                      ? Icons.lock_rounded
+                                      : Icons.hub_rounded,
+                                  size: 12.5,
+                                  color: accent,
+                                ),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    d['hubName'].toString(),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: accent,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      height: 1.15,
+                                    ),
+                                  ),
+                                ),
+                                Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 13.5,
+                                  color: accent.withValues(alpha: 0.82),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (d['format'] == '连载')
+                      Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(999),
+                          onTap: () async {
+                            if (await _do(c, 'thread', {
+                                  'id': d['id'],
+                                  'kind': 'subscribe',
+                                  'on': d['subscribed'] != true,
+                                }) &&
+                                mounted) {
+                              widget.refresh();
+                            }
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8.5,
+                              vertical: 3.5,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(999),
+                              color: const Color(0xFF8B5CF6).withValues(
+                                alpha: d['subscribed'] == true
+                                    ? (p.isDark ? 0.26 : 0.16)
+                                    : (p.isDark ? 0.16 : 0.09),
+                              ),
+                              border: Border.all(
+                                color: const Color(0xFF8B5CF6).withValues(
+                                  alpha: 0.30,
+                                ),
+                                width: 0.85,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.auto_stories_rounded,
+                                  size: 12,
+                                  color: p.isDark
+                                      ? const Color(0xFFC4B5FD)
+                                      : const Color(0xFF7C3AED),
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  d['subscribed'] == true ? '已订阅连载' : '订阅连载',
+                                  style: TextStyle(
+                                    color: p.isDark
+                                        ? const Color(0xFFC4B5FD)
+                                        : const Color(0xFF7C3AED),
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    height: 1.15,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    for (final t in (d['tags'] as List? ?? const []))
                       InkWell(
                         borderRadius: BorderRadius.circular(999),
                         onTap: () => go(
@@ -870,21 +974,22 @@ class _PostState extends State<_Post> {
                         ),
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 9,
-                            vertical: 4,
+                            horizontal: 8.5,
+                            vertical: 3.5,
                           ),
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(999),
                             color: accent.withValues(
-                              alpha: p.isDark ? 0.16 : 0.10,
+                              alpha: p.isDark ? 0.14 : 0.08,
                             ),
                           ),
                           child: Text(
                             '#$t',
                             style: TextStyle(
                               color: accent,
-                              fontSize: 12.5,
+                              fontSize: 12,
                               fontWeight: FontWeight.w600,
+                              height: 1.15,
                             ),
                           ),
                         ),
