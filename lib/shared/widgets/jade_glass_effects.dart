@@ -60,6 +60,13 @@ class JadeAmbientBackdrop extends StatefulWidget {
 
 class _JadeAmbientBackdropState extends State<JadeAmbientBackdrop>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  static final Map<int, ImageProvider> _cachedWallProviders = {};
+  static ImageProvider _wallProviderFor(int suite) =>
+      _cachedWallProviders.putIfAbsent(
+        suite,
+        () => ResizeImage.resizeIfNeeded(640, null, wallImageProvider(suite)),
+      );
+
   late final AnimationController _controller;
   bool _appResumed = true;
 
@@ -182,20 +189,17 @@ class _JadeAmbientBackdropState extends State<JadeAmbientBackdrop>
               children: [
                 if (suite != 0)
                   RepaintBoundary(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: palette.pageBg,
-                        image: DecorationImage(
-                          image: ResizeImage.resizeIfNeeded(
-                            640,
-                            null,
-                            wallImageProvider(suite),
-                          ),
+                    child: ColoredBox(
+                      color: palette.pageBg,
+                      child: Opacity(
+                        opacity: (dark ? 0.28 : 0.24) *
+                            widget.intensity.clamp(0.0, 1.0),
+                        child: Image(
+                          image: _wallProviderFor(suite),
                           fit: BoxFit.cover,
+                          gaplessPlayback: true,
                           filterQuality: FilterQuality.medium,
                           isAntiAlias: true,
-                          opacity: (dark ? 0.28 : 0.24) *
-                              widget.intensity.clamp(0.0, 1.0),
                         ),
                       ),
                     ),

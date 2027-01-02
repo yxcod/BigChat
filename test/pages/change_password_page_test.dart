@@ -86,4 +86,20 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(didLogout, isTrue);
   });
+
+  testWidgets('进入修改密码页不自动抢占安全键盘焦点，避免转场卡顿闪烁', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: ChangePasswordPage()),
+    );
+    await tester.pumpAndSettle();
+    final field = tester.widget<TextField>(
+      find.byKey(const Key('current_password_field')),
+    );
+    expect(field.focusNode!.hasFocus, isFalse);
+
+    // User taps the first field manually -> focuses cleanly
+    await tester.tap(find.byKey(const Key('current_password_field')));
+    await tester.pumpAndSettle();
+    expect(field.focusNode!.hasFocus, isTrue);
+  });
 }
