@@ -131,4 +131,36 @@ void main() {
     expect(writes, [false, true]);
     sync.close();
   });
+  testWidgets('前台定时续期，后台和注销后停止，恢复时立即上报', (t) async {
+    final calls = <(bool, bool)>[];
+    final sync = PushStateSync((fg, full) async {
+      calls.add((fg, full));
+      return true;
+    }, renewForeground: true);
+    await sync.update(true);
+    await t.pump(const Duration(seconds: 35));
+    await sync.update(false);
+    await t.pump(const Duration(minutes: 2));
+    expect(calls, [(true, true), (true, true), (false, false)]);
+    await sync.update(true);
+    await t.pump(const Duration(seconds: 35));
+    sync.close();
+    await t.pump(const Duration(minutes: 2));
+    expect(calls.skip(3), [(true, false), (true, true)]);
+  });
+  test('APNs 的 extras 可解析私聊和群聊入口', () {
+    final dm = pushPayload({
+      'aps': {'alert': 'notice'},
+      'extras': {
+        'eventType': 'privateMessage',
+        'senderId': '17',
+        'sessionId': '17_42',
+      },
+    });
+    expect(pushChatDestination(dm, '42')?.key, '17');
+    final group = pushPayload({
+      'extras': {'eventType': 'groupMessage', 'groupId': 9},
+    });
+    expect(pushChatDestination(group, '42')?.key, 'group:9');
+  });
 }

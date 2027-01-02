@@ -58,7 +58,9 @@ ChatDestination? pushChatDestination(Map<String, dynamic> data, String owner) {
 
 /// One writer per login. A lifecycle change during a request is sent last.
 class PushStateSync {
-  PushStateSync(this.send);
+  PushStateSync(this.send, {this.renewForeground = false});
+  final bool renewForeground;
+  Timer? _renewal;
   final Future<bool> Function(bool foreground, bool register) send;
   bool _foreground = true,
       _registration = true,
@@ -71,6 +73,7 @@ class PushStateSync {
 
   void close() {
     _closed = true;
+    _renewal?.cancel();
     _retry?.cancel();
   }
 
@@ -79,6 +82,18 @@ class PushStateSync {
     if (_foreground != foreground || register) {
       _failures = 0;
       _retry?.cancel();
+    }
+    // Stop renewing as soon as the UI goes away, even if the final
+    // background request cannot reach the server before suspension.
+    if (!foreground) {
+      _renewal?.cancel();
+      _renewal = null;
+    } else if (renewForeground) {
+      _renewal ??= Timer.periodic(const Duration(seconds: 35), (_) {
+        if (!_closed && _foreground && _flight == null) {
+          unawaited(update(true, register: true));
+        }
+      });
     }
     _foreground = foreground;
     _registration |= register;

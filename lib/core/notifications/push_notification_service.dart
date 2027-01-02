@@ -20,7 +20,8 @@ import '../../utils/gloabl.dart';
 import '../../utils/http.dart';
 
 class PushNotificationService {
-  PushNotificationService._() : isSupported = !kIsWeb && Platform.isAndroid;
+  PushNotificationService._()
+    : isSupported = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
   @visibleForTesting
   PushNotificationService.androidForTest() : isSupported = true;
@@ -31,6 +32,9 @@ class PushNotificationService {
   String _registrationId = '';
   Map<String, dynamic>? _pendingOpen;
   bool _initialized = false;
+  bool _apnsReady = false;
+  static const _iosKey = String.fromEnvironment('QX_JPUSH_APP_KEY');
+  static const _aps = String.fromEnvironment('QX_APS_ENVIRONMENT');
   static const _clicks = MethodChannel('com.yxcod.bigchat/push_click');
   PushStateSync? _sync;
   CancelToken? _cancel;
@@ -82,7 +86,7 @@ class PushNotificationService {
       final phase = WidgetsBinding.instance.lifecycleState;
       _foreground = phase == null || phase == AppLifecycleState.resumed;
       _cancel = CancelToken();
-      _sync = PushStateSync(_sendState);
+      _sync = PushStateSync(_sendState, renewForeground: Platform.isAndroid);
     }
     _clicks.setMethodCallHandler((call) async {
       if (call.method == 'available') await _takeClick();
@@ -92,9 +96,16 @@ class PushNotificationService {
       await syncAuthenticatedSession();
       return;
     }
-    final pushKey = await const MethodChannel(
-      'com.yxcod.bigchat/sdk',
-    ).invokeMethod<String>('pushKey');
+    if (Platform.isIOS &&
+        (_iosKey.isEmpty || !{'development', 'production'}.contains(_aps))) {
+      debugPrint('此安装包未配置 Apple 推送');
+      return;
+    }
+    final pushKey = Platform.isIOS
+        ? _iosKey
+        : await const MethodChannel(
+            'com.yxcod.bigchat/sdk',
+          ).invokeMethod<String>('pushKey');
     if (_owner != owner || pushKey == null || pushKey.isEmpty || _initialized) {
       return;
     }
@@ -116,7 +127,14 @@ class PushNotificationService {
       onInAppMessageShow: (_) async {},
       onNotifyButtonClick: (_) async {},
       onCommandResult: (_) async {},
-      onReceiveDeviceToken: (_) async {},
+      onReceiveDeviceToken: (event) async {
+        if (!Platform.isIOS ||
+            (event['deviceToken']?.toString() ?? '').isEmpty) {
+          return;
+        }
+        _apnsReady = true;
+        await syncAuthenticatedSession();
+      },
       onVoipMessage: (_) async {},
     );
     // 只在已有有效登录会话后调用；此时用户已经同意内部用户协议。
@@ -124,15 +142,20 @@ class PushNotificationService {
     jpush.setup(
       appKey: pushKey,
       channel: 'developer-default',
-      production: true,
+      production: !Platform.isIOS || _aps == 'production',
       debug: !kReleaseMode,
     );
-    jpush.requestRequiredPermission();
+    if (Platform.isIOS) {
+      jpush.setUnShowAtTheForeground(unShow: true);
+      jpush.applyPushAuthority();
+    } else {
+      jpush.requestRequiredPermission();
+    }
     await syncAuthenticatedSession();
   }
 
   Future<void> syncAuthenticatedSession() async {
-    if (!_initialized) return;
+    if (!_initialized || (Platform.isIOS && !_apnsReady)) return;
     await _sync?.update(_foreground, register: true);
   }
 
@@ -141,7 +164,7 @@ class PushNotificationService {
     final changed = _foreground != foreground;
     _foreground = foreground;
     if (foreground) flushPendingNavigation();
-    if (!changed || !_initialized) return;
+    if (!changed || !_initialized || (Platform.isIOS && !_apnsReady)) return;
     await _sync?.update(foreground);
   }
 
@@ -161,8 +184,10 @@ class PushNotificationService {
       final settings = await AppSettingsRepository(ownerId: owner).load();
       if (!current()) return false;
       data.addAll({
-        'platform': 'android',
-        'deviceId': id,
+        'platform': Platform.isIOS
+            ? (_aps == 'production' ? 'ios' : 'ios_dev')
+            : 'android',
+        'deviceId': Platform.isAndroid ? 'lease:$id' : id,
         'bannerEnabled': settings.bannerEnabled,
         'soundEnabled': settings.messageSoundEnabled,
         'vibrationEnabled': settings.vibrationEnabled,
@@ -252,7 +277,9 @@ class PushNotificationService {
       final id = extras['planId']?.toString() ?? '';
       if (RegExp(r'^[1-9][0-9]{0,19}$').hasMatch(id)) {
         openPlan(
-          navigator.context, id, navigator: navigator,
+          navigator.context,
+          id,
+          navigator: navigator,
           station: int.tryParse('${extras["station"]}'),
         );
       }

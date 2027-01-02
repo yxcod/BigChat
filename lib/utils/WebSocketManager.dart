@@ -236,7 +236,7 @@ class WebSocketManager {
       }
       _connectedTarget = target;
       _socket = socket;
-      if (_gameWatchdog) _socket!.pingInterval = const Duration(seconds: 6);
+      _socket!.pingInterval = _transportPing;
       _reconnectAttempts = 0;
       _setStatus(WebSocketStatus.connected);
       AppConnectionMonitor.instance.reportRealtimeConnected();
@@ -273,11 +273,22 @@ class WebSocketManager {
   // Application heartbeats alone never notice a half-open TCP connection.
   // Game grants depend on this socket; bound the wait during online play.
   bool _gameWatchdog = false;
+  Duration get _transportPing => Duration(seconds: _gameWatchdog ? 6 : 15);
+
+  void resumeConnection() {
+    if (!isConnected) {
+      reconnectNow();
+      return;
+    }
+    // A still-open local socket can have lost its peer during suspension.
+    _sendHeartbeat();
+  }
+
   void setGameWatchdog(bool enabled) {
     if (enabled == _gameWatchdog) return;
     _gameWatchdog = enabled;
     if (_socket?.readyState == WebSocket.open) {
-      _socket!.pingInterval = enabled ? const Duration(seconds: 6) : null;
+      _socket!.pingInterval = _transportPing;
     }
   }
 
