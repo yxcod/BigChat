@@ -32,11 +32,15 @@ Future<void> _follow(BuildContext c, Sq a, VoidCallback refresh) async {
   if (await _edge(c, 'follow', a['user'], v)) refresh();
 }
 
-Widget _followButton(BuildContext c, Sq a, VoidCallback refresh) {
+Widget _followButton(
+  BuildContext c,
+  Sq a,
+  VoidCallback refresh, {
+  bool expand = false,
+}) {
   final p = _p(c);
   final following = (a['follow'] ?? '') != '';
-  final grad = jadePrimaryGradientColors(c);
-  final accent = grad.first;
+  final grad = _sqActionGradient(c);
   final label = switch (a['follow']) {
     'special' => '特别关注',
     'silent' => '免提醒',
@@ -46,16 +50,23 @@ Widget _followButton(BuildContext c, Sq a, VoidCallback refresh) {
   return Material(
     color: Colors.transparent,
     child: InkWell(
-      borderRadius: BorderRadius.circular(999),
+      borderRadius: BorderRadius.circular(expand ? 14 : 999),
       onTap: () => _follow(c, a, refresh),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5.5),
+        height: expand ? 42 : null,
+        alignment: expand ? Alignment.center : null,
+        padding: EdgeInsets.symmetric(
+          horizontal: expand ? 16 : 11,
+          vertical: expand ? 0 : 5.5,
+        ),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(expand ? 14 : 999),
           gradient: following ? null : LinearGradient(colors: grad),
-          color: following ? p.softChipBg : null,
+          color: following ? _sqFrostedFill(c) : null,
           border: Border.all(
-            color: following ? p.softChipBorder : accent.withValues(alpha: 0.3),
+            color: following
+                ? _sqFrostedBorder(c)
+                : grad.first.withValues(alpha: 0.35),
           ),
         ),
         child: Text(
@@ -64,7 +75,7 @@ Widget _followButton(BuildContext c, Sq a, VoidCallback refresh) {
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color: following ? p.textSecondary : Colors.white,
-            fontSize: 12,
+            fontSize: expand ? 14 : 12,
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -214,7 +225,8 @@ class _PostState extends State<_Post> {
   Widget poll(BuildContext c) {
     final options = d['options'] as List;
     final p = _p(c);
-    final accent = jadePrimaryAccent(c);
+    final accent = _sqAccentFg(c);
+    final grad = _sqActionGradient(c);
     final end = DateTime.now().millisecondsSinceEpoch >= d['until'];
     final old = (d['voted'] as List? ?? []).cast<int>();
     final selected = choices.isEmpty ? old : choices;
@@ -229,8 +241,8 @@ class _PostState extends State<_Post> {
       margin: const EdgeInsets.symmetric(vertical: 8),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(18),
-        color: p.softChipBg,
-        border: Border.all(color: p.softChipBorder),
+        color: _sqFrostedFill(c),
+        border: Border.all(color: _sqFrostedBorder(c)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -262,7 +274,7 @@ class _PostState extends State<_Post> {
             ],
           ),
           const SizedBox(height: 8),
-          for (var i = 0; i < options.length; i++) ...[
+          for (var i = 0; i < options.length; i++)
             Builder(
               builder: (_) {
                 final count = (votesMap['$i'] as num?)?.toInt() ?? 0;
@@ -288,7 +300,7 @@ class _PostState extends State<_Post> {
                             borderRadius: BorderRadius.circular(12),
                             color: p.glassCardBg,
                             border: Border.all(
-                              color: picked ? accent : p.softChipBorder,
+                              color: picked ? accent : _sqFrostedBorder(c),
                               width: picked ? 1.4 : 0.9,
                             ),
                           ),
@@ -301,10 +313,10 @@ class _PostState extends State<_Post> {
                                     widthFactor: ratio.clamp(0.0, 1.0),
                                     child: DecoratedBox(
                                       decoration: BoxDecoration(
-                                        color: accent.withValues(
+                                        color: grad.first.withValues(
                                           alpha: picked
-                                              ? (p.isDark ? 0.28 : 0.18)
-                                              : (p.isDark ? 0.14 : 0.09),
+                                              ? (p.isDark ? 0.30 : 0.18)
+                                              : (p.isDark ? 0.15 : 0.09),
                                         ),
                                       ),
                                     ),
@@ -338,7 +350,9 @@ class _PostState extends State<_Post> {
                                     ),
                                     const SizedBox(width: 6),
                                     Text(
-                                      totalVotes > 0 ? '$pct% ($count)' : '$count 票',
+                                      totalVotes > 0
+                                          ? '$pct% ($count)'
+                                          : '$count 票',
                                       style: TextStyle(
                                         color: picked ? accent : p.textSecondary,
                                         fontSize: 12,
@@ -357,11 +371,11 @@ class _PostState extends State<_Post> {
                 );
               },
             ),
-          ],
           if (!end)
             Padding(
               padding: const EdgeInsets.only(top: 2),
               child: JadePrimaryButton(
+                gradientColors: grad,
                 height: 38,
                 borderRadius: 12,
                 onPressed: choices.isEmpty ? null : () => act('vote', ''),
@@ -384,10 +398,18 @@ class _PostState extends State<_Post> {
         : Icons.auto_awesome;
     final burstColor = burstSuite > 0
         ? ShopSkin.suiteSpec(burstSuite).accent(p.isDark)
-        : jadePrimaryAccent(c);
+        : _sqAccentFg(c);
+    final accent = _sqAccentFg(c);
     final original = d['original'];
     final liked = d['liked'] != '';
     final saved = d['saved'] != '';
+    final metaLine = [
+      _shortTime(d['stamp']),
+      if ((d['category'] ?? '') != '') d['category'],
+      if ((d['city'] ?? '') != '') d['city'],
+      if (d['private'] == true) '仅关注者',
+      if (d['edited'] == true) '已编辑',
+    ].join(' · ');
 
     Widget action(
       IconData icon,
@@ -496,25 +518,41 @@ class _PostState extends State<_Post> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              authorSuite > 0
-                                  ? FriendSuiteNameText(
-                                      name: a['name'].toString(),
-                                      suiteId: authorSuite,
-                                      isDark: p.isDark,
-                                      fontSize: 15.5,
-                                    )
-                                  : Text(
-                                      a['name'].toString(),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: p.textPrimary,
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 15.5,
-                                      ),
-                                    ),
+                              Wrap(
+                                spacing: 5,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  authorSuite > 0
+                                      ? FriendSuiteNameText(
+                                          name: a['name'].toString(),
+                                          suiteId: authorSuite,
+                                          isDark: p.isDark,
+                                          fontSize: 15.5,
+                                        )
+                                      : Text(
+                                          a['name'].toString(),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: p.textPrimary,
+                                            fontWeight: FontWeight.w800,
+                                            fontSize: 15.5,
+                                          ),
+                                        ),
+                                  _signature(c, a),
+                                ],
+                              ),
                               const SizedBox(height: 3),
-                              _signature(c, a),
+                              Text(
+                                metaLine,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: p.textSecondary,
+                                ),
+                              ),
                               if ((a['verified'] ?? '') != '')
                                 Padding(
                                   padding: const EdgeInsets.only(top: 2),
@@ -523,7 +561,7 @@ class _PostState extends State<_Post> {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      color: p.accentIcon,
+                                      color: accent,
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w600,
                                     ),
@@ -542,8 +580,8 @@ class _PostState extends State<_Post> {
                   children: [
                     if (a['user'] != _me) _followButton(c, a, widget.refresh),
                     SizedBox(
-                      width: 32,
-                      height: 32,
+                      width: 30,
+                      height: 30,
                       child: IconButton(
                         padding: EdgeInsets.zero,
                         onPressed: more,
@@ -636,7 +674,7 @@ class _PostState extends State<_Post> {
                       child: Text(
                         [for (final u in d['mentions']) '@$u'].join(' '),
                         style: TextStyle(
-                          color: jadePrimaryAccent(c),
+                          color: accent,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -773,14 +811,14 @@ class _PostState extends State<_Post> {
                           ),
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(999),
-                            color: jadePrimaryAccent(c).withValues(
-                              alpha: p.isDark ? 0.16 : 0.09,
+                            color: accent.withValues(
+                              alpha: p.isDark ? 0.16 : 0.10,
                             ),
                           ),
                           child: Text(
                             '#$t',
                             style: TextStyle(
-                              color: jadePrimaryAccent(c),
+                              color: accent,
                               fontSize: 12.5,
                               fontWeight: FontWeight.w600,
                             ),
@@ -804,8 +842,8 @@ class _PostState extends State<_Post> {
                     padding: const EdgeInsets.all(11),
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(14),
-                      color: p.softChipBg,
-                      border: Border.all(color: p.softChipBorder),
+                      color: _sqFrostedFill(c),
+                      border: Border.all(color: _sqFrostedBorder(c)),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -815,7 +853,7 @@ class _PostState extends State<_Post> {
                               ? '原帖暂不可见'
                               : '@${original['author']['name']}',
                           style: TextStyle(
-                            color: jadePrimaryAccent(c),
+                            color: accent,
                             fontWeight: FontWeight.w700,
                             fontSize: 13,
                           ),
@@ -841,23 +879,7 @@ class _PostState extends State<_Post> {
                 ),
               ),
             if (d['options'] != null) poll(c),
-            Padding(
-              padding: const EdgeInsets.only(top: 8, bottom: 8),
-              child: Text(
-                [
-                  if ((d['category'] ?? '') != '') d['category'],
-                  _time(d['stamp']),
-                  if ((d['city'] ?? '') != '') d['city'],
-                  if (d['private'] == true) '仅关注者',
-                  if (d['edited'] == true) '已编辑',
-                ].join(' · '),
-                style: TextStyle(
-                  fontSize: 11.5,
-                  color: p.textSecondary,
-                  height: 1.4,
-                ),
-              ),
-            ),
+            const SizedBox(height: 8),
             Divider(height: 1, color: p.divider),
             Padding(
               padding: const EdgeInsets.only(top: 2),
@@ -910,7 +932,9 @@ class _PostState extends State<_Post> {
                     onPressed: () => act('save', saved ? '' : '默认收藏'),
                     tooltip: saved ? '取消收藏' : '收藏',
                     icon: Icon(
-                      saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                      saved
+                          ? Icons.bookmark_rounded
+                          : Icons.bookmark_border_rounded,
                       size: 19,
                       color: saved ? burstColor : p.textSecondary,
                     ),
@@ -929,11 +953,11 @@ class _PostState extends State<_Post> {
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(999),
                             color: const Color(0xFFF59E0B).withValues(
-                              alpha: p.isDark ? 0.20 : 0.12,
+                              alpha: p.isDark ? 0.22 : 0.13,
                             ),
                             border: Border.all(
                               color: const Color(0xFFF59E0B).withValues(
-                                alpha: 0.36,
+                                alpha: 0.40,
                               ),
                             ),
                           ),
@@ -1272,7 +1296,8 @@ class _DetailState extends State<_Detail> {
   @override
   Widget build(BuildContext c) {
     final p = _p(c);
-    final accent = jadePrimaryAccent(c);
+    final accent = _sqAccentFg(c);
+    final grad = _sqActionGradient(c);
     final list = [...comments]
       ..sort(
         (a, b) => a['pinned'] == true && b['pinned'] != true
@@ -1328,24 +1353,23 @@ class _DetailState extends State<_Detail> {
                                       ),
                                     ),
                                     Wrap(
-                                      spacing: 6,
+                                      spacing: 7,
                                       crossAxisAlignment:
                                           WrapCrossAlignment.center,
                                       children: [
-                                        _chip(
+                                        _sqSegmentedBar<bool>(
                                           c,
-                                          '热门',
-                                          () => setState(() => hot = true),
-                                          active: hot,
-                                        ),
-                                        _chip(
-                                          c,
-                                          '最新',
-                                          () => setState(() => hot = false),
-                                          active: !hot,
+                                          items: const [
+                                            (true, '热门'),
+                                            (false, '最新'),
+                                          ],
+                                          selected: hot,
+                                          onSelect: (v) =>
+                                              setState(() => hot = v),
                                         ),
                                         JadeGlassCircleButton(
-                                          icon: Icons.format_list_numbered_rounded,
+                                          icon:
+                                              Icons.format_list_numbered_rounded,
                                           tooltip: '楼层浏览',
                                           onPressed: floors,
                                           size: 32,
@@ -1440,7 +1464,6 @@ class _DetailState extends State<_Detail> {
                                                     _sqBadge(
                                                       c,
                                                       '楼主',
-                                                      color: accent,
                                                       filled: true,
                                                     ),
                                                   if (isBest)
@@ -1503,7 +1526,7 @@ class _DetailState extends State<_Detail> {
                                       decoration: BoxDecoration(
                                         borderRadius: BorderRadius.circular(14),
                                         color: bubbleTint == null
-                                            ? p.softChipBg
+                                            ? _sqFrostedFill(c)
                                             : bubbleTint.withValues(
                                                 alpha: p.isDark ? 0.16 : 0.10,
                                               ),
@@ -1607,36 +1630,57 @@ class _DetailState extends State<_Detail> {
                               ? () => _comment(c, post!, load)
                               : null,
                           child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 11,
-                            ),
+                            padding: const EdgeInsets.fromLTRB(14, 7, 7, 7),
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(999),
-                              color: p.softChipBg,
-                              border: Border.all(color: p.softChipBorder),
+                              color: _sqFrostedFill(c),
+                              border: Border.all(color: _sqFrostedBorder(c)),
                             ),
                             child: Row(
                               children: [
                                 Icon(
                                   Icons.edit_outlined,
-                                  size: 18,
+                                  size: 17,
                                   color: post!['allowComment'] == true
                                       ? accent
                                       : p.textSecondary,
                                 ),
-                                const SizedBox(width: 9),
+                                const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
                                     post!['allowComment'] == true
                                         ? '写下你的评论'
                                         : '评论已关闭',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                       color: p.textSecondary,
+                                      fontSize: 13.5,
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
                                 ),
+                                if (post!['allowComment'] == true) ...[
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 6,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(999),
+                                      gradient: LinearGradient(colors: grad),
+                                    ),
+                                    child: const Text(
+                                      '发送',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),

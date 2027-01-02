@@ -9,81 +9,90 @@ class _Profile extends StatelessWidget {
     final u = a['user'];
     final p = _p(c);
     final suiteId = _authorSuiteId(a);
-    final accent = jadePrimaryAccent(c);
+    final accent = _sqAccentFg(c);
+    final grad = _sqActionGradient(c);
+    final statEntries = const [
+      ('following', '关注'),
+      ('fans', '粉丝'),
+      ('posts', '帖子'),
+      ('likes', '获赞'),
+    ];
     return _SuiteCardShell(
       suiteId: suiteId,
       seed: u.hashCode,
-      padding: const EdgeInsets.all(15),
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 15),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _banner(c, a),
           const SizedBox(height: 10),
-          suiteId > 0
-              ? FriendSuiteNameText(
-                  name: a['name'].toString(),
-                  suiteId: suiteId,
-                  isDark: p.isDark,
-                  fontSize: 20,
-                )
-              : Text(
-                  a['name'].toString(),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: p.textPrimary,
+          Center(
+            child: suiteId > 0
+                ? FriendSuiteNameText(
+                    name: a['name'].toString(),
+                    suiteId: suiteId,
+                    isDark: p.isDark,
                     fontSize: 20,
-                    fontWeight: FontWeight.w900,
+                  )
+                : Text(
+                    a['name'].toString(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: p.textPrimary,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w900,
+                    ),
                   ),
-                ),
-          const SizedBox(height: 2),
-          Text(
-            '@$u',
-            style: TextStyle(color: p.textSecondary, fontSize: 12.5),
           ),
-          const SizedBox(height: 7),
-          _signature(c, a),
+          const SizedBox(height: 3),
+          Center(
+            child: Text(
+              '@$u',
+              style: TextStyle(color: p.textSecondary, fontSize: 12.5),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Center(child: _signature(c, a)),
           if ((a['verified'] ?? '') != '')
             Padding(
-              padding: const EdgeInsets.only(top: 5),
-              child: _sqBadge(
-                c,
-                '✓ ${a['verified']}',
-                color: accent,
+              padding: const EdgeInsets.only(top: 6),
+              child: Center(
+                child: _sqBadge(c, '✓ ${a['verified']}', color: accent),
               ),
             ),
           if ((a['bio'] ?? '') != '')
             Padding(
-              padding: const EdgeInsets.only(top: 8, bottom: 4),
+              padding: const EdgeInsets.only(top: 8, bottom: 2),
               child: Text(
                 a['bio'].toString(),
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   color: p.textPrimary.withValues(alpha: 0.90),
+                  fontSize: 13.5,
                   height: 1.5,
                 ),
               ),
             ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           Container(
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(16),
-              color: p.softChipBg,
-              border: Border.all(color: p.softChipBorder),
+              color: _sqFrostedFill(c),
+              border: Border.all(color: _sqFrostedBorder(c)),
             ),
             child: Row(
               children: [
-                for (final e in const {
-                  'following': '关注',
-                  'fans': '粉丝',
-                  'posts': '帖子',
-                  'likes': '获赞',
-                }.entries)
+                for (var i = 0; i < statEntries.length; i++) ...[
+                  if (i > 0)
+                    Container(width: 1, height: 24, color: p.divider),
                   Expanded(
                     child: InkWell(
                       borderRadius: BorderRadius.circular(12),
-                      onTap: e.key == 'following' || e.key == 'fans'
-                          ? () => _open(c, _People(e.key, u))
+                      onTap: statEntries[i].$1 == 'following' ||
+                              statEntries[i].$1 == 'fans'
+                          ? () => _open(c, _People(statEntries[i].$1, u))
                           : null,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 2),
@@ -92,7 +101,7 @@ class _Profile extends StatelessWidget {
                             FittedBox(
                               fit: BoxFit.scaleDown,
                               child: Text(
-                                '${a[e.key] ?? 0}',
+                                '${a[statEntries[i].$1] ?? 0}',
                                 style: TextStyle(
                                   color: p.textPrimary,
                                   fontSize: 16.5,
@@ -102,7 +111,7 @@ class _Profile extends StatelessWidget {
                             ),
                             const SizedBox(height: 2),
                             Text(
-                              e.value,
+                              statEntries[i].$2,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -116,41 +125,66 @@ class _Profile extends StatelessWidget {
                       ),
                     ),
                   ),
+                ],
               ],
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
           if (u == _me)
-            _chip(
-              c,
-              '装扮主页',
-              () async {
+            JadePrimaryButton(
+              gradientColors: grad,
+              height: 44,
+              borderRadius: 14,
+              onPressed: () async {
                 if (await _open<bool>(c, _EditProfile(a)) == true &&
                     c.mounted) {
                   reload();
                 }
               },
-              active: true,
-              icon: Icons.tune_rounded,
-            ),
-          if (u != _me)
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              alignment: WrapAlignment.center,
-              crossAxisAlignment: WrapCrossAlignment.center,
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.tune_rounded, size: 17),
+                  SizedBox(width: 6),
+                  Text('装扮主页'),
+                ],
+              ),
+            )
+          else
+            Row(
               children: [
-                _followButton(c, a, reload),
-                _chip(c, '举报', () => _report(c, user: u)),
-                _chip(c, '屏蔽', () async {
-                  if (await _prompt(c, '屏蔽该作者并取消双方关注？', danger: true) !=
-                          null &&
-                      c.mounted &&
-                      await _edge(c, 'block', u) &&
-                      c.mounted) {
-                    Navigator.pop(c);
-                  }
-                }),
+                Expanded(
+                  child: _followButton(c, a, reload, expand: true),
+                ),
+                const SizedBox(width: 10),
+                JadeGlassCircleButton(
+                  icon: Icons.more_horiz_rounded,
+                  size: 42,
+                  iconSize: 20,
+                  tooltip: '更多操作',
+                  onPressed: () async {
+                    final action = await _menu(c, a['name'].toString(), [
+                      '举报',
+                      '屏蔽',
+                    ]);
+                    if (!c.mounted || action == null) return;
+                    if (action == '举报') {
+                      await _report(c, user: u);
+                    } else if (action == '屏蔽') {
+                      if (await _prompt(
+                                c,
+                                '屏蔽该作者并取消双方关注？',
+                                danger: true,
+                              ) !=
+                              null &&
+                          c.mounted &&
+                          await _edge(c, 'block', u) &&
+                          c.mounted) {
+                        Navigator.pop(c);
+                      }
+                    }
+                  },
+                ),
               ],
             ),
         ],
@@ -319,6 +353,14 @@ const _types = [
   '系统',
 ];
 
+const _inboxGroups = {
+  '全部': <String>{},
+  '互动': {'赞', '评论', '回复', '转载', '提及', '采纳'},
+  '打赏': {'打赏'},
+  '星圈': {'星圈', '连载更新'},
+  '关注': {'更新', '粉丝', '系统'},
+};
+
 class _Preferences extends StatefulWidget {
   const _Preferences({
     required this.data,
@@ -358,10 +400,25 @@ class _PreferenceState extends State<_Preferences> {
     }
   }
 
+  IconData _typeIcon(String type) => switch (type) {
+    '赞' => Icons.favorite_rounded,
+    '打赏' => Icons.workspace_premium_rounded,
+    '粉丝' => Icons.person_add_alt_1_rounded,
+    '采纳' => Icons.check_circle_rounded,
+    '星圈' => Icons.hub_rounded,
+    '连载更新' => Icons.auto_stories_rounded,
+    '转载' => Icons.repeat_rounded,
+    '提及' => Icons.alternate_email_rounded,
+    '系统' => Icons.campaign_rounded,
+    '更新' => Icons.bolt_rounded,
+    _ => Icons.chat_bubble_rounded,
+  };
+
   @override
   Widget build(BuildContext c) {
     final p = _p(c);
-    final accent = jadePrimaryAccent(c);
+    final accent = _sqAccentFg(c);
+    final grad = _sqActionGradient(c);
     return JadeGlassPageScaffold(
       title: widget.first
           ? '发现你的兴趣'
@@ -378,12 +435,20 @@ class _PreferenceState extends State<_Preferences> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
-                    Icons.notifications_active_outlined,
-                    size: 19,
-                    color: accent,
+                  Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(9),
+                      color: accent.withValues(alpha: p.isDark ? 0.22 : 0.12),
+                    ),
+                    child: Icon(
+                      Icons.notifications_active_rounded,
+                      size: 16,
+                      color: accent,
+                    ),
                   ),
-                  const SizedBox(width: 9),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       '站内提醒保存在广场消息中心。系统推送还需要手机允许通知。特别关注的作者默认发送系统提醒。',
@@ -418,7 +483,7 @@ class _PreferenceState extends State<_Preferences> {
                           ),
                         ),
                         SizedBox(
-                          width: 64,
+                          width: 60,
                           child: Text(
                             '站内',
                             textAlign: TextAlign.center,
@@ -430,7 +495,7 @@ class _PreferenceState extends State<_Preferences> {
                           ),
                         ),
                         SizedBox(
-                          width: 64,
+                          width: 60,
                           child: Text(
                             '推送',
                             textAlign: TextAlign.center,
@@ -455,6 +520,12 @@ class _PreferenceState extends State<_Preferences> {
                           padding: const EdgeInsets.symmetric(vertical: 4),
                           child: Row(
                             children: [
+                              Icon(
+                                _typeIcon(type),
+                                size: 16,
+                                color: accent.withValues(alpha: 0.85),
+                              ),
+                              const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
                                   type,
@@ -468,22 +539,22 @@ class _PreferenceState extends State<_Preferences> {
                                 ),
                               ),
                               SizedBox(
-                                width: 64,
+                                width: 60,
                                 child: Transform.scale(
-                                  scale: 0.84,
+                                  scale: 0.82,
                                   child: Switch.adaptive(
-                                    activeThumbColor: accent,
+                                    activeThumbColor: grad.first,
                                     value: !muted,
                                     onChanged: (v) => edge('mute', type, !v),
                                   ),
                                 ),
                               ),
                               SizedBox(
-                                width: 64,
+                                width: 60,
                                 child: Transform.scale(
-                                  scale: 0.84,
+                                  scale: 0.82,
                                   child: Switch.adaptive(
-                                    activeThumbColor: accent,
+                                    activeThumbColor: grad.first,
                                     value: push,
                                     onChanged: muted
                                         ? null
@@ -514,9 +585,7 @@ class _PreferenceState extends State<_Preferences> {
                     height: 44,
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(14),
-                      gradient: LinearGradient(
-                        colors: jadePrimaryGradientColors(c),
-                      ),
+                      gradient: LinearGradient(colors: grad),
                     ),
                     child: const Icon(
                       Icons.auto_awesome_rounded,
@@ -562,7 +631,7 @@ class _PreferenceState extends State<_Preferences> {
                   const SizedBox(height: 8),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    activeThumbColor: accent,
+                    activeThumbColor: grad.first,
                     title: Text(
                       '个性化推荐',
                       style: TextStyle(
@@ -618,7 +687,7 @@ class _PreferenceState extends State<_Preferences> {
                     ),
                     Divider(height: 1, color: p.divider),
                     SwitchListTile(
-                      activeThumbColor: accent,
+                      activeThumbColor: grad.first,
                       title: Text(
                         '限制陌生人互动',
                         style: TextStyle(
@@ -717,6 +786,7 @@ class _PreferenceState extends State<_Preferences> {
             ],
             const SizedBox(height: 18),
             JadePrimaryButton(
+              gradientColors: grad,
               onPressed: save,
               child: Text(widget.first ? '开启探索' : '保存偏好'),
             ),
@@ -788,9 +858,14 @@ class _InboxState extends State<SquareInbox> {
   @override
   Widget build(BuildContext c) {
     final p = _p(c);
-    final accent = jadePrimaryAccent(c);
+    final accent = _sqAccentFg(c);
+    final groupTypes = _inboxGroups[filter] ?? const <String>{};
     final visible = rows
-        .where((v) => filter == '全部' || v['type'] == filter)
+        .where(
+          (v) =>
+              filter == '全部' ||
+              groupTypes.contains((v['type'] ?? '').toString()),
+        )
         .toList();
     return _SquarePulseScope(
       child: JadeGlassPageScaffold(
@@ -819,14 +894,14 @@ class _InboxState extends State<SquareInbox> {
                 scrollDirection: Axis.horizontal,
                 child: Row(
                   children: [
-                    for (final t in ['全部', ..._types])
+                    for (final g in _inboxGroups.keys)
                       Padding(
                         padding: const EdgeInsets.only(right: 7),
                         child: _chip(
                           c,
-                          t,
-                          () => setState(() => filter = t),
-                          active: filter == t,
+                          g,
+                          () => setState(() => filter = g),
+                          active: filter == g,
                         ),
                       ),
                   ],
@@ -955,11 +1030,7 @@ class _InboxState extends State<SquareInbox> {
                                     Row(
                                       children: [
                                         if (type.isNotEmpty) ...[
-                                          _sqBadge(
-                                            c,
-                                            type,
-                                            color: meta.$2,
-                                          ),
+                                          _sqBadge(c, type, color: meta.$2),
                                           const SizedBox(width: 6),
                                         ],
                                         Expanded(

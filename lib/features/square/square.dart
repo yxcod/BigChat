@@ -44,6 +44,13 @@ String _nonce() =>
 String _time(dynamic n) => DateFormat(
   'yyyy年M月d日 HH:mm',
 ).format(DateTime.fromMillisecondsSinceEpoch(n as int));
+String _shortTime(dynamic n) {
+  final dt = DateTime.fromMillisecondsSinceEpoch(n as int);
+  final now = DateTime.now();
+  return DateFormat(
+    dt.year == now.year ? 'M月d日 HH:mm' : 'yyyy/M/d HH:mm',
+  ).format(dt);
+}
 
 class _TipRejected implements Exception {
   const _TipRejected(this.message);
@@ -451,8 +458,7 @@ class _SquareState extends State<SquarePage> {
   Widget _heading(BuildContext c) {
     final p = _p(c);
     final skin = ShopSkin.of(c);
-    final grad = jadePrimaryGradientColors(c);
-    final accent = grad.first;
+    final accent = _sqAccentFg(c);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -487,7 +493,7 @@ class _SquareState extends State<SquarePage> {
                       const SizedBox(width: 7),
                       Icon(
                         friendSuiteMotifIcon(skin.spec.ambientMotif),
-                        size: 15,
+                        size: 16,
                         color: accent,
                       ),
                     ],
@@ -555,7 +561,7 @@ class _SquareState extends State<SquarePage> {
 
   Widget intro(BuildContext c) {
     final p = _p(c);
-    final accent = jadePrimaryAccent(c);
+    final accent = _sqAccentFg(c);
     final tags = (extra['topics'] as List? ?? []).cast<String>();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
