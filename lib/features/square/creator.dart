@@ -3,6 +3,26 @@ part of 'square.dart';
 const _heroes = ['小码', '流光', '铁壁', '幽灵', '雷霆', '零号', '赤霄', '霜璃', '帝曜'];
 const _levels = ['初见', '新芽', '微光', '新星', '星耀', '星河'];
 const _covers = ['晨雾', '极光', '星轨', '远征', '落樱', '熔岩', '碧海', '鎏金'];
+const _coverSubtitles = [
+  '柔雾浅光',
+  '星云极光',
+  '深空星轨',
+  '远征星图',
+  '粉樱流光',
+  '炽热熔岩',
+  '清透海波',
+  '暖金浮雕',
+];
+const _coverIcons = [
+  Icons.wb_twilight_rounded,
+  Icons.auto_awesome_rounded,
+  Icons.public_rounded,
+  Icons.rocket_launch_rounded,
+  Icons.local_florist_rounded,
+  Icons.local_fire_department_rounded,
+  Icons.waves_rounded,
+  Icons.workspace_premium_rounded,
+];
 int _style(Sq a, String key) => a['fx'] == false ? 0 : (a[key] as int? ?? 0);
 
 Widget _signature(BuildContext c, Sq a) {
@@ -33,107 +53,105 @@ Widget _signature(BuildContext c, Sq a) {
   );
 }
 
-/// Full-width panoramic creator banner (Board 4 style) with rich per-cover
-/// artwork, suite ambient effects, and a centered overlapping framed avatar.
-Widget _banner(BuildContext c, Sq a) {
+/// Shared Scheme B artistic wallpaper canvas with rich per-cover vector art,
+/// suite ambient effects, and contrast scrim so white text & pills always pop.
+Widget _authorWallpaperBox(
+  BuildContext c,
+  Sq a, {
+  required Widget child,
+  BorderRadius? borderRadius,
+}) {
   final p = _p(c);
   final cover = (a['cover'] as int? ?? 0).clamp(0, _covers.length - 1);
   final suiteId =
       _authorSuiteId(a) > 0 ? _authorSuiteId(a) : ShopSkin.of(c).suite;
   final spec = ShopSkin.suiteSpec(suiteId);
-  final accent = _sqAccentFg(c);
   final grad = _sqActionGradient(c);
   final pulse = _SquarePulseScope.maybeOf(c);
-
   final colors = _sqCoverGradient(c, cover);
+  final lightCover = cover == 0 && !p.isDark;
 
-  const coverHeight = 114.0;
-  const avatarOverlap = 34.0;
-
-  return SizedBox(
-    width: double.infinity,
-    height: coverHeight + avatarOverlap,
+  Widget box = DecoratedBox(
+    decoration: BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: colors,
+      ),
+    ),
     child: Stack(
-      alignment: Alignment.topCenter,
       children: [
-        Positioned(
-          left: 0,
-          right: 0,
-          top: 0,
-          height: coverHeight,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(18),
+        if (cover == 3)
+          Positioned.fill(
+            child: Image.asset(
+              'assets/games/bug_hunter/cover.webp',
+              fit: BoxFit.cover,
+              opacity: const AlwaysStoppedAnimation(0.58),
+            ),
+          ),
+        Positioned.fill(
+          child: CustomPaint(
+            painter: _SqCoverArtPainter(
+              cover: cover,
+              accent: grad.first,
+              accentEnd: grad.last,
+              highlight: spec.highlight,
+              isDark: true,
+            ),
+          ),
+        ),
+        if (a['fx'] != false && suiteId > 0)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: Opacity(
+                opacity: 0.48,
+                child: ShopSuiteAmbientLayer(suite: suiteId),
+              ),
+            ),
+          ),
+        if (a['fx'] != false && suiteId > 0)
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            child: _SuiteShimmerRibbon(
+              suiteId: suiteId,
+              isDark: true,
+              pulse: pulse,
+            ),
+          ),
+        Positioned.fill(
+          child: IgnorePointer(
             child: DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: colors,
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: lightCover
+                      ? [
+                          const Color(0x52122638),
+                          const Color(0x7814273A),
+                          const Color(0xB30F1E2E),
+                        ]
+                      : [
+                          const Color(0x1F09111E),
+                          const Color(0x2E09111E),
+                          const Color(0x6609111E),
+                        ],
                 ),
-                border: Border.all(
-                  color: accent.withValues(alpha: p.isDark ? 0.30 : 0.22),
-                ),
-              ),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (cover == 3)
-                    Image.asset(
-                      'assets/games/bug_hunter/cover.webp',
-                      fit: BoxFit.cover,
-                      opacity: const AlwaysStoppedAnimation(0.62),
-                    ),
-                  CustomPaint(
-                    painter: _SqCoverArtPainter(
-                      cover: cover,
-                      accent: grad.first,
-                      accentEnd: grad.last,
-                      highlight: spec.highlight,
-                      isDark: p.isDark || cover != 0,
-                    ),
-                  ),
-                  if (a['fx'] != false && suiteId > 0)
-                    Opacity(
-                      opacity: 0.56,
-                      child: ShopSuiteAmbientLayer(suite: suiteId),
-                    ),
-                  if (a['fx'] != false && suiteId > 0)
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      top: 0,
-                      child: _SuiteShimmerRibbon(
-                        suiteId: suiteId,
-                        isDark: p.isDark,
-                        pulse: pulse,
-                      ),
-                    ),
-                ],
               ),
             ),
           ),
         ),
-        Positioned(
-          bottom: 0,
-          child: Container(
-            padding: const EdgeInsets.all(3.5),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: p.glassCardBg,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: p.isDark ? 0.34 : 0.12),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: _avatar(c, a, size: 70),
-          ),
-        ),
+        child,
       ],
     ),
   );
+
+  if (borderRadius != null) {
+    box = ClipRRect(borderRadius: borderRadius, child: box);
+  }
+  return box;
 }
 
 class _EditProfile extends StatefulWidget {
@@ -144,143 +162,742 @@ class _EditProfile extends StatefulWidget {
 }
 
 class _EditProfileState extends State<_EditProfile> {
-  late final Sq a = {...widget.author};
+  late Sq a = {...widget.author};
+  late final TextEditingController bioCtrl = TextEditingController(
+    text: (widget.author['bio'] ?? '').toString(),
+  );
+  int tab = 0; // 0: 封面与特效, 1: 简介与成长
   bool saving = false;
+
+  @override
+  void dispose() {
+    bioCtrl.dispose();
+    super.dispose();
+  }
+
+  void _unfocus() => FocusManager.instance.primaryFocus?.unfocus();
+
+  void _reset() {
+    _unfocus();
+    setState(() {
+      a = {...widget.author};
+      bioCtrl.text = (widget.author['bio'] ?? '').toString();
+    });
+  }
+
+  Widget _pinnedPreview(BuildContext c) {
+    final cover = (a['cover'] as int? ?? 0).clamp(0, _covers.length - 1);
+    final lv = (a['level'] as int? ?? 1).clamp(1, 6);
+    final suiteId = _authorSuiteId(a);
+    final suiteLabel = suiteId > 0 ? friendSuiteDisplayName(suiteId) : '';
+    final fxOn = a['fx'] != false;
+    final bioText = (a['bio'] ?? '').toString().trim();
+
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.16),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: _authorWallpaperBox(
+        c,
+        a,
+        borderRadius: BorderRadius.circular(22),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(999),
+                      color: Colors.white.withValues(alpha: 0.20),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.30),
+                      ),
+                    ),
+                    child: const Text(
+                      '吸顶实时预览',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  Flexible(
+                    child: Text(
+                      '${_covers[cover]} · ${fxOn ? '特效已开' : '特效已关'}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.90),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 11),
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(2.5),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.55),
+                        width: 1.5,
+                      ),
+                    ),
+                    child: _avatar(c, a, size: 54),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          (a['name'] ?? a['user'] ?? '').toString(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 17.5,
+                            fontWeight: FontWeight.w900,
+                            shadows: [
+                              Shadow(
+                                color: Color(0x44000000),
+                                blurRadius: 8,
+                                offset: Offset(0, 1),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          suiteLabel.isEmpty
+                              ? 'Lv.$lv · ${_levels[lv - 1]}'
+                              : 'Lv.$lv · ${_levels[lv - 1]} · $suiteLabel',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.88),
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (bioText.isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            bioText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.82),
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _coverBigCard(BuildContext c, int i) {
+    final p = _p(c);
+    final accent = _sqAccentFg(c);
+    final grad = _sqActionGradient(c);
+    final selected = (a['cover'] as int? ?? 0).clamp(0, _covers.length - 1) == i;
+    final colors = _sqCoverGradient(c, i);
+    final lightTile = i == 0 && !p.isDark;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () {
+          _unfocus();
+          setState(() => a['cover'] = i);
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 170),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            color: selected
+                ? (p.isDark
+                    ? grad.first.withValues(alpha: 0.22)
+                    : Colors.white.withValues(alpha: 0.94))
+                : _sqFrostedFill(c),
+            border: Border.all(
+              color: selected ? accent : _sqFrostedBorder(c),
+              width: selected ? 1.8 : 1.0,
+            ),
+            boxShadow: [
+              if (selected)
+                BoxShadow(
+                  color: grad.first.withValues(alpha: p.isDark ? 0.28 : 0.18),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                ),
+            ],
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                height: 54,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: colors,
+                        ),
+                      ),
+                    ),
+                    CustomPaint(
+                      painter: _SqCoverArtPainter(
+                        cover: i,
+                        accent: grad.first,
+                        accentEnd: grad.last,
+                        highlight: Colors.white,
+                        isDark: true,
+                      ),
+                    ),
+                    if (lightTile)
+                      const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [Color(0x140E2233), Color(0x520E2233)],
+                          ),
+                        ),
+                      ),
+                    Positioned(
+                      left: 9,
+                      bottom: 6,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _coverIcons[i],
+                            size: 13.5,
+                            color: Colors.white,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            _covers[i],
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w800,
+                              shadows: [
+                                Shadow(color: Color(0x55000000), blurRadius: 4),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (selected)
+                      Positioned(
+                        top: 6,
+                        right: 6,
+                        child: Container(
+                          width: 19,
+                          height: 19,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: LinearGradient(colors: grad),
+                            border: Border.all(color: Colors.white, width: 1.5),
+                          ),
+                          child: const Icon(
+                            Icons.check_rounded,
+                            size: 12,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+                child: Text(
+                  selected ? '${_coverSubtitles[i]} · 当前' : _coverSubtitles[i],
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: selected ? accent : p.textSecondary,
+                    fontSize: 11.5,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _tabPill(
+    BuildContext c, {
+    required int index,
+    required IconData icon,
+    required String label,
+  }) {
+    final p = _p(c);
+    final grad = _sqActionGradient(c);
+    final active = tab == index;
+    return Expanded(
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () {
+            _unfocus();
+            setState(() => tab = index);
+          },
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 170),
+            height: 36,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              gradient: active
+                  ? LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: grad,
+                    )
+                  : null,
+              boxShadow: [
+                if (active)
+                  BoxShadow(
+                    color: grad.first.withValues(alpha: 0.28),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
+              ],
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  icon,
+                  size: 15,
+                  color: active ? Colors.white : p.textSecondary,
+                ),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: active ? Colors.white : p.textSecondary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext c) {
     final p = _p(c);
+    final accent = _sqAccentFg(c);
     final grad = _sqActionGradient(c);
     final xp = (a['xp'] as int? ?? 0);
     final next = const [10, 40, 120, 300, 800].where((x) => x > xp).firstOrNull;
     final progress = next == null ? 1.0 : (xp / next).clamp(0.0, 1.0);
+    final kbdOpen = MediaQuery.viewInsetsOf(c).bottom > 80;
+    final compactPreview = kbdOpen && MediaQuery.sizeOf(c).height < 700;
+
     return _SquarePulseScope(
-      child: JadeGlassPageScaffold(
-        title: '装扮主页',
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 40),
-          children: [
-            JadeGlassCard(
-              radius: 22,
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _banner(c, a),
-                  const SizedBox(height: 14),
-                  Text(
-                    '主页封面风格',
-                    style: TextStyle(
-                      color: p.textSecondary,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  _sqCoverSelector(
-                    c,
-                    selected: (a['cover'] as int? ?? 0).clamp(
-                      0,
-                      _covers.length - 1,
-                    ),
-                    onSelect: (i) => setState(() => a['cover'] = i),
-                  ),
-                  const SizedBox(height: 14),
-                  _sqGlassBox(
-                    c,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    child: TextFormField(
-                      initialValue: a['bio'] ?? '',
-                      maxLength: 90,
-                      minLines: 2,
-                      maxLines: 4,
-                      style: TextStyle(color: p.textPrimary, height: 1.5),
-                      decoration: InputDecoration(
-                        labelText: '公开简介',
-                        labelStyle: TextStyle(color: p.textSecondary),
-                        hintText: '向来访的朋友介绍自己',
-                        border: InputBorder.none,
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: _unfocus,
+        child: JadeGlassPageScaffold(
+          title: '装扮主页',
+          body: Column(
+            children: [
+              // Pinned top live preview + 2-tab segmented switcher
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+                child: Column(
+                  children: [
+                    if (!compactPreview) ...[
+                      _pinnedPreview(c),
+                      const SizedBox(height: 10),
+                    ],
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(16),
+                        color: _sqFrostedFill(c),
+                        border: Border.all(color: _sqFrostedBorder(c)),
                       ),
-                      onChanged: (v) => a['bio'] = v.trim(),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    activeThumbColor: grad.first,
-                    title: Text(
-                      '展示套装特效',
-                      style: TextStyle(
-                        color: p.textPrimary,
-                        fontWeight: FontWeight.w700,
+                      child: Row(
+                        children: [
+                          _tabPill(
+                            c,
+                            index: 0,
+                            icon: Icons.palette_rounded,
+                            label: '封面与特效',
+                          ),
+                          const SizedBox(width: 6),
+                          _tabPill(
+                            c,
+                            index: 1,
+                            icon: Icons.edit_note_rounded,
+                            label: '简介与成长',
+                          ),
+                        ],
                       ),
                     ),
-                    subtitle: Text(
-                      '在主页、帖子和评论中展示当前装扮',
-                      style: TextStyle(color: p.textSecondary, fontSize: 12.5),
-                    ),
-                    value: a['fx'] != false,
-                    onChanged: (v) => setState(() => a['fx'] = v),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 14),
-            JadeGlassCard(
-              radius: 22,
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _signature(c, a),
-                  const SizedBox(height: 12),
-                  _sqProgressBar(c, progress),
-                  const SizedBox(height: 8),
-                  Text(
-                    next == null ? '$xp 成长值 · 已达到最高等级' : '$xp / $next 成长值',
-                    style: TextStyle(
-                      color: p.textPrimary,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13.5,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    '每篇已公开的原创帖积 3 点，最多计 50 篇。每位给原创帖点赞的其他用户积 5 点，按人去重。根据当前有效内容和点赞重新计算。',
-                    style: TextStyle(
-                      color: p.textSecondary,
-                      fontSize: 12.5,
-                      height: 1.5,
-                    ),
-                  ),
-                ],
+
+              // Scrollable tab workspace (dismiss keyboard on drag)
+              Expanded(
+                child: ListView(
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 18),
+                  children: [
+                    if (tab == 0) ...[
+                      JadeGlassCard(
+                        radius: 22,
+                        padding: const EdgeInsets.all(13),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            LayoutBuilder(
+                              builder: (_, box) {
+                                final cols = box.maxWidth < 260 ? 1 : 2;
+                                final w = (box.maxWidth - (cols - 1) * 9) / cols;
+                                return Wrap(
+                                  spacing: 9,
+                                  runSpacing: 9,
+                                  children: [
+                                    for (var i = 0; i < _covers.length; i++)
+                                      SizedBox(
+                                        width: w,
+                                        child: _coverBigCard(c, i),
+                                      ),
+                                  ],
+                                );
+                              },
+                            ),
+                            const SizedBox(height: 12),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(16),
+                                color: _sqFrostedFill(c),
+                                border: Border.all(color: _sqFrostedBorder(c)),
+                              ),
+                              child: Row(
+                                children: [
+                                  _sqGlowSquircle(
+                                    icon: Icons.auto_awesome_rounded,
+                                    tint: grad.first,
+                                    tintEnd: grad.last,
+                                    size: 32,
+                                    iconSize: 16,
+                                    radius: 10,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '展示套装特效',
+                                          style: TextStyle(
+                                            color: p.textPrimary,
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                        Text(
+                                          '在主页、帖子和评论中展示当前装扮',
+                                          style: TextStyle(
+                                            color: p.textSecondary,
+                                            fontSize: 11.5,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Switch(
+                                    activeThumbColor: grad.first,
+                                    value: a['fx'] != false,
+                                    onChanged: (v) {
+                                      _unfocus();
+                                      setState(() => a['fx'] = v);
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ] else ...[
+                      JadeGlassCard(
+                        radius: 22,
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.edit_rounded,
+                                  size: 16,
+                                  color: accent,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    '公开简介',
+                                    style: TextStyle(
+                                      color: p.textPrimary,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  '${bioCtrl.text.length}/90',
+                                  style: TextStyle(
+                                    color: p.textSecondary,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 9),
+                            _sqGlassBox(
+                              c,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
+                              child: TextFormField(
+                                controller: bioCtrl,
+                                maxLength: 90,
+                                minLines: 3,
+                                maxLines: 5,
+                                onTapOutside: (_) => _unfocus(),
+                                style: TextStyle(
+                                  color: p.textPrimary,
+                                  height: 1.5,
+                                  fontSize: 14,
+                                ),
+                                decoration: InputDecoration(
+                                  hintText: '向来访的朋友介绍自己',
+                                  hintStyle: TextStyle(color: p.textSecondary),
+                                  counterText: '',
+                                  border: InputBorder.none,
+                                  isDense: true,
+                                ),
+                                onChanged: (v) =>
+                                    setState(() => a['bio'] = v.trim()),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              '提示：点击页面空白处或轻滑列表即可收起键盘',
+                              style: TextStyle(
+                                color: p.textSecondary,
+                                fontSize: 11.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      JadeGlassCard(
+                        radius: 22,
+                        padding: const EdgeInsets.all(15),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                _sqGlowSquircle(
+                                  icon: Icons.star_rounded,
+                                  tint: const Color(0xFFF59E0B),
+                                  tintEnd: const Color(0xFFEC4899),
+                                  size: 34,
+                                  iconSize: 17,
+                                  radius: 11,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      _signature(c, a),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        next == null
+                                            ? '$xp 成长值 · 已达到最高等级'
+                                            : '$xp / $next 成长值',
+                                        style: TextStyle(
+                                          color: p.textPrimary,
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 11),
+                            _sqProgressBar(c, progress),
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              children: [
+                                _sqBadge(
+                                  c,
+                                  '公开原创帖 +3/篇',
+                                  color: accent,
+                                ),
+                                _sqBadge(
+                                  c,
+                                  '他人点赞 +5/人',
+                                  color: const Color(0xFFEC4899),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              '每篇已公开的原创帖积 3 点，最多计 50 篇。每位给原创帖点赞的其他用户积 5 点，按人去重。根据当前有效内容和点赞重新计算。',
+                              style: TextStyle(
+                                color: p.textSecondary,
+                                fontSize: 12,
+                                height: 1.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(height: 16),
-            JadePrimaryButton(
-              gradientColors: grad,
-              loading: saving,
-              onPressed: saving
-                  ? null
-                  : () async {
-                      setState(() => saving = true);
-                      final ok = await _do(c, 'profile', {
-                        'bio': a['bio'] ?? '',
-                        'cover': a['cover'] ?? 0,
-                        'fx': a['fx'] != false,
-                      });
-                      if (!c.mounted) return;
-                      if (ok) {
-                        Navigator.pop(c, true);
-                      } else {
-                        setState(() => saving = false);
-                      }
-                    },
-              child: const Text('保存主页'),
-            ),
-          ],
+
+              // Sticky bottom action bar
+              SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+                  child: Row(
+                    children: [
+                      Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(15),
+                          onTap: saving ? null : _reset,
+                          child: Container(
+                            height: 44,
+                            padding: const EdgeInsets.symmetric(horizontal: 18),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(15),
+                              color: _sqFrostedFill(c),
+                              border: Border.all(color: _sqFrostedBorder(c)),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              '重置',
+                              style: TextStyle(
+                                color: p.textPrimary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: JadePrimaryButton(
+                          gradientColors: grad,
+                          height: 44,
+                          borderRadius: 15,
+                          loading: saving,
+                          onPressed: saving
+                              ? null
+                              : () async {
+                                  _unfocus();
+                                  setState(() => saving = true);
+                                  final ok = await _do(c, 'profile', {
+                                    'bio': bioCtrl.text.trim(),
+                                    'cover': a['cover'] ?? 0,
+                                    'fx': a['fx'] != false,
+                                  });
+                                  if (!c.mounted) return;
+                                  if (ok) {
+                                    Navigator.pop(c, true);
+                                  } else {
+                                    setState(() => saving = false);
+                                  }
+                                },
+                          child: const Text('保存主页'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

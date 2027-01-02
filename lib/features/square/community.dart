@@ -1,194 +1,441 @@
 part of 'square.dart';
 
+/// Scheme B: Full-bleed edge-to-edge wallpaper author profile header with intact
+/// avatar inside the lower wallpaper, delicate frosted top-right dress-up/follow
+/// pill, and a rounded frosted glass body sliding cleanly underneath.
 class _Profile extends StatelessWidget {
   const _Profile(this.a, this.reload);
   final Sq a;
   final VoidCallback reload;
+
+  Widget _onDarkPill(
+    String text, {
+    IconData? icon,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(999),
+        color: Colors.white.withValues(alpha: 0.20),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.34)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 11.5, color: Colors.white),
+            const SizedBox(width: 4),
+          ],
+          Text(
+            text,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _frostedCircleAction({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onPressed,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onPressed,
+          child: Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Colors.black.withValues(alpha: 0.26),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.34)),
+            ),
+            child: Icon(icon, size: 18, color: Colors.white),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext c) {
     final u = a['user'];
     final p = _p(c);
     final suiteId = _authorSuiteId(a);
-    final accent = _sqAccentFg(c);
     final grad = _sqActionGradient(c);
+    final lv = (a['level'] as int? ?? 1).clamp(1, 6);
+    final official = (a['official'] ?? '').toString();
+    final verified = (a['verified'] ?? '').toString();
+    final bio = (a['bio'] ?? '').toString().trim();
+    final topPad = MediaQuery.paddingOf(c).top;
+    final postsCount = a['posts'] as int? ?? 0;
+
     final statEntries = const [
       ('following', '关注'),
       ('fans', '粉丝'),
       ('posts', '帖子'),
       ('likes', '获赞'),
     ];
-    return _SuiteCardShell(
-      suiteId: suiteId,
-      seed: u.hashCode,
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 15),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _banner(c, a),
-          const SizedBox(height: 10),
-          Center(
-            child: suiteId > 0
-                ? FriendSuiteNameText(
-                    name: a['name'].toString(),
-                    suiteId: suiteId,
-                    isDark: p.isDark,
-                    fontSize: 20,
-                  )
-                : Text(
-                    a['name'].toString(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: p.textPrimary,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-          ),
-          const SizedBox(height: 3),
-          Center(
-            child: Text(
-              '@$u',
-              style: TextStyle(color: p.textSecondary, fontSize: 12.5),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Center(child: _signature(c, a)),
-          if ((a['verified'] ?? '') != '')
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Center(
-                child: _sqBadge(c, '✓ ${a['verified']}', color: accent),
-              ),
-            ),
-          if ((a['bio'] ?? '') != '')
-            Padding(
-              padding: const EdgeInsets.only(top: 8, bottom: 2),
-              child: Text(
-                a['bio'].toString(),
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: p.textPrimary.withValues(alpha: 0.90),
-                  fontSize: 13.5,
-                  height: 1.5,
-                ),
-              ),
-            ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(16),
-              color: _sqFrostedFill(c),
-              border: Border.all(color: _sqFrostedBorder(c)),
-            ),
-            child: Row(
-              children: [
-                for (var i = 0; i < statEntries.length; i++) ...[
-                  if (i > 0)
-                    Container(width: 1, height: 24, color: p.divider),
-                  Expanded(
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(12),
-                      onTap: statEntries[i].$1 == 'following' ||
-                              statEntries[i].$1 == 'fans'
-                          ? () => _open(c, _People(statEntries[i].$1, u))
-                          : null,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 2),
-                        child: Column(
-                          children: [
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                '${a[statEntries[i].$1] ?? 0}',
-                                style: TextStyle(
-                                  color: p.textPrimary,
-                                  fontSize: 16.5,
-                                  fontWeight: FontWeight.w900,
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // 1. Edge-to-edge full-bleed wallpaper hero + rounded sheet top seam
+        Stack(
+          children: [
+            _authorWallpaperBox(
+              c,
+              a,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(16, topPad + 8, 16, 40),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Floating translucent top nav row
+                    Row(
+                      children: [
+                        _frostedCircleAction(
+                          icon: Icons.arrow_back_ios_new_rounded,
+                          tooltip: '返回',
+                          onPressed: () => Navigator.pop(c),
+                        ),
+                        const Spacer(),
+                        if (u == _me)
+                          Material(
+                            color: Colors.transparent,
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(999),
+                              onTap: () async {
+                                if (await _open<bool>(c, _EditProfile(a)) ==
+                                        true &&
+                                    c.mounted) {
+                                  reload();
+                                }
+                              },
+                              child: Container(
+                                height: 32,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 13,
+                                ),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(999),
+                                  color: Colors.white.withValues(alpha: 0.22),
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.44),
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                        alpha: 0.14,
+                                      ),
+                                      blurRadius: 12,
+                                      offset: const Offset(0, 3),
+                                    ),
+                                  ],
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.auto_awesome_rounded,
+                                      size: 13.5,
+                                      color: Colors.white,
+                                    ),
+                                    SizedBox(width: 5),
+                                    Text(
+                                      '装扮主页',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              statEntries[i].$2,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: p.textSecondary,
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                          )
+                        else ...[
+                          _followButton(c, a, reload),
+                          const SizedBox(width: 8),
+                          _frostedCircleAction(
+                            icon: Icons.more_horiz_rounded,
+                            tooltip: '更多操作',
+                            onPressed: () async {
+                              final action = await _menu(
+                                c,
+                                a['name'].toString(),
+                                ['举报', '屏蔽'],
+                              );
+                              if (!c.mounted || action == null) return;
+                              if (action == '举报') {
+                                await _report(c, user: u);
+                              } else if (action == '屏蔽') {
+                                if (await _prompt(
+                                          c,
+                                          '屏蔽该作者并取消双方关注？',
+                                          danger: true,
+                                        ) !=
+                                        null &&
+                                    c.mounted &&
+                                    await _edge(c, 'block', u) &&
+                                    c.mounted) {
+                                  Navigator.pop(c);
+                                }
+                              }
+                            },
+                          ),
+                        ],
+                      ],
                     ),
+                    const SizedBox(height: 18),
+                    // Intact avatar + identity cleanly inside wallpaper (never sliced)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(3),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Colors.white.withValues(alpha: 0.24),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.56),
+                              width: 1.5,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.24),
+                                blurRadius: 16,
+                                offset: const Offset(0, 5),
+                              ),
+                            ],
+                          ),
+                          child: _avatar(c, a, size: 68),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                a['name'].toString(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 21,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 0.2,
+                                  shadows: [
+                                    Shadow(
+                                      color: Color(0x48000000),
+                                      blurRadius: 10,
+                                      offset: Offset(0, 2),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '@$u',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.84),
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 5,
+                                children: [
+                                  _onDarkPill('Lv.$lv · ${_levels[lv - 1]}'),
+                                  if (suiteId > 0)
+                                    _onDarkPill(
+                                      friendSuiteDisplayName(suiteId),
+                                      icon: friendSuiteMotifIcon(
+                                        ShopSkin.suiteSpec(
+                                          suiteId,
+                                        ).ambientMotif,
+                                      ),
+                                    ),
+                                  if (official.isNotEmpty)
+                                    _onDarkPill(
+                                      '官方 · $official',
+                                      icon: Icons.verified_rounded,
+                                    ),
+                                  if (verified.isNotEmpty)
+                                    _onDarkPill(
+                                      verified,
+                                      icon: Icons.check_circle_rounded,
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            // Rounded glass sheet top cap overlapping bottom edge of wallpaper
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: 20,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: p.pageBg.withValues(alpha: p.isDark ? 0.94 : 0.90),
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(26),
                   ),
-                ],
+                ),
+              ),
+            ),
+          ],
+        ),
+
+        // 2. Bio + 4-column stats + posts section header inside rounded sheet
+        Container(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              stops: const [0.0, 0.78, 1.0],
+              colors: [
+                p.pageBg.withValues(alpha: p.isDark ? 0.94 : 0.90),
+                p.pageBg.withValues(alpha: p.isDark ? 0.76 : 0.68),
+                p.pageBg.withValues(alpha: 0.0),
               ],
             ),
           ),
-          const SizedBox(height: 12),
-          if (u == _me)
-            JadePrimaryButton(
-              gradientColors: grad,
-              height: 44,
-              borderRadius: 14,
-              onPressed: () async {
-                if (await _open<bool>(c, _EditProfile(a)) == true &&
-                    c.mounted) {
-                  reload();
-                }
-              },
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
+          padding: const EdgeInsets.fromLTRB(16, 2, 16, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (bio.isNotEmpty) ...[
+                Text(
+                  bio,
+                  style: TextStyle(
+                    color: p.textPrimary.withValues(alpha: 0.90),
+                    fontSize: 13.5,
+                    height: 1.5,
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  vertical: 11,
+                  horizontal: 4,
+                ),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(18),
+                  color: p.isDark
+                      ? p.glassCardBg.withValues(alpha: 0.85)
+                      : Colors.white.withValues(alpha: 0.78),
+                  border: Border.all(color: _sqFrostedBorder(c)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: p.glassShadow.withValues(alpha: 0.45),
+                      blurRadius: 14,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    for (var i = 0; i < statEntries.length; i++) ...[
+                      if (i > 0)
+                        Container(width: 1, height: 24, color: p.divider),
+                      Expanded(
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(12),
+                          onTap:
+                              statEntries[i].$1 == 'following' ||
+                                  statEntries[i].$1 == 'fans'
+                              ? () => _open(c, _People(statEntries[i].$1, u))
+                              : null,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 2),
+                            child: Column(
+                              children: [
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    '${a[statEntries[i].$1] ?? 0}',
+                                    style: TextStyle(
+                                      color: p.textPrimary,
+                                      fontSize: 16.5,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  statEntries[i].$2,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: p.textSecondary,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
                 children: [
-                  Icon(Icons.tune_rounded, size: 17),
-                  SizedBox(width: 6),
-                  Text('装扮主页'),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '全部帖子 · $postsCount',
+                        style: TextStyle(
+                          color: p.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Container(
+                        width: 34,
+                        height: 3,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(99),
+                          gradient: LinearGradient(colors: grad),
+                        ),
+                      ),
+                    ],
+                  ),
                 ],
               ),
-            )
-          else
-            Row(
-              children: [
-                Expanded(
-                  child: _followButton(c, a, reload, expand: true),
-                ),
-                const SizedBox(width: 10),
-                JadeGlassCircleButton(
-                  icon: Icons.more_horiz_rounded,
-                  size: 42,
-                  iconSize: 20,
-                  tooltip: '更多操作',
-                  onPressed: () async {
-                    final action = await _menu(c, a['name'].toString(), [
-                      '举报',
-                      '屏蔽',
-                    ]);
-                    if (!c.mounted || action == null) return;
-                    if (action == '举报') {
-                      await _report(c, user: u);
-                    } else if (action == '屏蔽') {
-                      if (await _prompt(
-                                c,
-                                '屏蔽该作者并取消双方关注？',
-                                danger: true,
-                              ) !=
-                              null &&
-                          c.mounted &&
-                          await _edge(c, 'block', u) &&
-                          c.mounted) {
-                        Navigator.pop(c);
-                      }
-                    }
-                  },
-                ),
-              ],
-            ),
-        ],
-      ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
