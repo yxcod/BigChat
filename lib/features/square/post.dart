@@ -1541,15 +1541,69 @@ class _DetailState extends State<_Detail> {
 
   Future<void> menu(Sq x) async {
     final author = post!['author']['user'] == _me;
-    final cmd = await _menu(context, '评论选项', [
-      '举报评论',
-      '记录阅读位置',
-      if (author && post!['format'] == '提问' && x['author']['user'] != _me)
-        '采纳回答',
-      if (author) x['pinned'] == true ? '取消置顶' : '置顶',
-      if (author || x['author']['user'] == _me) '删除评论',
-    ]);
+    final mine = x['author']['user'] == _me;
+    final commentBody = (x['body'] ?? '').toString().trim();
+    final pinLabel = x['pinned'] == true ? '取消置顶' : '置顶';
+    final p = _p(context);
+
+    final cmd = await _showSqActionSheet(
+      context,
+      title: '评论选项',
+      quick: [
+        const _SqSheetAction(
+          id: '记录阅读位置',
+          label: '记录阅读位置',
+          icon: Icons.bookmark_added_rounded,
+          tint: Color(0xFF0EA5E9),
+        ),
+        if (commentBody.isNotEmpty)
+          const _SqSheetAction(
+            id: '复制评论',
+            label: '复制评论',
+            icon: Icons.copy_rounded,
+            tint: Color(0xFF8B5CF6),
+          ),
+        if (author && post!['format'] == '提问' && !mine)
+          const _SqSheetAction(
+            id: '采纳回答',
+            label: '采纳回答',
+            icon: Icons.verified_rounded,
+            tint: Color(0xFF10B981),
+          ),
+        if (author)
+          _SqSheetAction(
+            id: pinLabel,
+            label: pinLabel,
+            icon: Icons.push_pin_rounded,
+            tint: const Color(0xFFF59E0B),
+          ),
+      ],
+      rows: [
+        if (!mine)
+          const _SqSheetAction(
+            id: '举报评论',
+            label: '举报评论',
+            subtitle: '反馈违规或不当内容',
+            icon: Icons.flag_rounded,
+            tint: Color(0xFFF97316),
+          ),
+        if (author || mine)
+          _SqSheetAction(
+            id: '删除评论',
+            label: '删除评论',
+            subtitle: '删除后该评论将不可恢复',
+            icon: Icons.delete_outline_rounded,
+            tint: p.dangerFg,
+            danger: true,
+          ),
+      ],
+    );
     if (cmd == null || !mounted) return;
+    if (cmd == '复制评论') {
+      await Clipboard.setData(ClipboardData(text: commentBody));
+      if (mounted) _toast(context, '已复制评论内容');
+      return;
+    }
     if (cmd == '采纳回答' || cmd == '记录阅读位置') {
       if (await _do(context, 'thread', {
             'kind': cmd == '采纳回答' ? 'best' : 'read',
@@ -1794,6 +1848,7 @@ class _DetailState extends State<_Detail> {
                                           width: 30,
                                           height: 30,
                                           child: IconButton(
+                                            tooltip: '评论选项',
                                             padding: EdgeInsets.zero,
                                             onPressed: () => menu(x),
                                             icon: Icon(
