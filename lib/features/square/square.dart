@@ -459,70 +459,85 @@ class _SquareState extends State<SquarePage> {
     final p = _p(c);
     final skin = ShopSkin.of(c);
     final accent = _sqAccentFg(c);
+    final grad = _sqActionGradient(c);
+    final channels = <(String, String, IconData, Color)>[
+      ('following', '关注', Icons.favorite_rounded, const Color(0xFFEC4899)),
+      ('recommend', '推荐', Icons.auto_awesome_rounded, accent),
+      (
+        'hot',
+        '热门',
+        Icons.local_fire_department_rounded,
+        const Color(0xFFF97316),
+      ),
+      ('hubs', '星圈', Icons.hub_rounded, const Color(0xFF8B5CF6)),
+      ('city', '同城', Icons.location_on_rounded, const Color(0xFF0EA5E9)),
+    ];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.only(top: 4, bottom: 8),
+          padding: const EdgeInsets.only(top: 5, bottom: 10),
           child: Row(
             children: [
-              Expanded(
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: skin.suite > 0
-                          ? FriendSuiteNameText(
-                              name: '星广场',
-                              suiteId: skin.suite,
-                              isDark: p.isDark,
-                              fontSize: 25,
-                            )
-                          : Text(
-                              '星广场',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: p.textPrimary,
-                                fontSize: 25,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 0.4,
-                              ),
-                            ),
-                    ),
-                    if (skin.suite > 0) ...[
-                      const SizedBox(width: 7),
-                      Icon(
-                        friendSuiteMotifIcon(skin.spec.ambientMotif),
-                        size: 16,
-                        color: accent,
-                      ),
-                    ],
-                  ],
-                ),
+              _sqGlowSquircle(
+                icon: skin.suite > 0
+                    ? friendSuiteMotifIcon(skin.spec.ambientMotif)
+                    : Icons.auto_awesome_rounded,
+                tint: grad.first,
+                tintEnd: grad.last,
+                size: 30,
+                iconSize: 16.5,
+                radius: 10,
               ),
-              JadeGlassCircleButton(
+              const SizedBox(width: 9),
+              Expanded(
+                child: skin.suite > 0
+                    ? FriendSuiteNameText(
+                        name: '星广场',
+                        suiteId: skin.suite,
+                        isDark: p.isDark,
+                        fontSize: 26,
+                      )
+                    : Text(
+                        '星广场',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: p.textPrimary,
+                          fontSize: 26,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.4,
+                        ),
+                      ),
+              ),
+              const SizedBox(width: 6),
+              _sqHeaderAction(
+                c,
                 icon: Icons.search_rounded,
                 tooltip: '搜索',
+                iconTint: const Color(0xFF0EA5E9),
                 onPressed: search,
               ),
               const SizedBox(width: 8),
               ValueListenableBuilder(
                 valueListenable: squareUnread,
-                builder: (_, n, _) => Badge.count(
-                  count: n,
-                  isLabelVisible: n > 0,
-                  offset: const Offset(-2, 2),
-                  child: JadeGlassCircleButton(
-                    icon: Icons.notifications_none_rounded,
-                    tooltip: '消息中心',
-                    onPressed: () => visit(const SquareInbox()),
-                  ),
+                builder: (_, n, _) => _sqHeaderAction(
+                  c,
+                  icon: Icons.notifications_rounded,
+                  tooltip: '消息中心',
+                  iconTint: const Color(0xFFF97316),
+                  badgeCount: n,
+                  onPressed: () => visit(const SquareInbox()),
                 ),
               ),
               const SizedBox(width: 8),
-              JadeGlassCircleButton(
-                icon: Icons.person_outline_rounded,
+              _sqHeaderAction(
+                c,
+                icon: Icons.person_rounded,
                 tooltip: '我的广场',
+                iconTint: accent,
+                accentRing: true,
                 onPressed: init.isEmpty ? null : options,
               ),
             ],
@@ -530,26 +545,21 @@ class _SquareState extends State<SquarePage> {
         ),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.only(bottom: 10),
           child: Row(
             children: [
-              for (final e in const {
-                'following': '关注',
-                'recommend': '推荐',
-                'hot': '热门',
-                'hubs': '星圈',
-                'city': '同城',
-              }.entries)
+              for (final ch in channels)
                 Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: _chip(
+                  padding: const EdgeInsets.only(right: 9),
+                  child: _sqChannelTab(
                     c,
-                    e.value,
-                    () => e.key == 'hubs'
+                    label: ch.$2,
+                    icon: ch.$3,
+                    tint: ch.$4,
+                    active: channel == ch.$1,
+                    onTap: () => ch.$1 == 'hubs'
                         ? visit(const HubDirectory())
-                        : switchTab(e.key),
-                    active: channel == e.key,
-                    icon: e.key == 'hubs' ? Icons.hub_rounded : null,
+                        : switchTab(ch.$1),
                   ),
                 ),
             ],
