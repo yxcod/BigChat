@@ -245,219 +245,320 @@ class _PostState extends State<_Post> {
         foregroundColor: active ? p.accentIcon : p.textSecondary,
       ),
       onPressed: onTap,
-      icon: Icon(icon, size: 19),
+      icon: AnimatedSwitcher(
+        duration: MediaQuery.disableAnimationsOf(c)
+            ? Duration.zero
+            : const Duration(milliseconds: 380),
+        transitionBuilder: (child, anim) {
+          final core = ScaleTransition(
+            scale: anim.drive(CurveTween(curve: Curves.easeOutBack)),
+            child: child,
+          );
+          if (child.key != const ValueKey(Icons.favorite)) return core;
+          return AnimatedBuilder(
+            animation: anim,
+            child: core,
+            builder: (context, heart) {
+              final t = anim.value;
+              if (t >= 1 || anim.status == AnimationStatus.reverse) {
+                return heart!;
+              }
+              return Stack(
+                alignment: Alignment.center,
+                clipBehavior: Clip.none,
+                children: [
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: p.accentIcon.withValues(alpha: .42 * (1 - t)),
+                          blurRadius: 10,
+                          spreadRadius: 6 * t,
+                        ),
+                      ],
+                    ),
+                    child: heart,
+                  ),
+                  for (int j = 0; j < 5; j++)
+                    Transform.translate(
+                      offset: Offset.fromDirection(
+                        j * 2 * pi / 5 - .65,
+                        7 + 17 * t,
+                      ),
+                      child: Icon(
+                        Icons.auto_awesome,
+                        size: 9,
+                        color: p.accentIcon.withValues(alpha: 1 - t * t),
+                      ),
+                    ),
+                ],
+              );
+            },
+          );
+        },
+        child: Icon(icon, key: ValueKey(icon), size: 19),
+      ),
       label: Text(name),
     );
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
-      child: JadeGlassCard(
-        padding: const EdgeInsets.fromLTRB(15, 14, 15, 5),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: InkWell(
-                    onTap: () => go(
-                      SquarePage(
-                        title: '作者主页',
-                        user: a['user'],
-                        channel: 'author',
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(20),
+          border: _style(a, 'palette') == 0
+              ? null
+              : Border.all(
+                  color: ShopSkin.suiteSpec(
+                    _style(a, 'palette'),
+                  ).highlight.withValues(alpha: .6),
+                  width: 2,
+                ),
+        ),
+        position: DecorationPosition.foreground,
+        child: JadeGlassCard(
+          padding: const EdgeInsets.fromLTRB(15, 14, 15, 5),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => go(
+                        SquarePage(
+                          title: '作者主页',
+                          user: a['user'],
+                          channel: 'author',
+                        ),
                       ),
-                    ),
-                    child: Row(
-                      children: [
-                        _avatar(c, a),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                a['name'],
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: p.textPrimary,
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 16,
-                                ),
-                              ),
-                              if (a['verified'] != '')
+                      child: Row(
+                        children: [
+                          _avatar(c, a),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
                                 Text(
-                                  '✓ ${a['verified']}',
+                                  a['name'],
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    color: p.accentIcon,
+                                    color: p.textPrimary,
+                                    shadows: _style(a, 'palette') == 0
+                                        ? null
+                                        : [
+                                            Shadow(
+                                              color:
+                                                  ShopSkin.suiteSpec(
+                                                    _style(a, 'palette'),
+                                                  ).highlight.withValues(
+                                                    alpha: .55,
+                                                  ),
+                                              blurRadius: 6,
+                                            ),
+                                          ],
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 16,
+                                  ),
+                                ),
+                                _signature(c, a),
+                                if (a['verified'] != '')
+                                  Text(
+                                    '✓ ${a['verified']}',
+                                    style: TextStyle(
+                                      color: p.accentIcon,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                Text(
+                                  d['category'],
+                                  style: TextStyle(
+                                    color: p.textSecondary,
                                     fontSize: 12,
                                   ),
                                 ),
-                              Text(
-                                d['category'],
-                                style: TextStyle(
-                                  color: p.textSecondary,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                if (a['user'] != _me) _followButton(c, a, widget.refresh),
-                IconButton(
-                  onPressed: more,
-                  icon: Icon(Icons.more_horiz, color: p.textSecondary),
-                  tooltip: '帖子选项',
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            InkWell(
-              onTap: widget.detail ? null : detail,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (d['featured'] == true || d['pinned'] == true)
-                    Text(
-                      d['pinned'] == true ? '置顶' : '推荐精选',
-                      style: TextStyle(
-                        color: p.accentIcon,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  if (d['body'] != '')
-                    Text(
-                      d['body'],
-                      maxLines: widget.detail ? null : 6,
-                      overflow: widget.detail ? null : TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: p.textPrimary,
-                        fontSize: 16,
-                        height: 1.6,
-                      ),
-                    ),
-                  if ((d['mentions'] as List? ?? []).isNotEmpty)
-                    Text(
-                      [for (final u in d['mentions']) '@$u'].join(' '),
-                      style: TextStyle(color: p.accentIcon),
-                    ),
+                  if (a['user'] != _me) _followButton(c, a, widget.refresh),
+                  IconButton(
+                    onPressed: more,
+                    icon: Icon(Icons.more_horiz, color: p.textSecondary),
+                    tooltip: '帖子选项',
+                  ),
                 ],
               ),
-            ),
-            if ((d['tags'] as List? ?? []).isNotEmpty)
+              const SizedBox(height: 10),
+              InkWell(
+                onTap: widget.detail ? null : detail,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (d['featured'] == true || d['pinned'] == true)
+                      Text(
+                        d['pinned'] == true ? '置顶' : '推荐精选',
+                        style: TextStyle(
+                          color: p.accentIcon,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    if (d['body'] != '')
+                      Text(
+                        d['body'],
+                        maxLines: widget.detail ? null : 6,
+                        overflow: widget.detail ? null : TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: p.textPrimary,
+                          fontSize: 16,
+                          height: 1.6,
+                        ),
+                      ),
+                    if ((d['mentions'] as List? ?? []).isNotEmpty)
+                      Text(
+                        [for (final u in d['mentions']) '@$u'].join(' '),
+                        style: TextStyle(color: p.accentIcon),
+                      ),
+                  ],
+                ),
+              ),
+              if ((d['tags'] as List? ?? []).isNotEmpty)
+                Wrap(
+                  spacing: 10,
+                  children: [
+                    for (final t in d['tags'])
+                      InkWell(
+                        onTap: () => go(
+                          SquarePage(title: '#$t', tag: t, channel: 'topic'),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 7),
+                          child: Text(
+                            '#$t',
+                            style: TextStyle(
+                              color: p.accentIcon,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              if (d['run'] != null) _RunCard(d['run']),
+              _media(d),
+              if (d['source'] != null)
+                ListTile(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  tileColor: p.softChipBg,
+                  title: Text(
+                    original == null
+                        ? '原帖暂不可见'
+                        : '@${original['author']['name']}',
+                  ),
+                  subtitle: original == null
+                      ? null
+                      : Text(
+                          original['run'] != null
+                              ? '消灭 BUG · ${original['run']['score']} 分'
+                              : original['body'],
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                  onTap: original == null
+                      ? null
+                      : () => go(_Detail(d['source'])),
+                ),
+              if (d['options'] != null) poll(c),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 9),
+                child: Text(
+                  [
+                    _time(d['stamp']),
+                    if (d['city'] != '') d['city'],
+                    if (d['private'] == true) '仅关注者',
+                    if (d['edited'] == true) '已编辑',
+                  ].join(' · '),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: p.textSecondary,
+                    height: 1.5,
+                  ),
+                ),
+              ),
+              if (a['user'] != _me)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    icon: Image.asset(
+                      'assets/images/points/star_shell.png',
+                      width: 20,
+                      height: 20,
+                    ),
+                    label: const Text('打赏'),
+                    onPressed: () => _tip(c, d),
+                  ),
+                ),
+              Divider(height: 1, color: p.divider),
               Wrap(
-                spacing: 10,
+                alignment: WrapAlignment.spaceBetween,
                 children: [
-                  for (final t in d['tags'])
-                    InkWell(
-                      onTap: () => go(
-                        SquarePage(title: '#$t', tag: t, channel: 'topic'),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 7),
-                        child: Text(
-                          '#$t',
-                          style: TextStyle(
-                            color: p.accentIcon,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
+                  action(
+                    Icons.repeat_rounded,
+                    d['shares'] == 0 ? '转载' : d['shares'].toString(),
+                    d['allowShare'] == true &&
+                            (d['source'] == null || original != null)
+                        ? () => go(SquareComposer(source: d))
+                        : null,
+                  ),
+                  action(
+                    Icons.chat_bubble_outline_rounded,
+                    d['comments'] == 0 ? '评论' : d['comments'].toString(),
+                    widget.detail
+                        ? () => _comment(c, d, widget.refresh)
+                        : detail,
+                  ),
+                  GestureDetector(
+                    onLongPress: () async {
+                      final v = await _menu(c, '选择回应', [
+                        '❤️ 喜欢',
+                        '😂 哈哈',
+                        '👍 赞同',
+                        '😮 惊讶',
+                        '😢 难过',
+                        '🔥 太强了',
+                      ]);
+                      if (v != null && mounted) act('like', v);
+                    },
+                    child: action(
+                      liked ? Icons.favorite : Icons.favorite_border,
+                      liked
+                          ? d['liked']
+                          : d['likes'] == 0
+                          ? '赞'
+                          : d['likes'].toString(),
+                      () => act('like', liked ? '' : '赞'),
+                      active: liked,
                     ),
+                  ),
+                  IconButton(
+                    onPressed: () => act('save', saved ? '' : '默认收藏'),
+                    tooltip: saved ? '取消收藏' : '收藏',
+                    icon: Icon(
+                      saved ? Icons.bookmark : Icons.bookmark_border,
+                      color: saved ? p.accentIcon : p.textSecondary,
+                    ),
+                  ),
                 ],
               ),
-            _media(d),
-            if (d['source'] != null)
-              ListTile(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                tileColor: p.softChipBg,
-                title: Text(
-                  original == null
-                      ? '原帖暂不可见'
-                      : '@${original['author']['name']}',
-                ),
-                subtitle: original == null
-                    ? null
-                    : Text(
-                        original['body'],
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                onTap: original == null ? null : () => go(_Detail(d['source'])),
-              ),
-            if (d['options'] != null) poll(c),
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 9),
-              child: Text(
-                [
-                  _time(d['stamp']),
-                  if (d['city'] != '') d['city'],
-                  if (d['private'] == true) '仅关注者',
-                  if (d['edited'] == true) '已编辑',
-                ].join(' · '),
-                style: TextStyle(
-                  fontSize: 12,
-                  color: p.textSecondary,
-                  height: 1.5,
-                ),
-              ),
-            ),
-            Divider(height: 1, color: p.divider),
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              children: [
-                action(
-                  Icons.repeat_rounded,
-                  d['shares'] == 0 ? '转载' : d['shares'].toString(),
-                  d['allowShare'] == true &&
-                          (d['source'] == null || original != null)
-                      ? () => go(SquareComposer(source: d))
-                      : null,
-                ),
-                action(
-                  Icons.chat_bubble_outline_rounded,
-                  d['comments'] == 0 ? '评论' : d['comments'].toString(),
-                  widget.detail ? () => _comment(c, d, widget.refresh) : detail,
-                ),
-                GestureDetector(
-                  onLongPress: () async {
-                    final v = await _menu(c, '选择回应', [
-                      '❤️ 喜欢',
-                      '😂 哈哈',
-                      '👍 赞同',
-                      '😮 惊讶',
-                      '😢 难过',
-                      '🔥 太强了',
-                    ]);
-                    if (v != null && mounted) act('like', v);
-                  },
-                  child: action(
-                    liked ? Icons.favorite : Icons.favorite_border,
-                    liked
-                        ? d['liked']
-                        : d['likes'] == 0
-                        ? '赞'
-                        : d['likes'].toString(),
-                    () => act('like', liked ? '' : '赞'),
-                    active: liked,
-                  ),
-                ),
-                IconButton(
-                  onPressed: () => act('save', saved ? '' : '默认收藏'),
-                  tooltip: saved ? '取消收藏' : '收藏',
-                  icon: Icon(
-                    saved ? Icons.bookmark : Icons.bookmark_border,
-                    color: saved ? p.accentIcon : p.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -728,11 +829,26 @@ class _DetailState extends State<_Detail> {
                                     ),
                                   ],
                                 ),
-                                Text(
-                                  "${x['to'] == null ? '' : '回复 @${x['to']}　'}${x['body']}",
-                                  style: TextStyle(
-                                    color: p.textPrimary,
-                                    height: 1.5,
+                                _signature(c, a),
+                                Container(
+                                  margin: const EdgeInsets.symmetric(
+                                    vertical: 6,
+                                  ),
+                                  padding: const EdgeInsets.all(10),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(14),
+                                    color: _style(a, 'bubble') == 0
+                                        ? p.softChipBg
+                                        : ShopSkin.suiteSpec(
+                                            _style(a, 'bubble'),
+                                          ).highlight.withValues(alpha: .14),
+                                  ),
+                                  child: Text(
+                                    "${x['to'] == null ? '' : '回复 @${x['to']}　'}${x['body']}",
+                                    style: TextStyle(
+                                      color: p.textPrimary,
+                                      height: 1.5,
+                                    ),
                                   ),
                                 ),
                                 _media(x),

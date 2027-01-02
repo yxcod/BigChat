@@ -268,13 +268,14 @@ class SquareComposer extends StatefulWidget {
   const SquareComposer({
     super.key,
     this.edit,
+    this.run,
     this.source,
     this.tag,
     this.initial,
     this.paths = const [],
     this.video = false,
   });
-  final Sq? edit, source;
+  final Sq? edit, source, run;
   final String? tag, initial;
   final List<String> paths;
   final bool video;
@@ -291,6 +292,7 @@ class _ComposerState extends State<SquareComposer> {
       mentions = TextEditingController();
   String get draft => 'square.v1.$owner.${widget.source?['id'] ?? 'new'}';
   final files = <Sq>[];
+  late Sq? run = widget.run ?? widget.edit?['run'];
   String category = '';
   List<String> categories = [];
   int limit = 9, hours = 24;
@@ -325,7 +327,10 @@ class _ComposerState extends State<SquareComposer> {
     followers = d['private'] == true;
     share = d['allowShare'] != false;
     comments = d['allowComment'] != false;
-    category = d['category'] ?? '';
+    category = d['category'] ?? (run != null ? '游戏' : '');
+    if (!editing && widget.run == null && widget.initial == null) {
+      run = d['draftRun'];
+    }
     files.addAll((d['media'] as List? ?? []).cast<Sq>());
     for (final path in widget.paths) {
       files.add({'path': path, 'type': widget.video ? 'video' : 'image'});
@@ -354,6 +359,7 @@ class _ComposerState extends State<SquareComposer> {
   List<String> split(String s) =>
       s.split(RegExp(r'[\s,#，@]+')).where((e) => e.isNotEmpty).toSet().toList();
   Sq data() => {
+    if (run != null && !editing) 'runAt': run!['at'],
     'body': body.text.trim(),
     'category': category,
     'tags': split(tags.text),
@@ -390,7 +396,7 @@ class _ComposerState extends State<SquareComposer> {
       unawaited(
         StorageUtil.setString(
           draft,
-          jsonEncode({...data(), 'draftNonce': nonce}),
+          jsonEncode({...data(), 'draftNonce': nonce, 'draftRun': run}),
         ),
       );
     }
@@ -446,7 +452,10 @@ class _ComposerState extends State<SquareComposer> {
       await load();
       return;
     }
-    if (body.text.trim().isEmpty && files.isEmpty && request['source'] == 0) {
+    if (body.text.trim().isEmpty &&
+        files.isEmpty &&
+        run == null &&
+        request['source'] == 0) {
       _toast(context, '请添加正文或附件');
       return;
     }
@@ -630,10 +639,22 @@ class _ComposerState extends State<SquareComposer> {
                           ],
                         ),
                       ),
+                    if (run != null) ...[
+                      _RunCard(run!, preview: true),
+                      if (!editing)
+                        TextButton(
+                          onPressed: () {
+                            setState(() => run = null);
+                            save();
+                          },
+                          child: const Text('移除战绩'),
+                        ),
+                    ],
                     Wrap(
                       spacing: 8,
                       children: [
-                        if (files.length < limit &&
+                        if (run == null &&
+                            files.length < limit &&
                             !files.any((e) => e['type'] == 'video'))
                           _chip(
                             c,
@@ -641,7 +662,29 @@ class _ComposerState extends State<SquareComposer> {
                             () => pick(false),
                             icon: Icons.photo_outlined,
                           ),
-                        if (files.isEmpty)
+                        if (!editing &&
+                            widget.source == null &&
+                            files.isEmpty &&
+                            run == null)
+                          _chip(c, '战绩', () async {
+                            try {
+                              final result = await _api('lastRun');
+                              if (!mounted || files.isNotEmpty || busy) return;
+                              setState(() {
+                                run = result['run'];
+                                if (categories.contains('游戏')) category = '游戏';
+                              });
+                              save();
+                            } catch (e) {
+                              if (mounted) {
+                                _toast(
+                                  context,
+                                  e == '内容已删除或暂不可见' ? '暂无已同步的正式战绩' : e,
+                                );
+                              }
+                            }
+                          }, icon: Icons.sports_esports_rounded),
+                        if (files.isEmpty && run == null)
                           _chip(
                             c,
                             '视频',
@@ -661,12 +704,13 @@ class _ComposerState extends State<SquareComposer> {
                           ),
                       ],
                     ),
-                    Text(
-                      files.length > 1
-                          ? '长按拖动排序 · 单张图片最多 $_imageMB MB'
-                          : '单张图片最多 $_imageMB MB · 单个视频最多 $_videoMB MB',
-                      style: TextStyle(color: p.textSecondary),
-                    ),
+                    if (run == null)
+                      Text(
+                        files.length > 1
+                            ? '长按拖动排序 · 单张图片最多 $_imageMB MB'
+                            : '单张图片最多 $_imageMB MB · 单个视频最多 $_videoMB MB',
+                        style: TextStyle(color: p.textSecondary),
+                      ),
                     if (poll && !editing) ...[
                       field(
                         options,

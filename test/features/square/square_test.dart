@@ -217,4 +217,147 @@ void main() {
       isTrue,
     );
   });
+  final run = <String, dynamic>{
+    'stage': 7,
+    'mode': 0,
+    'progress': 100,
+    'hero': 7,
+    'at': 1798792500000,
+    'score': 218600,
+    'kills': 326,
+    'seconds': 153,
+  };
+  for (int i = 0; i < 8; i++) {
+    testWidgets('第三期 $i 战绩、官方标识与打赏确认', (t) async {
+      final base = squareRequestOverride!;
+      final card = {
+        ...post,
+        'body': '终于通关了！',
+        'run': run,
+        'options': null,
+        'author': {
+          ...author,
+          'official': '游戏运营',
+          'level': 4,
+          'palette': i,
+          'frame': i,
+        },
+      };
+      squareRequestOverride = (b) async {
+        final r = await base(b);
+        if (b['op'] == 'feed') r['rows'] = [card];
+        if (b['op'] == 'tipInfo') {
+          r.addAll({
+            'balance': 300,
+            'enabled': true,
+            'cap': 2000,
+            'gifts': [
+              for (final e in {
+                '鲜花': 1,
+                '咖啡': 6,
+                '钻石': 18,
+                '火箭': 66,
+                '星球': 188,
+                '皇冠': 520,
+              }.entries)
+                {'name': e.key, 'price': e.value},
+            ],
+          });
+        }
+        return r;
+      };
+      await host(t, i, const SquarePage());
+      expect(find.text('霜璃'), findsOneWidget);
+      expect(find.textContaining('游戏运营', findRichText: true), findsOneWidget);
+      await t.ensureVisible(find.text('打赏'));
+      await t.pumpAndSettle();
+      if (capture && (i == 0 || i == 3)) {
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('/tmp/174card-$i.png'),
+        );
+      }
+      await t.tap(find.text('打赏'));
+      await t.pumpAndSettle();
+      expect(calls.any((q) => q['op'] == 'tip'), isFalse);
+      await t.ensureVisible(find.textContaining('咖啡'));
+      await t.pumpAndSettle();
+      await t.tap(find.textContaining('咖啡'));
+      await t.pumpAndSettle();
+      if (capture && i == 3) {
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('/tmp/174gift.png'),
+        );
+      }
+      await t.ensureVisible(find.text('确认送出 6 星贝'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('确认送出 6 星贝'));
+      await t.pumpAndSettle();
+      final order = calls.singleWhere((q) => q['op'] == 'tip');
+      expect(order['price'], 6);
+      expect(order['target'], 'river');
+      expect(order['gift'], 1);
+      expect(t.takeException(), isNull);
+    });
+    testWidgets('第三期 $i 主页装扮与简介', (t) async {
+      final base = squareRequestOverride!;
+      squareRequestOverride = (b) async {
+        final r = await base(b);
+        if (b['op'] == 'people') {
+          r['author'] = {
+            ...author,
+            'user': 'alice',
+            'level': 3,
+            'xp': 74,
+            'fans': 4,
+            'following': 3,
+            'posts': 5,
+            'likes': 12,
+            'bio': '记录每一次冒险',
+            'frame': i,
+            'cover': 3,
+          };
+        }
+        return r;
+      };
+      await host(
+        t,
+        i,
+        const SquarePage(title: '我的主页', user: 'alice', channel: 'author'),
+      );
+      await t.tap(find.text('装扮主页'));
+      await t.pumpAndSettle();
+      if (capture && i == 3) {
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('/tmp/174profile.png'),
+        );
+      }
+      await t.tap(find.text('星轨'));
+      await t.pumpAndSettle();
+      await t.enterText(find.byType(TextFormField), '新的故事');
+      await t.drag(find.byType(ListView).first, const Offset(0, -520));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('保存主页'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('保存主页'));
+      await t.pumpAndSettle();
+      expect(
+        calls.any(
+          (q) => q['op'] == 'profile' && q['cover'] == 2 && q['bio'] == '新的故事',
+        ),
+        isTrue,
+      );
+      expect(t.takeException(), isNull);
+    });
+  }
+  testWidgets('战绩只发送结算时间，不采信客户端分数', (t) async {
+    await host(t, 1, SquareComposer(run: run, initial: ''));
+    await t.tap(find.text('发布'));
+    await t.pumpAndSettle();
+    final req = calls.singleWhere((q) => q['op'] == 'publish');
+    expect(req['runAt'], run['at']);
+    expect(req.containsKey('run'), isFalse);
+  });
 }

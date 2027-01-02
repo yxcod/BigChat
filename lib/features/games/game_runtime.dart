@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -78,6 +79,8 @@ class GameRuntime {
   final void Function(GameData) onAction;
   final orientation = ValueNotifier<bool?>(null);
   final hunterTurning = ValueNotifier<bool>(false);
+  int _battleSequence = 0;
+  final settledRun = ValueNotifier<int?>(null);
   final hunterInBattle = ValueNotifier<bool>(false);
   Timer? _rotationTimeout;
   HttpServer? _server;
@@ -277,6 +280,7 @@ class GameRuntime {
 
   Future<void> _proxyBugHunterApi(HttpRequest req) async {
     final elapsed = Stopwatch()..start();
+    final battleSequence = _battleSequence;
     int? settlementBudget;
     final res = req.response;
     try {
@@ -366,7 +370,30 @@ class GameRuntime {
           'application/json; charset=utf-8',
         );
       }
-      await upRes.pipe(res);
+      if (settlementBudget != null && upRes.statusCode == 200) {
+        final bytes = await upRes.fold<BytesBuilder>(
+          BytesBuilder(),
+          (b, part) => b..add(part),
+        );
+        final reply = bytes.takeBytes();
+        res.add(reply);
+        await res.close();
+        try {
+          final d = jsonDecode(utf8.decode(reply));
+          final stamp = d['player']?['season']?['shareAt'];
+          if (!_closed &&
+              d['code'] == 100 &&
+              stamp is int &&
+              battleSequence == _battleSequence &&
+              _hunterAccount == GlobalUtil().userName) {
+            settledRun.value = stamp;
+          }
+        } catch (_) {
+          /* Older servers have no shareable settlement. */
+        }
+      } else {
+        await upRes.pipe(res);
+      }
     } on HttpException {
       res.statusCode = HttpStatus.requestEntityTooLarge;
       await res.close();
@@ -512,6 +539,10 @@ class GameRuntime {
             game.id == 'bug_hunter' &&
             event['inBattle'] is bool) {
           hunterInBattle.value = event['inBattle'] as bool;
+          if (hunterInBattle.value) {
+            _battleSequence++;
+            settledRun.value = null;
+          }
         } else if (event['type'] == 'hunterViewportReady' &&
             game.id == 'bug_hunter' &&
             event['portrait'] == orientation.value) {
@@ -675,6 +706,7 @@ class GameRuntime {
     _proxyClient = null;
     _server?.close(force: true);
     _rotationTimeout?.cancel();
+    settledRun.dispose();
     hunterInBattle.dispose();
     hunterTurning.dispose();
     orientation.dispose();

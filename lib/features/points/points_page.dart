@@ -8,6 +8,11 @@ import 'balance_card.dart';
 import 'point_gift.dart';
 import 'points_api.dart';
 
+String _walletTitle(PointData e) =>
+    e['kind'] == 'tip' ? (e['delta'] > 0 ? '收到广场打赏' : '送出广场打赏') : entryTitle(e);
+String _walletState(PointData e) =>
+    e['kind'] == 'tip' && e['delta'] < 0 ? '已送达' : entryState(e);
+
 class PointsTile extends StatelessWidget {
   const PointsTile({super.key});
   @override
@@ -31,21 +36,10 @@ class PointsTile extends StatelessWidget {
                   spec.highlight.withValues(alpha: isDark ? 0.14 : 0.24),
                 ]
               : isDark
-              ? const [
-                  Color(0x3310B981),
-                  Color(0xD1182520),
-                  Color(0x1FF59E0B),
-                ]
-              : const [
-                  Color(0xEBECFDF5),
-                  Color(0xEBFFFFFF),
-                  Color(0x85FEF9C3),
-                ],
+              ? const [Color(0x3310B981), Color(0xD1182520), Color(0x1FF59E0B)]
+              : const [Color(0xEBECFDF5), Color(0xEBFFFFFF), Color(0x85FEF9C3)],
         ),
-        border: Border.all(
-          color: palette.glassCardBorder,
-          width: 1,
-        ),
+        border: Border.all(color: palette.glassCardBorder, width: 1),
         boxShadow: [
           BoxShadow(
             color: palette.glassShadow,
@@ -69,10 +63,7 @@ class PointsTile extends StatelessWidget {
             decoration: BoxDecoration(
               color: palette.emeraldTileBg,
               borderRadius: BorderRadius.circular(13),
-              border: Border.all(
-                color: palette.softChipBorder,
-                width: 0.8,
-              ),
+              border: Border.all(color: palette.softChipBorder, width: 0.8),
             ),
             alignment: Alignment.center,
             child: const StarShell(size: 31),
@@ -201,17 +192,16 @@ class _PointsPageState extends State<PointsPage> {
         final positive = (entry['delta'] as num) > 0;
         final deltaColor = positive ? p.accentIcon : p.textPrimary;
         final rows = <(String, String)>[
-          ('状态', entryState(entry)),
+          ('状态', _walletState(entry)),
           ('变动后余额', pointsText(entry['after'])),
           ('发生时间', pointsTime(entry['at'])),
-          if ((entry['groupName'] ?? '') != '')
-            ('群聊', '${entry['groupName']}'),
+          if ((entry['groupName'] ?? '') != '') ('群聊', '${entry['groupName']}'),
           if ((entry['gift'] ?? '') != '') ('赠礼编号', '${entry['gift']}'),
           ('流水编号', '${entry['id']}'),
           if (entry['note'] != '') ('备注', '${entry['note']}'),
         ];
         return AppSheet(
-          title: Text(entryTitle(entry)),
+          title: Text(_walletTitle(entry)),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -258,10 +248,7 @@ class _PointsPageState extends State<PointsPage> {
                     children: [
                       Text(
                         rows[i].$1,
-                        style: TextStyle(
-                          color: p.textSecondary,
-                          fontSize: 13,
-                        ),
+                        style: TextStyle(color: p.textSecondary, fontSize: 13),
                       ),
                       const SizedBox(width: 14),
                       Expanded(
@@ -514,7 +501,9 @@ class _PointsPageState extends State<PointsPage> {
                                             ),
                                           ),
                                           child: Icon(
-                                            e['kind'] == 'shop'
+                                            e['kind'] == 'tip'
+                                                ? Icons.redeem_rounded
+                                                : e['kind'] == 'shop'
                                                 ? Icons.shopping_bag_outlined
                                                 : official
                                                 ? Icons.verified_outlined
@@ -533,7 +522,7 @@ class _PointsPageState extends State<PointsPage> {
                                                 CrossAxisAlignment.start,
                                             children: [
                                               Text(
-                                                entryTitle(e),
+                                                _walletTitle(e),
                                                 maxLines: 2,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: TextStyle(
@@ -544,7 +533,7 @@ class _PointsPageState extends State<PointsPage> {
                                               ),
                                               const SizedBox(height: 4),
                                               Text(
-                                                '${entryTime(e['at'])} · ${entryState(e)}',
+                                                '${entryTime(e['at'])} · ${_walletState(e)}',
                                                 style: TextStyle(
                                                   fontSize: 12,
                                                   height: 1.4,

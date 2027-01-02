@@ -16,6 +16,10 @@ import '../../utils/gloabl.dart';
 import '../../utils/http.dart';
 import '../../utils/storageUtil.dart';
 import '../star_shop/skin.dart';
+import '../games/game_room.dart' show BuiltInGame;
+import '../games/games_page.dart' show openGame;
+import '../games/game_session.dart' show GameSession;
+part 'creator.dart';
 part 'compose.dart';
 part 'community.dart';
 part 'post.dart';
@@ -31,6 +35,14 @@ String _nonce() =>
 String _time(dynamic n) => DateFormat(
   'yyyy年M月d日 HH:mm',
 ).format(DateTime.fromMillisecondsSinceEpoch(n as int));
+
+class _TipRejected implements Exception {
+  const _TipRejected(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
 Future<Sq> _api(String op, [Sq args = const {}]) async {
   final owner = _me;
   if (owner.isEmpty) throw '请先登录';
@@ -46,6 +58,16 @@ Future<Sq> _api(String op, [Sq args = const {}]) async {
   }
   if (owner != _me) throw '账号已切换';
   if (result['code'] != 100) {
+    if (op == 'tip') {
+      if ([400, 403, 404].contains(result['code'])) {
+        throw const _TipRejected('当前帖子不可打赏，未扣款');
+      }
+      if (result['code'] == 422) throw const _TipRejected('余额不足，未扣款');
+      if (result['code'] == 409) {
+        throw const _TipRejected('打赏价格或订单已变化，请核对流水后重新打开');
+      }
+      if (result['code'] == 429) throw const _TipRejected('打赏过于频繁或超过 24 小时限额');
+    }
     throw switch (result['code']) {
       400 => '请检查填写的内容与附件',
       403 => '当前没有操作权限',
@@ -195,22 +217,25 @@ Widget _avatar(BuildContext c, Sq a, {double size = 40}) {
       style: TextStyle(color: p.jadeIcon, fontWeight: FontWeight.bold),
     ),
   );
-  return Container(
-    width: size,
-    height: size,
-    clipBehavior: Clip.antiAlias,
-    decoration: BoxDecoration(
-      shape: BoxShape.circle,
-      gradient: LinearGradient(colors: [p.jadeTileBg, p.tealTileBg]),
-      border: Border.all(color: p.glassCardBorder),
+  return DressedAvatar(
+    style: _style(a, 'frame'),
+    child: Container(
+      width: size,
+      height: size,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(colors: [p.jadeTileBg, p.tealTileBg]),
+        border: Border.all(color: p.glassCardBorder),
+      ),
+      child: (a['avatar'] ?? '') == ''
+          ? fallback
+          : Image.network(
+              GlobalUtil().getImageURL(a['user'], a['avatar']),
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => fallback,
+            ),
     ),
-    child: (a['avatar'] ?? '') == ''
-        ? fallback
-        : Image.network(
-            GlobalUtil().getImageURL(a['user'], a['avatar']),
-            fit: BoxFit.cover,
-            errorBuilder: (_, _, _) => fallback,
-          ),
   );
 }
 

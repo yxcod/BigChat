@@ -12,7 +12,7 @@ class _Profile extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       child: Column(
         children: [
-          _avatar(c, a, size: 68),
+          _banner(c, a),
           const SizedBox(height: 8),
           Text(
             a['name'],
@@ -23,6 +23,22 @@ class _Profile extends StatelessWidget {
             ),
           ),
           Text('@$u', style: TextStyle(color: p.textSecondary)),
+          _signature(c, a),
+          if ((a['bio'] ?? '') != '')
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(a['bio'], textAlign: TextAlign.center),
+            ),
+          if (u == _me)
+            TextButton.icon(
+              icon: const Icon(Icons.tune_rounded),
+              label: const Text('装扮主页'),
+              onPressed: () async {
+                if (await _open<bool>(c, _EditProfile(a)) == true && c.mounted) {
+                  reload();
+                }
+              },
+            ),
           if (a['verified'] != '')
             Text('✓ ${a['verified']}', style: TextStyle(color: p.accentIcon)),
           Wrap(
@@ -167,7 +183,7 @@ class _PeopleState extends State<_People> {
   );
 }
 
-const _types = ['更新', '赞', '评论', '回复', '转载', '粉丝', '提及', '系统'];
+const _types = ['更新', '打赏', '赞', '评论', '回复', '转载', '粉丝', '提及', '系统'];
 
 class _Preferences extends StatefulWidget {
   const _Preferences({
