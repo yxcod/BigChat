@@ -698,13 +698,13 @@ class _PostState extends State<_Post> {
                                 children: [
                                   authorSuite > 0
                                       ? FriendSuiteNameText(
-                                          name: a['name'].toString(),
+                                          name: _squareName(a['name'], a['user']),
                                           suiteId: authorSuite,
                                           isDark: p.isDark,
                                           fontSize: 15.5,
                                         )
                                       : Text(
-                                          a['name'].toString(),
+                                          _squareName(a['name'], a['user']),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
@@ -1300,7 +1300,7 @@ Future<void> _comment(
     context: c,
     builder: (s) => StatefulBuilder(
       builder: (s, update) => AppSheet(
-        title: Text(reply == null ? '写评论' : '回复 ${reply['author']['name']}'),
+        title: Text(reply == null ? '写评论' : '回复 ${_squareName(reply['author']['name'], reply['author']['user'])}'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1539,6 +1539,18 @@ class _DetailState extends State<_Detail> {
     }
   }
 
+  String replyText(Sq x) {
+    if (x['reply'] == null && x['to'] == null && x['toName'] == null) {
+      return x['body'] ?? '';
+    }
+    // Older servers return an account in "to". Only use a nickname for display.
+    final parent = comments.where((v) => v['id'] == x['reply']).firstOrNull;
+    final author = parent?['author'];
+    final name = (x['toName'] ?? author?['name'] ?? '').toString().trim();
+    final label = _squareName(name, x['to'] ?? author?['user']);
+    return "回复 @$label　${x['body']}";
+  }
+
   Future<void> menu(Sq x) async {
     final author = post!['author']['user'] == _me;
     final mine = x['author']['user'] == _me;
@@ -1666,6 +1678,7 @@ class _DetailState extends State<_Detail> {
                         onNotification: _remember,
                         child: ListView.builder(
                           controller: _threadScroll,
+                          physics: const AlwaysScrollableScrollPhysics(),
                           padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
                           itemCount: list.length + 2,
                           itemBuilder: (c, i) {
@@ -1709,8 +1722,15 @@ class _DetailState extends State<_Detail> {
                                             false: Icons.schedule_rounded,
                                           },
                                           selected: hot,
-                                          onSelect: (v) =>
-                                              setState(() => hot = v),
+                                          onSelect: (v) {
+                                            if (busy) return;
+                                            setState(() {
+                                              hot = v;
+                                              asc = false;
+                                              jump = null;
+                                            });
+                                            load();
+                                          },
                                         ),
                                         JadeGlassCircleButton(
                                           icon:
@@ -1784,14 +1804,13 @@ class _DetailState extends State<_Detail> {
                                                 children: [
                                                   commentSuite > 0
                                                       ? FriendSuiteNameText(
-                                                          name: a['name']
-                                                              .toString(),
+                                                          name: _squareName(a['name'], a['user']),
                                                           suiteId: commentSuite,
                                                           isDark: p.isDark,
                                                           fontSize: 14,
                                                         )
                                                       : Text(
-                                                          a['name'].toString(),
+                                                          _squareName(a['name'], a['user']),
                                                           style: TextStyle(
                                                             color:
                                                                 p.textPrimary,
@@ -1885,7 +1904,7 @@ class _DetailState extends State<_Detail> {
                                               ),
                                       ),
                                       child: Text(
-                                        "${x['to'] == null ? '' : '回复 @${x['to']}　'}${x['body']}",
+                                        replyText(x),
                                         style: TextStyle(
                                           color: p.textPrimary,
                                           height: 1.55,

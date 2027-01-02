@@ -504,7 +504,7 @@ class _ComposerState extends State<SquareComposer> {
                 children: [
                   rowToggle(
                     '仅关注者可见',
-                    '开启后仅关注你的好友可在广场看到本帖',
+                    hub?['closed'] == true ? '开启后仅关注你的圈内成员可见' : '开启后仅关注你的用户可在广场看到本帖',
                     Icons.people_alt_rounded,
                     const Color(0xFF8B5CF6),
                     followers,
@@ -643,7 +643,7 @@ class _ComposerState extends State<SquareComposer> {
     'mentions': split(mentions.text),
     'city': city.text.trim(),
     'private': followers,
-    'allowShare': share,
+    'allowShare': hub?['closed'] != true && share,
     'allowComment': comments,
     'multi': multi,
     'options': poll
@@ -780,7 +780,7 @@ class _ComposerState extends State<SquareComposer> {
       saver?.cancel();
       if (!editing && widget.initial == null) await StorageUtil.remove(draft);
       if (mounted) {
-        _toast(context, r['pending'] == true ? '已提交审核' : '已发布到星广场');
+        _toast(context, r['pending'] == true ? '已提交审核' : hub?['closed'] == true ? '已发布到私密星圈「${hub!['name']}」' : '已发布到星广场');
         Navigator.pop(context, true);
       }
     } catch (e) {
@@ -985,13 +985,13 @@ class _ComposerState extends State<SquareComposer> {
     final cityText = city.text.trim();
 
     final scopeLabel = hub?['closed'] == true
-        ? '私密星圈 · 仅圈内可见'
+        ? (followers ? '私密星圈 · 仅圈内关注者可见' : '私密星圈 · 仅圈内可见')
         : followers
         ? '仅关注者可见'
         : '公开发布 · 所有人可见';
 
     final permSummary = [
-      if (followers) '仅关注者' else '公开',
+      if (hub?['closed'] == true) (followers ? '圈内关注者' : '仅圈内') else if (followers) '仅关注者' else '公开',
       if (!comments) '禁评' else if (!share && hub?['closed'] != true) '禁转',
     ].join(' · ');
 
@@ -1622,7 +1622,7 @@ class _ComposerState extends State<SquareComposer> {
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
                                           Icon(
-                                            followers
+                                            followers || hub?['closed'] == true
                                                 ? Icons.lock_rounded
                                                 : Icons.tune_rounded,
                                             size: 14,

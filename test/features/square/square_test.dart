@@ -206,6 +206,13 @@ void main() {
               'checked': signed,
               'medal': '初露锋芒',
             },
+            {
+              'role': 'request',
+              'xp': 0,
+              'name': '测试申请人',
+              'user': '12345678901',
+              'avatar': '',
+            },
           ];
         }
         return r;
@@ -244,6 +251,14 @@ void main() {
       await t.tap(find.text('管理'));
       await t.pumpAndSettle();
       expect(find.text('星圈设置'), findsOneWidget);
+      await t.tap(find.text('入圈申请'));
+      await t.pumpAndSettle();
+      expect(find.text('测试申请人'), findsOneWidget);
+      expect(find.textContaining('12345678901'), findsNothing);
+      await t.tap(find.byTooltip('审核申请'));
+      await t.pumpAndSettle();
+      expect(find.text('同意加入'), findsOneWidget);
+      expect(find.text('拒绝申请'), findsOneWidget);
       expect(t.takeException(), isNull);
     });
 
@@ -301,6 +316,8 @@ void main() {
       ),
     );
     expect(find.textContaining('仅圈内可见'), findsOneWidget);
+    expect(find.text('仅圈内'), findsOneWidget);
+    expect(find.text('公开'), findsNothing);
     await t.enterText(find.byType(TextField).first, '求助 #攻略 #攻略 #新手');
     await t.pumpAndSettle();
     await t.scrollUntilVisible(
@@ -314,12 +331,27 @@ void main() {
     await t.pumpAndSettle();
     final b = calls.singleWhere((x) => x['op'] == 'publish');
     expect(b['hub'], 42);
+    expect(b['allowShare'], false);
     expect(b['tags'], ['攻略', '新手']);
     expect(b['format'], '提问');
   });
   testWidgets('从星广场进入星圈并创建审核圈', (t) async {
     final base = squareRequestOverride!;
+    var attempt = 0;
     squareRequestOverride = (b) async {
+      if (b['kind'] == 'create') {
+        attempt++;
+        if (attempt == 1) {
+          return {
+            'code': 429,
+            'reason': 'hubCooldown',
+            'retryAt': DateTime(2027, 1, 9, 14, 35, 12).millisecondsSinceEpoch,
+          };
+        }
+        if (attempt == 2) {
+          return {'code': 429, 'reason': 'hubLimit', 'limit': 3};
+        }
+      }
       final r = await base(b);
       if (b['op'] == 'directory') {
         r['topics'] = [];
@@ -344,6 +376,12 @@ void main() {
       130,
       scrollable: find.byType(Scrollable).first,
     );
+    await t.tap(find.widgetWithText(FilledButton, '创建星圈'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('1月9日 14:35:12'), findsOneWidget);
+    await t.tap(find.widgetWithText(FilledButton, '创建星圈'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('星圈持有上限'), findsOneWidget);
     await t.tap(find.widgetWithText(FilledButton, '创建星圈'));
     await t.pumpAndSettle();
     final b = calls.singleWhere((x) => x['kind'] == 'create');
@@ -986,6 +1024,45 @@ void main() {
     );
     expect(find.text('装扮主页'), findsOneWidget);
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('短评论下拉与切换排序重新请求，兼容旧账号字段和新版昵称', (t) async {
+    final base = squareRequestOverride!;
+    var requests = 0;
+    squareRequestOverride = (b) async {
+      final r = await base(b);
+      if (b['op'] == 'detail') {
+        requests++;
+        r['item'] = {...post, 'body': '测试', 'options': [], 'tags': []};
+        r['rows'] = [
+          {
+            'id': 9,
+            'reply': 8,
+            'floor': 2,
+            if (requests == 1) 'to': '12345678901' else 'toName': '小雨',
+            'body': '收到',
+            'author': author,
+            'stamp': 1798792500000,
+            'likes': 0,
+            'liked': '',
+            'pinned': false,
+          },
+        ];
+      }
+      return r;
+    };
+    await host(t, 1, const SquarePage());
+    await t.tap(find.textContaining('沿着海岸线').first);
+    await t.pumpAndSettle();
+    expect(find.textContaining('12345678901'), findsNothing);
+    expect(find.textContaining('回复 @用户'), findsOneWidget);
+    await t.drag(find.byType(ListView).first, const Offset(0, 400));
+    await t.pumpAndSettle();
+    expect(requests, 2);
+    expect(find.textContaining('回复 @小雨'), findsOneWidget);
+    await t.tap(find.text('热门').last);
+    await t.pumpAndSettle();
+    expect(requests, 3);
   });
 
   testWidgets('方案A 评论选项采用卡片抽屉样式且禁止举报自己的评论', (t) async {
