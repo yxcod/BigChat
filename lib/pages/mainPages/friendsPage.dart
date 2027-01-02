@@ -646,28 +646,7 @@ class _FriendsPage extends State<Friendspage>
       key: ValueKey('friend_avatar_slot_${friend.userName}'),
       width: slotSize,
       height: slotSize,
-      child: Center(
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            framed,
-            if (friend.isOnline)
-              Positioned(
-                bottom: hasSuite ? -1 : 0,
-                right: -1,
-                child: Container(
-                  width: 11,
-                  height: 11,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF10B981),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: palette.cardBg, width: 2),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
+      child: Center(child: framed),
     );
   }
 

@@ -307,4 +307,55 @@ void main() {
     }
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('在线好友不显示头像右下角绿色小点，仅保留右侧在线文字标签', (tester) async {
+    PeerOutfitCache.clear();
+    PeerOutfitCache.remember('suite7_on', const [7, 7, 7, 7, 7]);
+    addTearDown(PeerOutfitCache.clear);
+
+    final list = [
+      Friend(
+        userName: 'plain_on',
+        remark: '',
+        name: '在线普通好友',
+        nickName: '在线普通好友',
+        avatar: '👤',
+        previousAvatar: '',
+        signature: '在线测试',
+        time: '',
+        isOnline: true,
+      ),
+      Friend(
+        userName: 'suite7_on',
+        remark: '',
+        name: '在线套装好友',
+        nickName: '在线套装好友',
+        avatar: '👤',
+        previousAvatar: '',
+        signature: '套装在线测试',
+        time: '',
+        isOnline: true,
+      ),
+    ];
+
+    await pumpFriendsPage(tester, list: list);
+
+    expect(find.text('在线'), findsNWidgets(2));
+    for (final user in const ['plain_on', 'suite7_on']) {
+      final slot = find.byKey(ValueKey('friend_avatar_slot_$user'));
+      expect(slot, findsOneWidget);
+      final dots = find.descendant(
+        of: slot,
+        matching: find.byWidgetPredicate((widget) {
+          if (widget is! Container) return false;
+          final decoration = widget.decoration;
+          if (decoration is! BoxDecoration) return false;
+          return decoration.shape == BoxShape.circle &&
+              decoration.color == const Color(0xFF10B981);
+        }),
+      );
+      expect(dots, findsNothing);
+    }
+    expect(tester.takeException(), isNull);
+  });
 }
