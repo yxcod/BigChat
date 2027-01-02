@@ -146,6 +146,104 @@ void main() {
   }
 
   for (int i = 0; i < 8; i++) {
+    testWidgets('星圈 $i 发现、进入、成员签到与设置', (t) async {
+      final base = squareRequestOverride!;
+      final hub = <String, dynamic>{
+        'name': '光影收藏家',
+        'id': 33,
+        'members': 86,
+        'recent': 1,
+        'category': '摄影',
+        'cover': 2,
+        'bio': '用一点光，收藏城市的日常。',
+        'role': 'owner',
+        'official': true,
+        'tags': ['夜景'],
+        'notice': '周末一起看日落',
+        'state': 0,
+      };
+      var signed = false;
+      squareRequestOverride = (b) async {
+        final r = await base(b);
+        if (b['op'] == 'directory') {
+          r['rows'] = [
+            hub,
+            {
+              ...hub,
+              'name': '远征攻略',
+              'cover': 3,
+              'official': false,
+              'closed': true,
+              'category': '游戏',
+              'bio': '一起挑战更难的关卡',
+              'role': 'member',
+            },
+          ];
+          r['topics'] = [
+            {'tag': '城市漫游', 'authors': 42},
+            {'tag': '消灭BUG', 'authors': 23},
+          ];
+        }
+        if (b['op'] == 'feed') {
+          r['hub'] = hub;
+          r['rows'] = [
+            {...post, 'hub': 33, 'hubName': hub['name'], 'format': '提问'},
+          ];
+        }
+        if (b['kind'] == 'sign') signed = true;
+        if (b['kind'] == 'members') {
+          r['hub'] = hub;
+          r['rows'] = [
+            {
+              ...author,
+              'user': 'alice',
+              'role': 'owner',
+              'level': 2,
+              'xp': 25,
+              'checked': signed,
+              'medal': '初露锋芒',
+            },
+          ];
+        }
+        return r;
+      };
+      await host(t, i, const HubDirectory());
+      if (capture && (i == 3 || i == 0)) {
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('/tmp/175-hubs-$i.png'),
+        );
+      }
+      await t.ensureVisible(find.textContaining('光影收藏家').first);
+      await t.pumpAndSettle();
+      await t.tap(find.textContaining('光影收藏家').first);
+      await t.pumpAndSettle();
+      await t.tap(find.text('浏览星圈'));
+      await t.pumpAndSettle();
+      expect(find.text('周末一起看日落'), findsOneWidget);
+      if (capture && i == 3) {
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('/tmp/175-feed.png'),
+        );
+      }
+      await t.ensureVisible(find.text('签到 · 成员榜'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('签到 · 成员榜'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('每日签到'));
+      await t.pumpAndSettle();
+      expect(find.text('今天已签到'), findsOneWidget);
+      await t.pageBack();
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('管理'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('管理'));
+      await t.pumpAndSettle();
+      expect(find.text('星圈设置'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+
     testWidgets('套装 $i 推荐、投票、关注、发帖及键盘', (t) async {
       await host(t, i, const SquarePage());
       expect(find.text('山野来信'), findsOneWidget);
@@ -189,6 +287,66 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
+
+  testWidgets('私密圈发帖保留圈号、正文话题去重和提问类型', (t) async {
+    await host(
+      t,
+      0,
+      const SquareComposer(
+        hub: {'id': 42, 'closed': true, 'name': '同好', 'category': '游戏'},
+        initial: '',
+      ),
+    );
+    expect(find.textContaining('仅圈内可见'), findsOneWidget);
+    await t.enterText(find.byType(TextField).first, '求助 #攻略 #攻略 #新手');
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(
+      find.text('提问'),
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.tap(find.text('提问'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('发布'));
+    await t.pumpAndSettle();
+    final b = calls.singleWhere((x) => x['op'] == 'publish');
+    expect(b['hub'], 42);
+    expect(b['tags'], ['攻略', '新手']);
+    expect(b['format'], '提问');
+  });
+  testWidgets('从星广场进入星圈并创建审核圈', (t) async {
+    final base = squareRequestOverride!;
+    squareRequestOverride = (b) async {
+      final r = await base(b);
+      if (b['op'] == 'directory') {
+        r['topics'] = [];
+        r['rows'] = [];
+      }
+      return r;
+    };
+    await host(t, 1, const SquarePage());
+    await t.ensureVisible(find.text('星圈'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('星圈'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('创建星圈'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextFormField).first, '星空摄影');
+    await t.ensureVisible(find.textContaining('私密星圈'));
+    await t.pumpAndSettle();
+    await t.tap(find.textContaining('私密星圈'));
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(
+      find.widgetWithText(FilledButton, '创建星圈'),
+      130,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.tap(find.widgetWithText(FilledButton, '创建星圈'));
+    await t.pumpAndSettle();
+    final b = calls.singleWhere((x) => x['kind'] == 'create');
+    expect(b['name'], '星空摄影');
+    expect(b['closed'], true);
+  });
   testWidgets('消息中心阅读后进入详情', (t) async {
     await host(t, 1, const SquareInbox());
     await t.tap(find.textContaining('发布了新帖子'));
