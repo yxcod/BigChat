@@ -1590,6 +1590,176 @@ Future<String?> _showMySquareSheet(BuildContext c) {
   );
 }
 
+/// Sculpted asymmetric "Star-Wing" publish button for SquareComposer's AppBar:
+/// leaf-bevel silhouette (18px / 7px opposing corners), 3-stop suite gradient,
+/// luminous specular rim, animated metallic sheen, and tilted launch-arrow gem.
+class _SqPublishButton extends StatelessWidget {
+  const _SqPublishButton({
+    required this.label,
+    required this.onPressed,
+    this.loading = false,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final bool loading;
+
+  static const _wingRadius = BorderRadius.only(
+    topLeft: Radius.circular(18),
+    bottomRight: Radius.circular(18),
+    topRight: Radius.circular(7),
+    bottomLeft: Radius.circular(7),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final p = _p(context);
+    final colors = _sqActionGradient(context);
+    final skin = ShopSkin.of(context);
+    final highlight = skin.spec.highlight;
+    final pulse = _SquarePulseScope.maybeOf(context);
+    final enabled = onPressed != null && !loading;
+
+    Widget buildShape(double phase) {
+      final sheenPos = (phase * 2.8) - 1.4;
+      return AnimatedOpacity(
+        duration: const Duration(milliseconds: 160),
+        opacity: enabled ? 1.0 : 0.56,
+        child: Container(
+          height: 36,
+          decoration: BoxDecoration(
+            borderRadius: _wingRadius,
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color.lerp(colors.first, highlight, 0.14)!,
+                colors.first,
+                colors.last,
+              ],
+            ),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: p.isDark ? 0.34 : 0.56),
+              width: 1.15,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: colors.first.withValues(alpha: p.isDark ? 0.48 : 0.36),
+                blurRadius: 13,
+                spreadRadius: 0.5,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: _wingRadius,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment(sheenPos - 0.65, -1),
+                          end: Alignment(sheenPos + 0.65, 1),
+                          colors: [
+                            Colors.white.withValues(alpha: 0),
+                            Colors.white.withValues(alpha: 0.28),
+                            Colors.white.withValues(alpha: 0),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 10,
+                  right: 10,
+                  top: 0.8,
+                  child: IgnorePointer(
+                    child: Container(
+                      height: 1.2,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            Colors.white.withValues(alpha: 0),
+                            Colors.white.withValues(alpha: 0.55),
+                            Colors.white.withValues(alpha: 0),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (loading)
+                        const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      else
+                        Container(
+                          width: 20,
+                          height: 20,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Colors.white.withValues(alpha: 0.22),
+                          ),
+                          child: Transform.rotate(
+                            angle: -0.45,
+                            child: const Icon(
+                              Icons.send_rounded,
+                              size: 11.5,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      const SizedBox(width: 6),
+                      Text(
+                        label,
+                        maxLines: 1,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.4,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: enabled ? onPressed : null,
+        borderRadius: _wingRadius,
+        child: pulse == null
+            ? buildShape(0.32)
+            : AnimatedBuilder(
+                animation: pulse,
+                builder: (_, _) => buildShape(pulse.value),
+              ),
+      ),
+    );
+  }
+}
+
 /// Tactile frosted input box replacing raw bottom-underlined fields.
 Widget _sqGlassBox(
   BuildContext c, {
