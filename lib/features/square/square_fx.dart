@@ -303,9 +303,35 @@ class _SuiteShimmerRibbon extends StatelessWidget {
   }
 }
 
-/// Custom layered cover artwork painter for all 4 Star Plaza cover styles
-/// (`0: 晨雾`, `1: 极光`, `2: 星轨`, `3: 远征`) so every panoramic cover looks
-/// atmospheric, crisp, and textured instead of a bare gradient box.
+/// Gradient palette for all 8 Star Plaza / Star Hub cover styles (`0..7`).
+List<Color> _sqCoverGradient(BuildContext c, int cover) {
+  final p = _p(c);
+  final grad = _sqActionGradient(c);
+  return switch (cover.clamp(0, _covers.length - 1)) {
+    0 => [
+      Color.lerp(p.jadeTileBg, grad.first, p.isDark ? 0.26 : 0.14)!,
+      Color.lerp(p.tealTileBg, grad.last, p.isDark ? 0.22 : 0.12)!,
+    ],
+    1 => [
+      const Color(0xFF1E3A8A),
+      Color.lerp(grad.first, const Color(0xFF7C3AED), 0.35)!,
+      grad.last,
+    ],
+    2 => const [Color(0xFF1E1B4B), Color(0xFF312E81), Color(0xFF0E7490)],
+    3 => [
+      const Color(0xFF0B1120),
+      const Color(0xFF112A3E),
+      grad.first.withValues(alpha: 0.78),
+    ],
+    4 => const [Color(0xFF9D174D), Color(0xFFEC4899), Color(0xFFFDA4AF)],
+    5 => const [Color(0xFF450A0A), Color(0xFFB91C1C), Color(0xFFF97316)],
+    6 => const [Color(0xFF064E5E), Color(0xFF0284C7), Color(0xFF2DD4BF)],
+    _ => const [Color(0xFF1C1917), Color(0xFF78350F), Color(0xFFD97706)],
+  };
+}
+
+/// Custom layered cover artwork painter for all 8 Star Plaza cover styles
+/// (`0: 晨雾`, `1: 极光`, `2: 星轨`, `3: 远征`, `4: 落樱`, `5: 熔岩`, `6: 碧海`, `7: 鎏金`).
 class _SqCoverArtPainter extends CustomPainter {
   const _SqCoverArtPainter({
     required this.cover,
@@ -328,7 +354,6 @@ class _SqCoverArtPainter extends CustomPainter {
     final h = size.height;
 
     if (cover == 0) {
-      // 晨雾: layered misty mountain ridges + soft radial sun halo
       final glowCenter = Offset(w * 0.78, h * 0.24);
       canvas.drawCircle(
         glowCenter,
@@ -367,7 +392,6 @@ class _SqCoverArtPainter extends CustomPainter {
     }
 
     if (cover == 1) {
-      // 极光: sweeping translucent aurora curtains + subtle stars
       final ribbon1 = Path()
         ..moveTo(-w * 0.05, h * 0.65)
         ..cubicTo(w * 0.25, h * 0.12, w * 0.55, h * 0.82, w * 1.05, h * 0.24)
@@ -400,7 +424,6 @@ class _SqCoverArtPainter extends CustomPainter {
     }
 
     if (cover == 2) {
-      // 星轨: tilted celestial orbital ellipses + glowing node + starfield
       canvas.save();
       canvas.translate(w * 0.72, h * 0.44);
       canvas.rotate(-0.28);
@@ -434,18 +457,109 @@ class _SqCoverArtPainter extends CustomPainter {
       return;
     }
 
-    // 远征: tactical diagonal scan sheen
-    final stripePaint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [
-          accent.withValues(alpha: 0),
-          highlight.withValues(alpha: 0.22),
-          accent.withValues(alpha: 0),
-        ],
-      ).createShader(Offset.zero & size);
-    canvas.drawRect(Offset.zero & size, stripePaint);
+    if (cover == 3) {
+      final stripePaint = Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            accent.withValues(alpha: 0),
+            highlight.withValues(alpha: 0.22),
+            accent.withValues(alpha: 0),
+          ],
+        ).createShader(Offset.zero & size);
+      canvas.drawRect(Offset.zero & size, stripePaint);
+      return;
+    }
+
+    if (cover == 4) {
+      // 落樱: soft sunset bloom + floating sakura petal arcs
+      final sun = Offset(w * 0.82, h * 0.26);
+      canvas.drawCircle(
+        sun,
+        h * 0.62,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              const Color(0xFFFFF1F2).withValues(alpha: 0.48),
+              const Color(0xFFFFF1F2).withValues(alpha: 0),
+            ],
+          ).createShader(Rect.fromCircle(center: sun, radius: h * 0.62)),
+      );
+      final petalPaint = Paint()..color = Colors.white.withValues(alpha: 0.34);
+      for (final pt in const [
+        (0.18, 0.28, -0.4, 11.0),
+        (0.38, 0.68, 0.5, 9.0),
+        (0.62, 0.22, -0.2, 12.0),
+        (0.76, 0.64, 0.6, 10.0),
+        (0.88, 0.36, -0.5, 8.5),
+      ]) {
+        canvas.save();
+        canvas.translate(w * pt.$1, h * pt.$2);
+        canvas.rotate(pt.$3);
+        canvas.drawOval(
+          Rect.fromCenter(center: Offset.zero, width: pt.$4, height: pt.$4 * 0.55),
+          petalPaint,
+        );
+        canvas.restore();
+      }
+      return;
+    }
+
+    if (cover == 5) {
+      // 熔岩: diagonal fiery energy strata + ember sparks
+      final lava = Path()
+        ..moveTo(0, h)
+        ..lineTo(0, h * 0.72)
+        ..quadraticBezierTo(w * 0.40, h * 0.42, w, h * 0.62)
+        ..lineTo(w, h)
+        ..close();
+      canvas.drawPath(
+        lava,
+        Paint()
+          ..shader = LinearGradient(
+            colors: [
+              const Color(0xFFFDE047).withValues(alpha: 0.32),
+              const Color(0xFFFB923C).withValues(alpha: 0.26),
+            ],
+          ).createShader(Offset.zero & size),
+      );
+      _drawStars(canvas, size, 12, const Color(0xFFFDE68A).withValues(alpha: 0.80));
+      return;
+    }
+
+    if (cover == 6) {
+      // 碧海: layered translucent waves + rising pearl bubbles
+      final wave = Path()
+        ..moveTo(0, h * 0.70)
+        ..cubicTo(w * 0.25, h * 0.48, w * 0.62, h * 0.88, w, h * 0.56)
+        ..lineTo(w, h)
+        ..lineTo(0, h)
+        ..close();
+      canvas.drawPath(
+        wave,
+        Paint()..color = const Color(0xFF99F6E4).withValues(alpha: 0.22),
+      );
+      final ring = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = Colors.white.withValues(alpha: 0.42);
+      for (final b in const [(0.22, 0.36, 6.0), (0.70, 0.28, 9.0), (0.82, 0.62, 5.0), (0.52, 0.44, 4.0)]) {
+        canvas.drawCircle(Offset(w * b.$1, h * b.$2), b.$3, ring);
+      }
+      return;
+    }
+
+    // 7: 鎏金 — royal geometric sunburst lines + champagne-gold corner crest
+    final gold = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.1
+      ..color = const Color(0xFFFDE68A).withValues(alpha: 0.28);
+    final pivot = Offset(w * 0.84, h * 0.30);
+    for (final r in const [28.0, 52.0, 78.0]) {
+      canvas.drawCircle(pivot, r, gold);
+    }
+    _drawStars(canvas, size, 12, const Color(0xFFFEF08A).withValues(alpha: 0.72));
   }
 
   void _drawStars(Canvas canvas, Size size, int count, Color color) {
@@ -923,7 +1037,7 @@ Widget _chip(
   );
 }
 
-/// Visual 4-card cover selector shared by Profile Editor and Hub Editor.
+/// Visual 8-card cover selector shared by Profile Editor and Hub Editor.
 Widget _sqCoverSelector(
   BuildContext c, {
   required int selected,
@@ -932,17 +1046,15 @@ Widget _sqCoverSelector(
   final p = _p(c);
   final accent = _sqAccentFg(c);
   final grad = _sqActionGradient(c);
-  final palettes = [
-    [p.jadeTileBg, p.tealTileBg],
-    [const Color(0xFF1E3A8A), grad.first],
-    [const Color(0xFF312E81), const Color(0xFF0E7490)],
-    [const Color(0xFF0F172A), const Color(0xFF115E59)],
-  ];
   const icons = [
     Icons.wb_twilight_rounded,
     Icons.auto_awesome_rounded,
     Icons.blur_circular_rounded,
     Icons.rocket_launch_rounded,
+    Icons.local_florist_rounded,
+    Icons.local_fire_department_rounded,
+    Icons.waves_rounded,
+    Icons.workspace_premium_rounded,
   ];
   return LayoutBuilder(
     builder: (ctx, box) {
@@ -978,13 +1090,13 @@ Widget _sqCoverSelector(
                       children: [
                         Container(
                           width: double.infinity,
-                          height: 38,
+                          height: 36,
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(9),
                             gradient: LinearGradient(
                               begin: Alignment.topLeft,
                               end: Alignment.bottomRight,
-                              colors: palettes[i],
+                              colors: _sqCoverGradient(ctx, i),
                             ),
                           ),
                           child: Stack(
@@ -992,7 +1104,7 @@ Widget _sqCoverSelector(
                             children: [
                               Icon(
                                 icons[i],
-                                size: 18,
+                                size: 17,
                                 color: i == 0
                                     ? accent
                                     : Colors.white.withValues(alpha: 0.92),
@@ -1024,7 +1136,7 @@ Widget _sqCoverSelector(
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 11.5,
                             fontWeight: selected == i
                                 ? FontWeight.w800
                                 : FontWeight.w600,
@@ -1041,6 +1153,188 @@ Widget _sqCoverSelector(
       );
     },
   );
+}
+
+final _hubAvatarMemoryCache = <String, Uint8List>{};
+final _hubAvatarPending = <String, Future<Uint8List>>{};
+
+Future<Uint8List> _loadHubAvatarBytes(int hubId, Sq avatar) {
+  final key = '$hubId:${avatar['key']}';
+  final hit = _hubAvatarMemoryCache[key];
+  if (hit != null) return Future.value(hit);
+  return _hubAvatarPending.putIfAbsent(key, () async {
+    try {
+      final data = await _bytes(hubId, avatar);
+      if (_hubAvatarMemoryCache.length >= 64) {
+        _hubAvatarMemoryCache.remove(_hubAvatarMemoryCache.keys.first);
+      }
+      _hubAvatarMemoryCache[key] = data;
+      return data;
+    } finally {
+      _hubAvatarPending.remove(key);
+    }
+  });
+}
+
+/// Renders a Star Hub's custom uploaded avatar (local file preview or cached
+/// chunked server image), gracefully falling back to the stylized emblem.
+class _HubAvatar extends StatefulWidget {
+  const _HubAvatar({
+    required this.hub,
+    required this.size,
+    required this.radius,
+    this.localPath,
+  });
+
+  final Sq hub;
+  final double size;
+  final double radius;
+  final String? localPath;
+
+  @override
+  State<_HubAvatar> createState() => _HubAvatarState();
+}
+
+class _HubAvatarState extends State<_HubAvatar> {
+  Future<Uint8List>? _future;
+  String _loadedKey = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(covariant _HubAvatar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _sync();
+  }
+
+  void _sync() {
+    if ((widget.localPath ?? '').isNotEmpty) {
+      _future = null;
+      _loadedKey = '';
+      return;
+    }
+    final av = widget.hub['avatar'];
+    final id = widget.hub['id'];
+    if (av is Map && id is int && (av['key'] ?? '').toString().isNotEmpty) {
+      final k = '$id:${av['key']}';
+      if (_loadedKey != k) {
+        _loadedKey = k;
+        _future = _loadHubAvatarBytes(id, Sq.from(av));
+      }
+    } else {
+      _future = null;
+      _loadedKey = '';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final grad = _sqActionGradient(context);
+    final fallback = Container(
+      width: widget.size,
+      height: widget.size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(widget.radius),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: grad,
+        ),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.36),
+          width: 1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: grad.first.withValues(alpha: 0.28),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Icon(
+        widget.hub['closed'] == true
+            ? Icons.lock_rounded
+            : widget.hub['category'] == '游戏'
+            ? Icons.sports_esports_rounded
+            : Icons.hub_rounded,
+        color: Colors.white,
+        size: widget.size * 0.48,
+      ),
+    );
+
+    Widget wrapImage(Widget img) => Container(
+      width: widget.size,
+      height: widget.size,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(widget.radius),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.55),
+          width: 1.4,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.22),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: img,
+    );
+
+    final path = widget.localPath ?? '';
+    if (path.isNotEmpty) {
+      return wrapImage(
+        Image.file(
+          File(path),
+          fit: BoxFit.cover,
+          cacheWidth: 256,
+          errorBuilder: (_, _, _) => fallback,
+        ),
+      );
+    }
+
+    final future = _future;
+    if (future == null) return fallback;
+
+    final av = widget.hub['avatar'];
+    final id = widget.hub['id'];
+    final cached = (av is Map && id is int)
+        ? _hubAvatarMemoryCache['$id:${av['key']}']
+        : null;
+    if (cached != null) {
+      return wrapImage(
+        Image.memory(
+          cached,
+          fit: BoxFit.cover,
+          cacheWidth: 256,
+          errorBuilder: (_, _, _) => fallback,
+        ),
+      );
+    }
+
+    return FutureBuilder<Uint8List>(
+      future: future,
+      builder: (_, snap) {
+        if (!snap.hasData) return fallback;
+        return wrapImage(
+          Image.memory(
+            snap.data!,
+            fit: BoxFit.cover,
+            cacheWidth: 256,
+            errorBuilder: (_, _, _) => fallback,
+          ),
+        );
+      },
+    );
+  }
 }
 
 /// Floating bottom-right suite-adaptive gradient compose pill FAB with

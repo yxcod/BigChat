@@ -2,7 +2,7 @@ part of 'square.dart';
 
 const _heroes = ['小码', '流光', '铁壁', '幽灵', '雷霆', '零号', '赤霄', '霜璃', '帝曜'];
 const _levels = ['初见', '新芽', '微光', '新星', '星耀', '星河'];
-const _covers = ['晨雾', '极光', '星轨', '远征'];
+const _covers = ['晨雾', '极光', '星轨', '远征', '落樱', '熔岩', '碧海', '鎏金'];
 int _style(Sq a, String key) => a['fx'] == false ? 0 : (a[key] as int? ?? 0);
 
 Widget _signature(BuildContext c, Sq a) {
@@ -37,7 +37,7 @@ Widget _signature(BuildContext c, Sq a) {
 /// artwork, suite ambient effects, and a centered overlapping framed avatar.
 Widget _banner(BuildContext c, Sq a) {
   final p = _p(c);
-  final cover = (a['cover'] as int? ?? 0).clamp(0, 3);
+  final cover = (a['cover'] as int? ?? 0).clamp(0, _covers.length - 1);
   final suiteId =
       _authorSuiteId(a) > 0 ? _authorSuiteId(a) : ShopSkin.of(c).suite;
   final spec = ShopSkin.suiteSpec(suiteId);
@@ -45,27 +45,7 @@ Widget _banner(BuildContext c, Sq a) {
   final grad = _sqActionGradient(c);
   final pulse = _SquarePulseScope.maybeOf(c);
 
-  final colors = [
-    [
-      Color.lerp(p.jadeTileBg, grad.first, p.isDark ? 0.24 : 0.14)!,
-      Color.lerp(p.tealTileBg, grad.last, p.isDark ? 0.20 : 0.12)!,
-    ],
-    [
-      const Color(0xFF1E3A8A),
-      Color.lerp(grad.first, const Color(0xFF7C3AED), 0.35)!,
-      grad.last,
-    ],
-    [
-      const Color(0xFF1E1B4B),
-      const Color(0xFF312E81),
-      const Color(0xFF0E7490),
-    ],
-    [
-      const Color(0xFF0B1120),
-      const Color(0xFF112A3E),
-      grad.first.withValues(alpha: 0.72),
-    ],
-  ][cover];
+  final colors = _sqCoverGradient(c, cover);
 
   const coverHeight = 114.0;
   const avatarOverlap = 34.0;
@@ -198,7 +178,10 @@ class _EditProfileState extends State<_EditProfile> {
                   const SizedBox(height: 8),
                   _sqCoverSelector(
                     c,
-                    selected: (a['cover'] as int? ?? 0).clamp(0, 3),
+                    selected: (a['cover'] as int? ?? 0).clamp(
+                      0,
+                      _covers.length - 1,
+                    ),
                     onSelect: (i) => setState(() => a['cover'] = i),
                   ),
                   const SizedBox(height: 14),
