@@ -478,18 +478,18 @@ class _GroupMembersPageState extends State<GroupMembersPage> {
   }
 
   String _getAvatarUrl(GroupMemberModel member) {
-    try {
-      String userId = member.userId;
-      String avatarName = member.avatar.isNotEmpty ? member.avatar : 'head.jpg';
-      String newAvatarUrl = globalUtil.getImageURL(userId, avatarName);
-      if (_avatarCache[userId] != newAvatarUrl) {
-        _avatarCache[userId] = newAvatarUrl;
-      }
-      return _avatarCache[userId]!;
-    } catch (e) {
-      debugPrint('获取头像 URL 失败: $e');
-      return '';
+    final userId = member.userId;
+    final url = UserAvatar.resolveUserAvatarUrl(
+      userId,
+      rawAvatar: member.avatar,
+      groupId: int.tryParse(widget.groupId),
+    );
+    if (url.isNotEmpty) {
+      _avatarCache[userId] = url;
+    } else {
+      _avatarCache.remove(userId);
     }
+    return url;
   }
 
   Widget _buildRoleBadge(int role, JadeGlassPalette palette) {

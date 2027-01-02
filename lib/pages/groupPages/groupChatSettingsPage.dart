@@ -14,7 +14,6 @@ import '../../api/getGroupInfoAPI.dart';
 import '../../api/delete_chat_history_api.dart';
 import '../../utils/gloabl.dart';
 import '../../utils/http.dart';
-import '../../core/cache/app_image_cache.dart';
 import '../../core/config/refresh_intervals.dart';
 import '../../features/groups/domain/group_role_policy.dart';
 import '../../shared/widgets/jade_glass_scaffold.dart';
@@ -52,7 +51,7 @@ class GroupChatSettingsPage extends StatefulWidget {
 class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
   String _groupName = '';
   String _groupAnnouncement = '未设置';
-  String _groupAvatar = 'https://via.placeholder.com/60';
+  String _groupAvatar = '';
   List<Map<String, dynamic>> _members = [];
   // 存储所有定时器，便于在需要时停止
   Timer? _timer;
@@ -361,14 +360,10 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
     _groupAnnouncement = group.description.isEmpty ? '未设置' : group.description;
     _groupName = group.groupName;
     _groupInfoModel = group;
-    try {
-      final avatarName = group.groupAvatar.isNotEmpty
-          ? group.groupAvatar
-          : 'head.jpg';
-      _groupAvatar = globalUtil.getImageURL(widget.groupId, avatarName);
-    } catch (error) {
-      debugPrint('更新群头像 URL 失败: $error');
-    }
+    _groupAvatar = UserAvatar.resolveGroupAvatarUrl(
+      widget.groupId,
+      group.groupAvatar,
+    );
   }
 
   @override
@@ -445,19 +440,17 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
   }
 
   List<Map<String, dynamic>> _memberViewModels(List<GroupMemberModel> members) {
+    final groupId = int.tryParse(widget.groupId);
     return members.map((member) {
-      String avatarUrl;
-      try {
-        final avatarName = member.avatar.isNotEmpty
-            ? member.avatar
-            : 'head.jpg';
-        final newAvatarUrl = globalUtil.getImageURL(member.userId, avatarName);
-        avatarUrl = _avatarCache[member.userId] == newAvatarUrl
-            ? _avatarCache[member.userId]!
-            : newAvatarUrl;
-        _avatarCache[member.userId] = newAvatarUrl;
-      } catch (_) {
-        avatarUrl = 'https://via.placeholder.com/40';
+      final avatarUrl = UserAvatar.resolveUserAvatarUrl(
+        member.userId,
+        rawAvatar: member.avatar,
+        groupId: groupId,
+      );
+      if (avatarUrl.isNotEmpty) {
+        _avatarCache[member.userId] = avatarUrl;
+      } else {
+        _avatarCache.remove(member.userId);
       }
       return {
         'id': member.userId,
@@ -1168,9 +1161,10 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
                                 ),
                                 child: UserAvatar(
                                   imageUrl:
-                                      _avatarCache[member['id']] ??
-                                      member['avatar'] ??
-                                      '',
+                                      (member['avatar']?.toString().isNotEmpty ==
+                                          true)
+                                      ? member['avatar'].toString()
+                                      : (_avatarCache[member['id']] ?? ''),
                                   radius: 22,
                                 ),
                               ),
@@ -1528,23 +1522,31 @@ class _GroupChatSettingsPageState extends State<GroupChatSettingsPage> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Container(
-                        width: 34,
-                        height: 34,
                         margin: const EdgeInsets.only(right: 8),
+                        padding: const EdgeInsets.all(1),
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           border: Border.all(
                             color: palette.glassCardBorder,
                             width: 1,
                           ),
-                          image: DecorationImage(
-                            image: _groupAvatar.startsWith('http')
-                                ? AppImageCache.provider(_groupAvatar)
-                                : FileImage(File(_groupAvatar))
-                                      as ImageProvider,
-                            fit: BoxFit.cover,
-                          ),
                         ),
+                        child: _groupAvatar.isNotEmpty &&
+                                !_groupAvatar.startsWith('http') &&
+                                File(_groupAvatar).existsSync()
+                            ? ClipOval(
+                                child: Image.file(
+                                  File(_groupAvatar),
+                                  width: 32,
+                                  height: 32,
+                                  fit: BoxFit.cover,
+                                ),
+                              )
+                            : UserAvatar(
+                                imageUrl: _groupAvatar,
+                                radius: 16,
+                                isGroup: true,
+                              ),
                       ),
                       Text(
                         '修改',

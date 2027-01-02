@@ -5,6 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_base/features/group_resources/data/group_resource_repository.dart';
 import 'package:flutter_base/features/group_resources/domain/group_resource.dart';
 import 'package:flutter_base/features/group_resources/presentation/group_resource_list_page.dart';
+import 'package:flutter_base/model/groupMemberModel.dart';
+import 'package:flutter_base/shared/widgets/user_avatar.dart';
+import 'package:flutter_base/utils/gloabl.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -234,6 +237,69 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('素材合集.zip'), findsOneWidget);
     expect(find.text('需求文档.pdf'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('群相册与群文件展示上传者真实用户头像且支持完整URL与成员缓存解析', (tester) async {
+    final global = GlobalUtil();
+    global.userName = 'u_me';
+    global.token = 'tok-avatar-test';
+    global.addGroupMembers(77, [
+      GroupMemberModel(
+        groupId: 77,
+        userId: 'u_alice',
+        groupNickName: '爱丽丝',
+        avatar: 'head_alice_99.jpg',
+      ),
+      GroupMemberModel(
+        groupId: 77,
+        userId: 'u_bob',
+        groupNickName: '鲍勃',
+        avatar: 'https://cdn.example.com/bob.jpg',
+      ),
+    ]);
+
+    final resolvedAlice = UserAvatar.resolveUserAvatarUrl(
+      'u_alice',
+      groupId: 77,
+    );
+    expect(resolvedAlice, contains('userName=u_alice'));
+    expect(resolvedAlice, contains('imageName=head_alice_99.jpg'));
+    expect(
+      UserAvatar.resolveUserAvatarUrl('u_bob', groupId: 77),
+      'https://cdn.example.com/bob.jpg',
+    );
+
+    final now = DateTime.now();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GroupResourceListPage(
+          groupId: 77,
+          groupName: '设计群',
+          type: GroupResourceType.album,
+          repository: _MixedGroupResourceRepository([
+            GroupResource(
+              id: 31,
+              groupId: 77,
+              type: GroupResourceType.album,
+              originalName: 'sunset.jpg',
+              mimeType: 'image/jpeg',
+              fileSize: 2048,
+              uploaderId: 'u_alice',
+              createdAt: now,
+              canDelete: true,
+            ),
+          ]),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final avatars = tester.widgetList<UserAvatar>(find.byType(UserAvatar));
+    expect(avatars, isNotEmpty);
+    expect(avatars.first.imageUrl, contains('head_alice_99.jpg'));
+    expect(find.text('爱丽丝'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
     expect(tester.takeException(), isNull);
   });
 }

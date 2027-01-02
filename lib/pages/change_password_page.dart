@@ -35,6 +35,8 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
   final _newPasswordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
   final _currentPasswordFocusNode = FocusNode();
+  Animation<double>? _routeAnimation;
+  bool _focusScheduled = false;
 
   bool _isSubmitting = false;
   bool _showCurrentPassword = false;
@@ -42,7 +44,32 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
   bool _showConfirmPassword = false;
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_focusScheduled) return;
+    _focusScheduled = true;
+    final anim = ModalRoute.of(context)?.animation;
+    if (anim == null || anim.status == AnimationStatus.completed) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _currentPasswordFocusNode.requestFocus();
+      });
+    } else {
+      _routeAnimation = anim;
+      anim.addStatusListener(_handleRouteAnimationStatus);
+    }
+  }
+
+  void _handleRouteAnimationStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed) {
+      _routeAnimation?.removeStatusListener(_handleRouteAnimationStatus);
+      _routeAnimation = null;
+      if (mounted) _currentPasswordFocusNode.requestFocus();
+    }
+  }
+
+  @override
   void dispose() {
+    _routeAnimation?.removeStatusListener(_handleRouteAnimationStatus);
     _currentPasswordController.dispose();
     _newPasswordController.dispose();
     _confirmPasswordController.dispose();
@@ -157,7 +184,8 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
               key: key,
               controller: controller,
               focusNode: focusNode,
-              autofocus: focusNode != null,
+              onTapOutside: (_) =>
+                  FocusManager.instance.primaryFocus?.unfocus(),
               obscureText: !visible,
               enableSuggestions: false,
               autocorrect: false,
@@ -197,7 +225,10 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
   @override
   Widget build(BuildContext context) {
     final palette = JadeGlassPalette.of(context);
-    return JadeGlassPageScaffold(
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+      child: JadeGlassPageScaffold(
       title: '修改密码',
       leading: TextButton(
         onPressed: _isSubmitting ? null : () => Navigator.pop(context),
@@ -230,6 +261,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
         ),
       ),
       body: SingleChildScrollView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: EdgeInsets.fromLTRB(
           12,
           10,
@@ -323,6 +355,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
           ],
         ),
       ),
+    ),
     );
   }
 }

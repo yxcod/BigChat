@@ -14,6 +14,8 @@ import '../../core/media/app_media_url.dart';
 import '../../model/messageModel.dart';
 import '../../shared/widgets/app_modal.dart';
 import '../../shared/widgets/jade_glass_scaffold.dart';
+import '../../shared/widgets/photo_preview.dart';
+import '../../shared/widgets/user_avatar.dart';
 import '../../utils/gloabl.dart';
 import '../../utils/http.dart';
 import '../../utils/storageUtil.dart';

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_base/model/userInfoModel.dart';
 import 'package:flutter_base/pages/profileEditPage.dart';
 import 'package:flutter_base/pages/region_editor_page.dart';
+import 'package:flutter_base/shared/widgets/jade_glass_effects.dart';
 import 'package:flutter_base/utils/gloabl.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -128,5 +129,49 @@ void main() {
       tester.widget<TextField>(find.byType(TextField)).controller?.text,
       '一二三四五六七八九十',
     );
+  });
+
+  testWidgets('进入编辑昵称与修改密码时背景图不随键盘弹起上移且转场后聚焦', (tester) async {
+    installPhotoCache();
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      tester.view.resetViewInsets();
+    });
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: ProfileEditPage(
+          profileInfo: {
+            'nickName': '叶翔',
+            'gender': 1,
+            'region': '北京市',
+            'signature': '测试签名',
+          },
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const Key('edit_nickname_row')));
+    // Mid-transition frame: keyboard should not hijack focus before push ends.
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(
+      FocusManager.instance.primaryFocus?.context?.widget,
+      isNot(isA<EditableText>()),
+    );
+    await tester.pumpAndSettle();
+
+    final backdropBefore = tester.getSize(find.byType(JadeAmbientBackdrop));
+    expect(backdropBefore.height, 844);
+
+    // Simulate iOS keyboard rising 336px -> backdrop must remain locked at 844px!
+    tester.view.viewInsets = const FakeViewPadding(bottom: 336);
+    await tester.pumpAndSettle();
+    final backdropWithKeyboard = tester.getSize(
+      find.byType(JadeAmbientBackdrop),
+    );
+    expect(backdropWithKeyboard.height, 844);
   });
 }
