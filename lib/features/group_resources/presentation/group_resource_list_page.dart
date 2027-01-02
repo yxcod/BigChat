@@ -13,8 +13,10 @@ import 'package:intl/intl.dart';
 import '../../documents/preview.dart';
 import '../../documents/document_source.dart';
 
+import '../../../api/getGroupMemberAPI.dart';
 import '../../../core/cache/app_image_cache.dart';
 import '../../../shared/widgets/photo_preview.dart';
+import '../../../shared/widgets/user_avatar.dart';
 import '../../../core/media/chat_file_saver.dart';
 import '../../../core/media/chat_file.dart' show maxChatFileBytes, formatFileSize;
 import '../../../core/media/chat_media_saver.dart';
@@ -74,6 +76,7 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
   final List<_PendingGroupResource> _pending = [];
   bool _loading = true;
   bool _uploading = false;
+  bool _membersFetched = false;
   double? _progress;
 
   _AlbumFilter _albumFilter = _AlbumFilter.all;
@@ -97,6 +100,36 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
     super.dispose();
   }
 
+  Future<void> _ensureGroupMembers() async {
+    if (_membersFetched ||
+        widget.groupId <= 0 ||
+        (GlobalUtil().token ?? '').trim().isEmpty) {
+      return;
+    }
+    final cached = GlobalUtil().getGroupMembers(widget.groupId);
+    final hasAllUploaders =
+        cached.isNotEmpty &&
+        _items.every(
+          (item) =>
+              item.uploaderId.trim().isEmpty ||
+              cached.any((m) => m.userId == item.uploaderId.trim()),
+        );
+    if (hasAllUploaders) {
+      _membersFetched = true;
+      return;
+    }
+    _membersFetched = true;
+    try {
+      final members = await getGroupMembers(widget.groupId);
+      if (members.isNotEmpty) {
+        GlobalUtil().addGroupMembers(widget.groupId, members);
+        if (mounted) setState(() {});
+      }
+    } catch (_) {
+      // Offline or test environment: fall back to cached profiles gracefully.
+    }
+  }
+
   Future<void> _load() async {
     if (mounted && _items.isEmpty) setState(() => _loading = true);
     try {
@@ -110,6 +143,7 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
           }
         });
       }
+      _ensureGroupMembers();
     } catch (error) {
       if (mounted) _message('加载失败：$error');
     } finally {
@@ -176,6 +210,11 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
       final myNick = GlobalUtil().userInfoModel.nickName?.trim() ?? '';
       return myNick.isNotEmpty ? myNick : '我';
     }
+    for (final m in GlobalUtil().getGroupMembers(widget.groupId)) {
+      if (m.userId.trim() == trimmed && m.groupNickName.trim().isNotEmpty) {
+        return m.groupNickName.trim();
+      }
+    }
     final friends = GlobalUtil().userInfoModel.friendListData;
     if (friends != null) {
       for (final f in friends) {
@@ -189,6 +228,36 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
       }
     }
     return trimmed;
+  }
+
+  Widget _buildUploaderAvatar(
+    String uploaderId, {
+    required double radius,
+    required double fontSize,
+  }) {
+    final name = _uploaderDisplayName(uploaderId);
+    final url = UserAvatar.resolveUserAvatarUrl(
+      uploaderId,
+      groupId: widget.groupId,
+    );
+    final letterFallback = ColoredBox(
+      color: _uploaderAvatarColor(uploaderId),
+      child: Center(
+        child: Text(
+          name.characters.first,
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: fontSize,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      ),
+    );
+    return UserAvatar(
+      imageUrl: url,
+      radius: radius,
+      fallback: letterFallback,
+    );
   }
 
   Color _uploaderAvatarColor(String uploaderId) {
@@ -303,18 +372,7 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
         for (final uid in uploaders)
           ListTile(
             key: ValueKey('uploader_filter_$uid'),
-            leading: CircleAvatar(
-              radius: 15,
-              backgroundColor: _uploaderAvatarColor(uid),
-              child: Text(
-                _uploaderDisplayName(uid).characters.first,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
+            leading: _buildUploaderAvatar(uid, radius: 15, fontSize: 12),
             title: Text(_uploaderDisplayName(uid)),
             subtitle: Text('共上传 ${counts[uid]} 项'),
             trailing: _selectedUploaderId == uid
@@ -600,17 +658,10 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
       items: (context) => [
         ListTile(
           dense: true,
-          leading: CircleAvatar(
+          leading: _buildUploaderAvatar(
+            item.uploaderId,
             radius: 15,
-            backgroundColor: _uploaderAvatarColor(item.uploaderId),
-            child: Text(
-              uploader.characters.first,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 12,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
+            fontSize: 12,
           ),
           title: Text('上传人：$uploader'),
           subtitle: Text('$uploadedAt · ${_size(item.fileSize)}'),
@@ -1230,7 +1281,6 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
     final localPath = _validLocalPath(item);
     final uploader = _uploaderDisplayName(item.uploaderId);
     final timeStr = DateFormat('HH:mm').format(item.createdAt.toLocal());
-    final avColor = _uploaderAvatarColor(item.uploaderId);
 
     return Container(
       key: ValueKey('group_album_card_${item.id}'),
@@ -1367,22 +1417,10 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
             child: Row(
               children: [
-                Container(
-                  width: 18,
-                  height: 18,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: avColor,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Text(
-                    uploader.characters.first,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 9.5,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
+                _buildUploaderAvatar(
+                  item.uploaderId,
+                  radius: 9,
+                  fontSize: 9.5,
                 ),
                 const SizedBox(width: 5),
                 Expanded(
@@ -1601,23 +1639,31 @@ class _GroupResourceListPageState extends State<GroupResourceListPage> {
                       runSpacing: 4,
                       children: [
                         Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 1.5,
-                          ),
+                          padding: const EdgeInsets.fromLTRB(3, 1.5, 6, 1.5),
                           decoration: BoxDecoration(
                             color: accent.withValues(
                               alpha: palette.isDark ? 0.22 : 0.11,
                             ),
-                            borderRadius: BorderRadius.circular(6),
+                            borderRadius: BorderRadius.circular(999),
                           ),
-                          child: Text(
-                            uploader,
-                            style: TextStyle(
-                              color: accent,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                            ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _buildUploaderAvatar(
+                                item.uploaderId,
+                                radius: 7.5,
+                                fontSize: 8.5,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                uploader,
+                                style: TextStyle(
+                                  color: accent,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                         Text(

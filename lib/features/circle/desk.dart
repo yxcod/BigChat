@@ -2041,17 +2041,42 @@ class _DeskState extends State<_Desk> {
       [Color(0xFF6366F1), Color(0xFF8B5CF6)],
     ];
     final grad = palettes[user.hashCode.abs() % palettes.length];
-    return Container(
-      width: size,
-      height: size,
+    final avatarUrl = UserAvatar.resolveUserAvatarUrl(
+      user,
+      groupId: api.group,
+    );
+    final fallbackTile = DecoratedBox(
       decoration: BoxDecoration(
-        shape: circle ? BoxShape.circle : BoxShape.rectangle,
-        borderRadius: circle ? null : BorderRadius.circular(size * 0.34),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: grad,
         ),
+      ),
+      child: Center(
+        child: Text(
+          glyph,
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: size * 0.40,
+            fontWeight: FontWeight.w800,
+            height: 1,
+          ),
+        ),
+      ),
+    );
+    if (circle) {
+      return UserAvatar(
+        imageUrl: avatarUrl,
+        radius: size / 2,
+        fallback: fallbackTile,
+      );
+    }
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(size * 0.34),
         boxShadow: [
           BoxShadow(
             color: grad.first.withValues(alpha: 0.24),
@@ -2060,15 +2085,20 @@ class _DeskState extends State<_Desk> {
           ),
         ],
       ),
-      alignment: Alignment.center,
-      child: Text(
-        glyph,
-        style: TextStyle(
-          color: Colors.white,
-          fontSize: size * 0.40,
-          fontWeight: FontWeight.w800,
-          height: 1,
-        ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(size * 0.34),
+        child: avatarUrl.isEmpty
+            ? fallbackTile
+            : PhotoPreview(
+                image: AppImageCache.provider(avatarUrl),
+                placeholder: fallbackTile,
+                thumbnailSide: 128,
+                maxDecodeSide: 256,
+                fit: BoxFit.cover,
+                frameBuilder: (_, child, frame, _) =>
+                    frame == null ? fallbackTile : child,
+                errorBuilder: (_, _, _) => fallbackTile,
+              ),
       ),
     );
   }

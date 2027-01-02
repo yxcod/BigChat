@@ -193,22 +193,30 @@ class JadeGlassPageScaffold extends StatelessWidget {
       value: overlayStyle,
       child: Scaffold(
         backgroundColor: palette.pageBg,
+        // Keep the full-screen ambient wallpaper/backdrop anchored during
+        // keyboard animations so the background image never jumps upward.
+        resizeToAvoidBottomInset: false,
         body: Stack(
           children: [
             Positioned.fill(child: JadeAmbientBackdrop(palette: palette)),
             SafeArea(
               bottom: false,
-              child: Column(
-                children: [
-                  _JadeGlassHeader(
-                    title: title,
-                    leading: leading,
-                    trailing: trailing,
-                    onBack: onBack,
-                    palette: palette,
-                  ),
-                  Expanded(child: body),
-                ],
+              child: Padding(
+                padding: EdgeInsets.only(
+                  bottom: MediaQuery.viewInsetsOf(context).bottom,
+                ),
+                child: Column(
+                  children: [
+                    _JadeGlassHeader(
+                      title: title,
+                      leading: leading,
+                      trailing: trailing,
+                      onBack: onBack,
+                      palette: palette,
+                    ),
+                    Expanded(child: body),
+                  ],
+                ),
               ),
             ),
           ],

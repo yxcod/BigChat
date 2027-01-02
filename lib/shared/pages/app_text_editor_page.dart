@@ -40,6 +40,9 @@ class AppTextEditorPage extends StatefulWidget {
 
 class _AppTextEditorPageState extends State<AppTextEditorPage> {
   late final TextEditingController _controller;
+  final FocusNode _focusNode = FocusNode();
+  Animation<double>? _routeAnimation;
+  bool _focusScheduled = false;
 
   @override
   void initState() {
@@ -49,7 +52,33 @@ class _AppTextEditorPageState extends State<AppTextEditorPage> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_focusScheduled) return;
+    _focusScheduled = true;
+    final anim = ModalRoute.of(context)?.animation;
+    if (anim == null || anim.status == AnimationStatus.completed) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _focusNode.requestFocus();
+      });
+    } else {
+      _routeAnimation = anim;
+      anim.addStatusListener(_handleRouteAnimationStatus);
+    }
+  }
+
+  void _handleRouteAnimationStatus(AnimationStatus status) {
+    if (status == AnimationStatus.completed) {
+      _routeAnimation?.removeStatusListener(_handleRouteAnimationStatus);
+      _routeAnimation = null;
+      if (mounted) _focusNode.requestFocus();
+    }
+  }
+
+  @override
   void dispose() {
+    _routeAnimation?.removeStatusListener(_handleRouteAnimationStatus);
+    _focusNode.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -71,84 +100,91 @@ class _AppTextEditorPageState extends State<AppTextEditorPage> {
   @override
   Widget build(BuildContext context) {
     final palette = JadeGlassPalette.of(context);
-    return JadeGlassPageScaffold(
-      title: widget.title,
-      leading: TextButton(
-        onPressed: () => Navigator.pop(context),
-        style: TextButton.styleFrom(
-          foregroundColor: palette.textPrimary,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          minimumSize: const Size(48, 36),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        ),
-        child: Text(
-          widget.cancelText,
-          style: TextStyle(
-            color: palette.textPrimary,
-            fontSize: 15.5,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-      ),
-      trailing: SizedBox(
-        height: 32,
-        child: FilledButton(
-          key: widget.saveButtonKey,
-          onPressed: _save,
-          style: FilledButton.styleFrom(
-            backgroundColor: palette.accentIcon,
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            minimumSize: const Size(56, 32),
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+      child: JadeGlassPageScaffold(
+        title: widget.title,
+        leading: TextButton(
+          onPressed: () => Navigator.pop(context),
+          style: TextButton.styleFrom(
+            foregroundColor: palette.textPrimary,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            minimumSize: const Size(48, 36),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            textStyle: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-            ),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
           ),
-          child: Text(widget.saveText),
-        ),
-      ),
-      body: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(
-          12,
-          10,
-          12,
-          MediaQuery.paddingOf(context).bottom + 24,
-        ),
-        child: JadeGlassCard(
-          radius: 20,
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-          child: TextField(
-            key: widget.fieldKey,
-            controller: _controller,
-            autofocus: true,
-            maxLength: widget.maxLength,
-            minLines: widget.maxLines > 1 ? widget.maxLines : 1,
-            maxLines: widget.maxLines,
-            textInputAction: widget.maxLines == 1
-                ? TextInputAction.done
-                : TextInputAction.newline,
-            onSubmitted: widget.maxLines == 1 ? (_) => _save() : null,
-            decoration: InputDecoration(
-              hintText: widget.hintText,
-              hintStyle: TextStyle(color: palette.textSecondary),
-              border: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              focusedBorder: InputBorder.none,
-              contentPadding: EdgeInsets.zero,
-              counterStyle: TextStyle(
-                color: palette.textSecondary,
-                fontSize: 12,
-              ),
-            ),
+          child: Text(
+            widget.cancelText,
             style: TextStyle(
               color: palette.textPrimary,
-              fontSize: 16.5,
-              height: 1.45,
+              fontSize: 15.5,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ),
+        trailing: SizedBox(
+          height: 32,
+          child: FilledButton(
+            key: widget.saveButtonKey,
+            onPressed: _save,
+            style: FilledButton.styleFrom(
+              backgroundColor: palette.accentIcon,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              minimumSize: const Size(56, 32),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              textStyle: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+            ),
+            child: Text(widget.saveText),
+          ),
+        ),
+        body: SingleChildScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: EdgeInsets.fromLTRB(
+            12,
+            10,
+            12,
+            MediaQuery.paddingOf(context).bottom + 24,
+          ),
+          child: JadeGlassCard(
+            radius: 20,
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+            child: TextField(
+              key: widget.fieldKey,
+              controller: _controller,
+              focusNode: _focusNode,
+              onTapOutside: (_) =>
+                  FocusManager.instance.primaryFocus?.unfocus(),
+              maxLength: widget.maxLength,
+              minLines: widget.maxLines > 1 ? widget.maxLines : 1,
+              maxLines: widget.maxLines,
+              textInputAction: widget.maxLines == 1
+                  ? TextInputAction.done
+                  : TextInputAction.newline,
+              onSubmitted: widget.maxLines == 1 ? (_) => _save() : null,
+              decoration: InputDecoration(
+                hintText: widget.hintText,
+                hintStyle: TextStyle(color: palette.textSecondary),
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                contentPadding: EdgeInsets.zero,
+                counterStyle: TextStyle(
+                  color: palette.textSecondary,
+                  fontSize: 12,
+                ),
+              ),
+              style: TextStyle(
+                color: palette.textPrimary,
+                fontSize: 16.5,
+                height: 1.45,
+              ),
             ),
           ),
         ),
