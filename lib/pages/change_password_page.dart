@@ -35,8 +35,8 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
   final _newPasswordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
   final _currentPasswordFocusNode = FocusNode();
-  Animation<double>? _routeAnimation;
-  bool _focusScheduled = false;
+  final _newPasswordFocusNode = FocusNode();
+  final _confirmPasswordFocusNode = FocusNode();
 
   bool _isSubmitting = false;
   bool _showCurrentPassword = false;
@@ -44,36 +44,13 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
   bool _showConfirmPassword = false;
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_focusScheduled) return;
-    _focusScheduled = true;
-    final anim = ModalRoute.of(context)?.animation;
-    if (anim == null || anim.status == AnimationStatus.completed) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _currentPasswordFocusNode.requestFocus();
-      });
-    } else {
-      _routeAnimation = anim;
-      anim.addStatusListener(_handleRouteAnimationStatus);
-    }
-  }
-
-  void _handleRouteAnimationStatus(AnimationStatus status) {
-    if (status == AnimationStatus.completed) {
-      _routeAnimation?.removeStatusListener(_handleRouteAnimationStatus);
-      _routeAnimation = null;
-      if (mounted) _currentPasswordFocusNode.requestFocus();
-    }
-  }
-
-  @override
   void dispose() {
-    _routeAnimation?.removeStatusListener(_handleRouteAnimationStatus);
     _currentPasswordController.dispose();
     _newPasswordController.dispose();
     _confirmPasswordController.dispose();
     _currentPasswordFocusNode.dispose();
+    _newPasswordFocusNode.dispose();
+    _confirmPasswordFocusNode.dispose();
     super.dispose();
   }
 
@@ -189,6 +166,8 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
               obscureText: !visible,
               enableSuggestions: false,
               autocorrect: false,
+              enableIMEPersonalizedLearning: false,
+              autofillHints: null,
               textInputAction: textInputAction,
               onSubmitted: (_) => onSubmitted?.call(),
               decoration: InputDecoration(
@@ -299,6 +278,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                     onToggleVisible: () => setState(
                       () => _showCurrentPassword = !_showCurrentPassword,
                     ),
+                    onSubmitted: () => _newPasswordFocusNode.requestFocus(),
                   ),
                   Divider(
                     height: 1,
@@ -309,6 +289,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                   _passwordField(
                     key: const Key('new_password_field'),
                     controller: _newPasswordController,
+                    focusNode: _newPasswordFocusNode,
                     hintText: '请输入新密码（不少于6位）',
                     icon: Icons.vpn_key_outlined,
                     iconBg: palette.tealTileBg,
@@ -317,6 +298,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                     visible: _showNewPassword,
                     onToggleVisible: () =>
                         setState(() => _showNewPassword = !_showNewPassword),
+                    onSubmitted: () => _confirmPasswordFocusNode.requestFocus(),
                   ),
                   Divider(
                     height: 1,
@@ -327,6 +309,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                   _passwordField(
                     key: const Key('confirm_password_field'),
                     controller: _confirmPasswordController,
+                    focusNode: _confirmPasswordFocusNode,
                     hintText: '请再次输入新密码',
                     icon: Icons.verified_user_outlined,
                     iconBg: palette.jadeTileBg,
