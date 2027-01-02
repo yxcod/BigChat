@@ -21,6 +21,7 @@ import '../../utils/presence_event.dart';
 import '../../utils/friend_sort_util.dart';
 import '../../model/friendInfoModel.dart';
 import '../../model/userInfoModel.dart';
+import '../../app/theme/android_display_polish.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_theme_context.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -529,6 +530,9 @@ class _FriendsPage extends State<Friendspage>
       [Color(0xFF19372E), Color(0xFF122721)],
     ];
     final hasSuite = suiteId > 0 || frameStyle > 0;
+    // Keep outer avatar silhouette balanced across plain, online-ring, and
+    // suite-framed rows so every row shares an identical 58x58 avatar slot.
+    final effectiveRadius = hasSuite ? (radius - 2.5).clamp(18.0, radius) : radius;
     final spec = hasSuite
         ? ShopSkin.suiteSpec(suiteId > 0 ? suiteId : frameStyle)
         : null;
@@ -551,8 +555,8 @@ class _FriendsPage extends State<Friendspage>
 
     final core = isDefault
         ? Container(
-            width: radius * 2,
-            height: radius * 2,
+            width: effectiveRadius * 2,
+            height: effectiveRadius * 2,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               gradient: LinearGradient(
@@ -573,7 +577,7 @@ class _FriendsPage extends State<Friendspage>
             child: glyph.isEmpty
                 ? Icon(
                     Icons.person_rounded,
-                    size: radius * 1.12,
+                    size: effectiveRadius * 1.12,
                     color: spec != null
                         ? (palette.isDark
                               ? spec.highlight
@@ -583,7 +587,7 @@ class _FriendsPage extends State<Friendspage>
                               : const Color(0xFF0F766E)),
                   )
                 : CustomPaint(
-                    size: Size.square(radius * 2),
+                    size: Size.square(effectiveRadius * 2),
                     painter: _AvatarGlyphPainter(
                       glyph: glyph,
                       color: spec != null
@@ -597,11 +601,11 @@ class _FriendsPage extends State<Friendspage>
                           : (palette.isDark
                                 ? const Color(0xFFD1FAE5)
                                 : const Color(0xFF065F46)),
-                      fontSize: radius * 0.72,
+                      fontSize: effectiveRadius * 0.72,
                     ),
                   ),
           )
-        : UserAvatar(imageUrl: friend.avatar, radius: radius);
+        : UserAvatar(imageUrl: friend.avatar, radius: effectiveRadius);
 
     final framed = hasSuite
         ? FriendSuiteAvatarFrame(
@@ -637,25 +641,33 @@ class _FriendsPage extends State<Friendspage>
           )
         : core;
 
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        framed,
-        if (friend.isOnline)
-          Positioned(
-            bottom: hasSuite ? -1 : 0,
-            right: hasSuite ? -1 : -1,
-            child: Container(
-              width: 11,
-              height: 11,
-              decoration: BoxDecoration(
-                color: const Color(0xFF10B981),
-                shape: BoxShape.circle,
-                border: Border.all(color: palette.cardBg, width: 2),
+    const slotSize = 58.0;
+    return SizedBox(
+      key: ValueKey('friend_avatar_slot_${friend.userName}'),
+      width: slotSize,
+      height: slotSize,
+      child: Center(
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            framed,
+            if (friend.isOnline)
+              Positioned(
+                bottom: hasSuite ? -1 : 0,
+                right: -1,
+                child: Container(
+                  width: 11,
+                  height: 11,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF10B981),
+                    shape: BoxShape.circle,
+                    border: Border.all(color: palette.cardBg, width: 2),
+                  ),
+                ),
               ),
-            ),
-          ),
-      ],
+          ],
+        ),
+      ),
     );
   }
 
@@ -683,6 +695,7 @@ class _FriendsPage extends State<Friendspage>
     final suiteEnd = spec == null
         ? null
         : (palette.isDark ? spec.accentEndDark : spec.accentEndLight);
+    final borderW = AndroidDisplayPolish.hairlineBorderWidth();
     final cardDecoration = hasSuite
         ? BoxDecoration(
             gradient: LinearGradient(
@@ -704,12 +717,12 @@ class _FriendsPage extends State<Friendspage>
               color: suiteAccent.withValues(
                 alpha: palette.isDark ? 0.36 : 0.28,
               ),
-              width: 1,
+              width: borderW,
             ),
             boxShadow: [
               BoxShadow(
-                color: suiteAccent.withValues(
-                  alpha: palette.isDark ? 0.18 : 0.12,
+                color: AndroidDisplayPolish.softenShadow(
+                  suiteAccent.withValues(alpha: palette.isDark ? 0.18 : 0.12),
                 ),
                 blurRadius: 16,
                 offset: const Offset(0, 5),
@@ -719,10 +732,10 @@ class _FriendsPage extends State<Friendspage>
         : BoxDecoration(
             color: palette.glassCardBg,
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: palette.glassCardBorder, width: 1),
+            border: Border.all(color: palette.glassCardBorder, width: borderW),
             boxShadow: [
               BoxShadow(
-                color: palette.glassShadow,
+                color: AndroidDisplayPolish.softenShadow(palette.glassShadow),
                 blurRadius: 18,
                 offset: const Offset(0, 6),
               ),
@@ -753,11 +766,11 @@ class _FriendsPage extends State<Friendspage>
                 borderRadius: BorderRadius.circular(18),
                 onTap: () => _openFriendDetail(friend),
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 72),
+                  constraints: const BoxConstraints(minHeight: 76),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 11,
+                      horizontal: 12,
+                      vertical: 9,
                     ),
                     child: Row(
                       children: [
@@ -768,8 +781,9 @@ class _FriendsPage extends State<Friendspage>
                           suiteId: suiteId,
                           frameStyle: frameStyle,
                         ),
-                        const SizedBox(width: 13),
+                        const SizedBox(width: 11),
                         Expanded(
+                          key: ValueKey('friend_text_col_${friend.userName}'),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.start,
