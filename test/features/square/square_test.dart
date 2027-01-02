@@ -705,4 +705,32 @@ void main() {
       expect(t.takeException(), isNull);
     }
   });
+
+  testWidgets('星圈帖子使用轻盈微星圈标与右上角小盾管理图标', (t) async {
+    final base = squareRequestOverride!;
+    squareRequestOverride = (b) async {
+      final r = await base(b);
+      if (b['op'] == 'feed') {
+        r['rows'] = [
+          {
+            ...post,
+            'options': null,
+            'hub': 33,
+            'hubName': '光影收藏家',
+            'manager': true,
+          },
+        ];
+      }
+      return r;
+    };
+    await host(t, 3, const SquarePage());
+    expect(find.text('光影收藏家'), findsOneWidget);
+    expect(find.text('管理帖子'), findsNothing);
+    expect(find.byTooltip('圈内管理'), findsOneWidget);
+    await t.tap(find.byTooltip('圈内管理'));
+    await t.pumpAndSettle();
+    expect(find.text('圈内管理'), findsOneWidget);
+    expect(find.text('圈内置顶'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
 }
