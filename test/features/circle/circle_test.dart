@@ -20,8 +20,10 @@ void main() {
 
   late List<Data> calls;
   late Data saved;
-  setUp(() {
+  setUp(() async {
     SharedPreferences.setMockInitialValues({});
+    await StorageUtil.init();
+    CircleMemberLevelCache.instance.resetForTest();
     GlobalUtil().userName = 'tom';
     calls = [];
     saved = {};
@@ -240,7 +242,7 @@ void main() {
   for (final private in [true, false]) {
     testWidgets('回应仅包含普通消息 private=$private', (t) async {
       await host(t, 1, private: private);
-      expect(calls.first['ids'], [42]);
+      expect(calls.firstWhere((b) => b['op'] == 'sync')['ids'], [42]);
       await t.longPress(find.text('测试消息42'));
       await t.pumpAndSettle();
       await tap(t, '👍');
@@ -538,6 +540,85 @@ void main() {
     expect(find.text('签到与荣誉'), findsOneWidget);
     expect(t.takeException(), isNull);
     await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('群等级标识进入聊天首帧立即显示（预热缓存 + 本地持久化 + 0ms并行拉取无卡顿跳出）', (t) async {
+    int rankCalls = 0;
+    circleOverride = (b) async {
+      if (b['op'] == 'rank') {
+        rankCalls++;
+        return {
+          'code': 100,
+          'xp': 2600,
+          'sign': {'done': true, 'streak': 5},
+          'users': [
+            {'account': 'tom', 'name': '叶翔', 'xp': 37},
+            {'account': 'alice', 'name': '林然', 'xp': 640},
+            {'account': 'king', 'name': '群主', 'xp': 2100},
+          ],
+        };
+      }
+      return {'code': 100, 'admin': false, 'pin': []};
+    };
+
+    // 1. 模拟从会话列表预热群等级缓存
+    CircleMemberLevelCache.instance.prefetchGroups(const [88]);
+    await t.pump();
+    expect(rankCalls, 1);
+
+    // 2. 刚进入群聊：仅 pumpWidget（第 0 帧，不等待任何网络或 380ms 防抖）即直接显示等级标识
+    await t.pumpWidget(
+      MaterialApp(
+        theme: ShopSkin(List.filled(5, 3)).apply(AppTheme.light),
+        home: const Scaffold(
+          body: CircleChat(
+            group: 88,
+            child: Column(
+              children: [
+                CircleMemberLevelBadge(account: 'tom'),
+                CircleMemberLevelBadge(account: 'alice'),
+                CircleMemberLevelBadge(account: 'king'),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Lv.1 初见'), findsOneWidget);
+    expect(find.text('Lv.7 星耀'), findsOneWidget);
+    expect(find.text('Lv.22 传说'), findsOneWidget);
+
+    // 3. 模拟 App 冷重启（清空内存缓存，保留本地 StorageUtil 持久化）后再次进入，首帧同样立即显示
+    await t.pumpWidget(const SizedBox());
+    CircleMemberLevelCache.instance.resetForTest();
+    // 即使此时服务端返回极慢/未返回，首帧也已从本地持久化同步渲染出标识
+    circleOverride = (b) async => Future<Data>.delayed(
+      const Duration(seconds: 5),
+      () => {'code': 100, 'admin': false, 'pin': [], 'users': []},
+    );
+    await t.pumpWidget(
+      MaterialApp(
+        theme: ShopSkin(List.filled(5, 3)).apply(AppTheme.light),
+        home: const Scaffold(
+          body: CircleChat(
+            group: 88,
+            child: Column(
+              children: [
+                CircleMemberLevelBadge(account: 'tom'),
+                CircleMemberLevelBadge(account: 'alice'),
+                CircleMemberLevelBadge(account: 'king'),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Lv.1 初见'), findsOneWidget);
+    expect(find.text('Lv.7 星耀'), findsOneWidget);
+    expect(find.text('Lv.22 传说'), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 6));
   });
 
   testWidgets('幸运转盘方案A：场景模板、单行添加、防重校验、删除与胶囊编辑', (t) async {
