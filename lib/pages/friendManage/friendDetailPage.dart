@@ -5,7 +5,9 @@ import 'package:flutter_base/features/star_shop/themed_icons.dart';
 import 'package:flutter_base/features/spark/spark_store.dart';
 import 'package:flutter_base/features/spark/spark_widgets.dart';
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../features/games/profile_game_watch.dart';
 import '../../features/games/game_room.dart';
@@ -21,6 +23,7 @@ import '../../features/moments/data/server_moments_repository.dart';
 import '../../features/moments/domain/moment.dart';
 import '../../features/moments/presentation/my_moments_page.dart';
 import '../../utils/gloabl.dart';
+import '../../utils/storageUtil.dart';
 import '../../features/calls/application/call_coordinator.dart';
 import '../../shared/widgets/fullscreen_image_viewer.dart';
 import '../../core/media/video_media.dart';
@@ -31,6 +34,213 @@ import '../../shared/widgets/jade_glass_scaffold.dart';
 import 'friendSettingsPage.dart';
 import '../../model/userInfoModel.dart';
 import '../../features/reporting/presentation/user_report_page.dart';
+
+/// Cached snapshot of a visited user's profile, space header, recent games,
+/// and latest visible moment preview for instant Frame-0 rendering with silent
+/// background revalidation (stale-while-revalidate).
+class FriendProfileSnapshot {
+  const FriendProfileSnapshot({
+    this.nickname = '',
+    this.avatar = '',
+    this.signature = '',
+    this.gender = 0,
+    this.region = '',
+    this.space,
+    this.hasLoadedSpace = false,
+    this.latestMoment,
+    this.hasLoadedMoments = false,
+    this.momentsForFriend = false,
+  });
+
+  final String nickname;
+  final String avatar;
+  final String signature;
+  final int gender;
+  final String region;
+  final UserSpaceData? space;
+  final bool hasLoadedSpace;
+  final Moment? latestMoment;
+  final bool hasLoadedMoments;
+  final bool momentsForFriend;
+
+  FriendProfileSnapshot copyWith({
+    String? nickname,
+    String? avatar,
+    String? signature,
+    int? gender,
+    String? region,
+    UserSpaceData? space,
+    bool clearSpace = false,
+    bool? hasLoadedSpace,
+    Moment? latestMoment,
+    bool clearLatestMoment = false,
+    bool? hasLoadedMoments,
+    bool? momentsForFriend,
+  }) => FriendProfileSnapshot(
+    nickname: nickname ?? this.nickname,
+    avatar: avatar ?? this.avatar,
+    signature: signature ?? this.signature,
+    gender: gender ?? this.gender,
+    region: region ?? this.region,
+    space: clearSpace ? null : (space ?? this.space),
+    hasLoadedSpace: hasLoadedSpace ?? this.hasLoadedSpace,
+    latestMoment: clearLatestMoment
+        ? null
+        : (latestMoment ?? this.latestMoment),
+    hasLoadedMoments: hasLoadedMoments ?? this.hasLoadedMoments,
+    momentsForFriend: momentsForFriend ?? this.momentsForFriend,
+  );
+}
+
+class FriendProfileSnapshotCache {
+  FriendProfileSnapshotCache._();
+  static final FriendProfileSnapshotCache instance =
+      FriendProfileSnapshotCache._();
+
+  static const String _diskPrefix = 'friend_profile_basic_v1_';
+  static const int _maxEntries = 120;
+
+  String _owner = '';
+  bool _diskLoaded = false;
+  final Map<String, FriendProfileSnapshot> _entries = {};
+
+  void _ensureOwner() {
+    final owner = (GlobalUtil().userName ?? '').trim();
+    if (owner == _owner) return;
+    _owner = owner;
+    _diskLoaded = false;
+    _entries.clear();
+  }
+
+  void _ensureDiskLoaded() {
+    _ensureOwner();
+    if (_diskLoaded || _owner.isEmpty) return;
+    _diskLoaded = true;
+    try {
+      final raw = StorageUtil.getString(
+        '$_diskPrefix${Uri.encodeComponent(_owner)}',
+      );
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+      decoded.forEach((k, v) {
+        final target = k.toString().trim();
+        if (target.isEmpty || v is! Map || _entries.containsKey(target)) return;
+        _entries[target] = FriendProfileSnapshot(
+          nickname: v['n']?.toString() ?? '',
+          signature: v['s']?.toString() ?? '',
+          gender: (v['g'] as num?)?.toInt() ?? 0,
+          region: v['r']?.toString() ?? '',
+        );
+      });
+    } catch (_) {}
+  }
+
+  void _persistBasicDisk() {
+    if (_owner.isEmpty) return;
+    try {
+      final payload = <String, Map<String, dynamic>>{};
+      final keys = _entries.keys.toList();
+      final start = keys.length > _maxEntries ? keys.length - _maxEntries : 0;
+      for (final target in keys.sublist(start)) {
+        final snap = _entries[target]!;
+        if (snap.nickname.isEmpty &&
+            snap.signature.isEmpty &&
+            snap.gender == 0 &&
+            snap.region.isEmpty) {
+          continue;
+        }
+        // Only persist non-sensitive public basic fields (never signed URLs).
+        payload[target] = {
+          'n': snap.nickname,
+          's': snap.signature,
+          'g': snap.gender,
+          'r': snap.region,
+        };
+      }
+      unawaited(
+        StorageUtil.setString(
+          '$_diskPrefix${Uri.encodeComponent(_owner)}',
+          jsonEncode(payload),
+        ),
+      );
+    } catch (_) {}
+  }
+
+  FriendProfileSnapshot? read(String targetUserName) {
+    final key = targetUserName.trim();
+    if (key.isEmpty) return null;
+    _ensureDiskLoaded();
+    return _entries[key];
+  }
+
+  void saveBasic(
+    String targetUserName, {
+    String? nickname,
+    String? avatar,
+    String? signature,
+    int? gender,
+    String? region,
+  }) {
+    final key = targetUserName.trim();
+    if (key.isEmpty) return;
+    _ensureDiskLoaded();
+    final prev = _entries[key] ?? const FriendProfileSnapshot();
+    final next = prev.copyWith(
+      nickname: nickname != null && nickname.isNotEmpty ? nickname : null,
+      avatar: avatar != null && avatar.isNotEmpty ? avatar : null,
+      signature: signature,
+      gender: gender,
+      region: region,
+    );
+    _entries.remove(key);
+    _entries[key] = next;
+    while (_entries.length > _maxEntries) {
+      _entries.remove(_entries.keys.first);
+    }
+    _persistBasicDisk();
+  }
+
+  void saveSpace(String targetUserName, UserSpaceData space) {
+    final key = targetUserName.trim();
+    if (key.isEmpty) return;
+    _ensureDiskLoaded();
+    final prev = _entries[key] ?? const FriendProfileSnapshot();
+    _entries.remove(key);
+    _entries[key] = prev.copyWith(space: space, hasLoadedSpace: true);
+    while (_entries.length > _maxEntries) {
+      _entries.remove(_entries.keys.first);
+    }
+  }
+
+  void saveLatestMoment(
+    String targetUserName, {
+    required Moment? moment,
+    required bool forFriend,
+  }) {
+    final key = targetUserName.trim();
+    if (key.isEmpty) return;
+    _ensureDiskLoaded();
+    final prev = _entries[key] ?? const FriendProfileSnapshot();
+    _entries.remove(key);
+    _entries[key] = prev.copyWith(
+      latestMoment: moment,
+      clearLatestMoment: moment == null,
+      hasLoadedMoments: true,
+      momentsForFriend: forFriend,
+    );
+    while (_entries.length > _maxEntries) {
+      _entries.remove(_entries.keys.first);
+    }
+  }
+
+  @visibleForTesting
+  void resetForTest() {
+    _owner = '';
+    _diskLoaded = false;
+    _entries.clear();
+  }
+}
 
 class FriendDetailPage extends StatefulWidget {
   final Map<String, dynamic> friendData;
@@ -64,8 +274,10 @@ class _FriendDetailPageState extends State<FriendDetailPage>
   Moment? _latestVisibleMoment;
   bool _isLoadingMoments = true;
   bool _momentLoadFailed = false;
+  bool _hadCachedMoments = false;
   UserSpaceData? _space;
   bool _loadingCover = true;
+  late String _nickname;
   late String _signature;
   late String _remark;
   late String _avatar;
@@ -76,9 +288,8 @@ class _FriendDetailPageState extends State<FriendDetailPage>
       widget.friendData['userName']?.toString().trim() ?? '';
 
   String get _displayName {
-    final nickname = widget.friendData['nickname']?.toString().trim() ?? '';
     if (_isFriend && _remark.isNotEmpty) return _remark;
-    return nickname.isEmpty ? _targetUserName : nickname;
+    return _nickname.isEmpty ? _targetUserName : _nickname;
   }
 
   @override
@@ -89,11 +300,36 @@ class _FriendDetailPageState extends State<FriendDetailPage>
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     _momentsRepository =
         widget.momentsRepository ?? ServerMomentsRepository.instance;
-    _gender = int.tryParse(widget.friendData['gender']?.toString() ?? '') ?? 0;
-    _region = widget.friendData['region']?.toString().trim() ?? '';
-    _signature = widget.friendData['signature']?.toString().trim() ?? '';
+    final cached = FriendProfileSnapshotCache.instance.read(_targetUserName);
+    final argNickname = widget.friendData['nickname']?.toString().trim() ?? '';
+    final argGender = int.tryParse(widget.friendData['gender']?.toString() ?? '');
+    final argRegion = widget.friendData['region']?.toString().trim() ?? '';
+    final argSignature = widget.friendData['signature']?.toString().trim() ?? '';
+    final argAvatar = widget.friendData['avatar']?.toString().trim() ?? '';
+
+    _nickname = argNickname.isNotEmpty ? argNickname : (cached?.nickname ?? '');
+    _gender = (argGender != null && argGender != 0)
+        ? argGender
+        : (cached?.gender ?? 0);
+    _region = argRegion.isNotEmpty ? argRegion : (cached?.region ?? '');
+    _signature = argSignature.isNotEmpty
+        ? argSignature
+        : (cached?.signature ?? '');
     _remark = widget.friendData['remark']?.toString().trim() ?? '';
-    _avatar = widget.friendData['avatar']?.toString().trim() ?? '';
+    _avatar = argAvatar.isNotEmpty ? argAvatar : (cached?.avatar ?? '');
+
+    if (cached != null) {
+      if (cached.hasLoadedSpace) {
+        _space = cached.space;
+        _loadingCover = false;
+      }
+      if (cached.hasLoadedMoments && cached.momentsForFriend == _isFriend) {
+        _latestVisibleMoment = cached.latestMoment;
+        _isLoadingMoments = false;
+        _hadCachedMoments = true;
+      }
+    }
+
     _loadSpaceProfile();
     _loadBasicProfile();
     _loadMomentPreview();
@@ -149,6 +385,23 @@ class _FriendDetailPageState extends State<FriendDetailPage>
     super.dispose();
   }
 
+  static bool _sameSpace(UserSpaceData? a, UserSpaceData b) {
+    if (a == null) return false;
+    return a.ownerUserName == b.ownerUserName &&
+        a.isOwner == b.isOwner &&
+        a.coverImageUrl == b.coverImageUrl &&
+        listEquals(a.recentGames, b.recentGames);
+  }
+
+  static bool _sameMomentPreview(Moment? a, Moment? b) {
+    if (identical(a, b)) return true;
+    if (a == null || b == null) return false;
+    return a.id == b.id &&
+        a.content == b.content &&
+        a.visibility == b.visibility &&
+        listEquals(a.mediaPaths, b.mediaPaths);
+  }
+
   Future<void> _loadSpaceProfile() async {
     try {
       if (_targetUserName.isEmpty) return;
@@ -158,14 +411,17 @@ class _FriendDetailPageState extends State<FriendDetailPage>
       final loader =
           widget.spaceLoader ?? ServerUserSpaceRepository().fetchProfile;
       final space = await loader(_targetUserName);
-      if (mounted && space.ownerUserName == _targetUserName) {
-        setState(() => _space = space);
-        _syncGameWatch();
+      if (space.ownerUserName == _targetUserName) {
+        FriendProfileSnapshotCache.instance.saveSpace(_targetUserName, space);
+        if (mounted && !_sameSpace(_space, space)) {
+          setState(() => _space = space);
+          _syncGameWatch();
+        }
       }
     } catch (_) {
       // A missing space or old server must not hide the base profile.
     } finally {
-      if (mounted) setState(() => _loadingCover = false);
+      if (mounted && _loadingCover) setState(() => _loadingCover = false);
     }
   }
 
@@ -174,15 +430,40 @@ class _FriendDetailPageState extends State<FriendDetailPage>
     if (_targetUserName.isEmpty || loader == null) return;
     try {
       final userInfo = await loader(_targetUserName);
+      final nextNickname = (userInfo.nickName ?? '').trim().isNotEmpty
+          ? userInfo.nickName!.trim()
+          : _nickname;
+      final nextAvatar = (userInfo.avatar ?? '').trim().isNotEmpty
+          ? userInfo.avatar!.trim()
+          : _avatar;
+      final nextSignature = userInfo.signature?.trim() ?? '';
+      final nextGender = userInfo.gender;
+      final nextRegion = userInfo.region.trim();
+
+      FriendProfileSnapshotCache.instance.saveBasic(
+        _targetUserName,
+        nickname: nextNickname,
+        avatar: nextAvatar,
+        signature: nextSignature,
+        gender: nextGender,
+        region: nextRegion,
+      );
       if (!mounted) return;
-      setState(() {
-        _gender = userInfo.gender;
-        _region = userInfo.region.trim();
-        if ((userInfo.avatar ?? '').trim().isNotEmpty) {
-          _avatar = userInfo.avatar!.trim();
-        }
-        _signature = userInfo.signature?.trim() ?? '';
-      });
+      final changed =
+          nextNickname != _nickname ||
+          nextAvatar != _avatar ||
+          nextSignature != _signature ||
+          nextGender != _gender ||
+          nextRegion != _region;
+      if (changed) {
+        setState(() {
+          _nickname = nextNickname;
+          _avatar = nextAvatar;
+          _signature = nextSignature;
+          _gender = nextGender;
+          _region = nextRegion;
+        });
+      }
     } catch (error) {
       debugPrint('加载用户性别和地区失败，使用已有资料: $error');
     }
@@ -203,21 +484,37 @@ class _FriendDetailPageState extends State<FriendDetailPage>
           : moments
                 .where((moment) => moment.visibility == MomentVisibility.public)
                 .toList(growable: false);
+      final nextLatest = visibleMoments.isEmpty ? null : visibleMoments.first;
+      FriendProfileSnapshotCache.instance.saveLatestMoment(
+        _targetUserName,
+        moment: nextLatest,
+        forFriend: _isFriend,
+      );
       if (!mounted) return;
-      setState(() {
-        _latestVisibleMoment = visibleMoments.isEmpty
-            ? null
-            : visibleMoments.first;
-        _isLoadingMoments = false;
-        _momentLoadFailed = false;
-      });
+      final changed =
+          _isLoadingMoments ||
+          _momentLoadFailed ||
+          !_sameMomentPreview(_latestVisibleMoment, nextLatest);
+      if (changed) {
+        setState(() {
+          _latestVisibleMoment = nextLatest;
+          _isLoadingMoments = false;
+          _momentLoadFailed = false;
+          _hadCachedMoments = true;
+        });
+      }
     } catch (error) {
       debugPrint('加载好友动态预览失败: $error');
       if (!mounted) return;
-      setState(() {
-        _isLoadingMoments = false;
-        _momentLoadFailed = true;
-      });
+      if (_hadCachedMoments) {
+        // Keep previously cached moment preview intact during transient errors.
+        if (_isLoadingMoments) setState(() => _isLoadingMoments = false);
+      } else {
+        setState(() {
+          _isLoadingMoments = false;
+          _momentLoadFailed = true;
+        });
+      }
     }
   }
 
@@ -674,7 +971,7 @@ class _FriendDetailPageState extends State<FriendDetailPage>
   ) {
     final skin = ShopSkin.of(context);
     final spec = skin.spec;
-    final nickname = widget.friendData['nickname']?.toString().trim() ?? '';
+    final nickname = _nickname;
     final secondary = TextStyle(color: palette.textSecondary, fontSize: 12.5);
     final pack = activeSuite == 0 ? 0 : spec.iconPack;
     final cardRadius = pack == 4 ? 18.0 : 24.0;

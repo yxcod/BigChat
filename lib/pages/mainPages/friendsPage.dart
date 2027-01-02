@@ -421,8 +421,20 @@ class _FriendsPage extends State<Friendspage>
   }
 
   Future<void> _openFriendDetail(Friend friend) async {
-    await PeerOutfitCache.prefetch(friend.userName);
+    if (PeerOutfitCache.peek(friend.userName) != null) {
+      // Already cached from friend list or prior visit: open immediately and
+      // revalidate outfit silently in the background.
+      unawaited(PeerOutfitCache.prefetch(friend.userName));
+    } else {
+      await PeerOutfitCache.prefetch(
+        friend.userName,
+        timeout: const Duration(milliseconds: 280),
+      );
+    }
     if (!mounted) return;
+    final rawFriend = _globalUtil.userInfoModel.friendListData
+        ?.where((item) => item.userName == friend.userName)
+        .firstOrNull;
     final friendDeleted = await Navigator.pushNamed(
       context,
       '/friendDetailPage',
@@ -432,6 +444,10 @@ class _FriendsPage extends State<Friendspage>
         'nickname': friend.nickName,
         'userName': friend.userName,
         'signature': friend.signature,
+        if (rawFriend != null) ...{
+          'gender': rawFriend.gender,
+          'region': rawFriend.region,
+        },
         'isFriend': true,
       },
     );
