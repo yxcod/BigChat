@@ -1038,7 +1038,10 @@ class _ComposerState extends State<SquareComposer> {
     return PopScope(
       canPop: !busy,
       child: _SquarePulseScope(
-        child: JadeGlassPageScaffold(
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+          child: JadeGlassPageScaffold(
           title: editing
               ? '编辑帖子'
               : widget.source == null
@@ -1060,6 +1063,8 @@ class _ComposerState extends State<SquareComposer> {
                   ),
                 Expanded(
                   child: ListView(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
                     padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
                     children: [
                       if (!editing && widget.source == null) ...[
@@ -1172,6 +1177,8 @@ class _ComposerState extends State<SquareComposer> {
                             // Generous Main Body Editor (always first TextField in tree!)
                             TextField(
                               controller: body,
+                              onTapOutside: (_) =>
+                                  FocusManager.instance.primaryFocus?.unfocus(),
                               onChanged: (v) {
                                 if (v.endsWith('#')) pickTopic();
                               },
@@ -1698,6 +1705,7 @@ class _ComposerState extends State<SquareComposer> {
             ),
           ),
         ),
+      ),
       ),
     );
   }

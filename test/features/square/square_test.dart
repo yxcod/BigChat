@@ -497,10 +497,9 @@ void main() {
       }
       await t.tap(find.text('星轨'));
       await t.pumpAndSettle();
-      await t.enterText(find.byType(TextFormField), '新的故事');
-      await t.drag(find.byType(ListView).first, const Offset(0, -520));
+      await t.tap(find.text('简介与成长'));
       await t.pumpAndSettle();
-      await t.ensureVisible(find.text('保存主页'));
+      await t.enterText(find.byType(TextFormField), '新的故事');
       await t.pumpAndSettle();
       await t.tap(find.text('保存主页'));
       await t.pumpAndSettle();
@@ -883,6 +882,96 @@ void main() {
     await t.tap(find.byTooltip('搜索'));
     await t.pumpAndSettle();
     expect(find.text('广场热议话题'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('方案B 通顶全幅作者主页、双分栏装扮工坊与点击空白收起键盘修复', (t) async {
+    final base = squareRequestOverride!;
+    squareRequestOverride = (b) async {
+      final r = await base(b);
+      if (b['op'] == 'people') {
+        r['author'] = {
+          ...author,
+          'user': 'alice',
+          'name': '叶翔',
+          'level': 2,
+          'xp': 23,
+          'fans': 48,
+          'following': 12,
+          'posts': 16,
+          'likes': 236,
+          'bio': '记录星海日常与灵感瞬间',
+          'palette': 7,
+          'frame': 7,
+          'cover': 1,
+        };
+      }
+      return r;
+    };
+
+    await host(
+      t,
+      7,
+      const SquarePage(title: '我的主页', user: 'alice', channel: 'author'),
+    );
+    expect(find.text('装扮主页'), findsOneWidget);
+    expect(find.text('全部帖子 · 16'), findsOneWidget);
+    if (capture) {
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('/tmp/184-profile-b.png'),
+      );
+    }
+
+    await t.tap(find.text('装扮主页'));
+    await t.pumpAndSettle();
+    expect(find.text('吸顶实时预览'), findsOneWidget);
+    expect(find.text('封面与特效'), findsOneWidget);
+    expect(find.text('简介与成长'), findsOneWidget);
+    expect(find.text('重置'), findsOneWidget);
+    expect(find.text('保存主页'), findsOneWidget);
+    if (capture) {
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('/tmp/184-dress-b.png'),
+      );
+    }
+
+    // Switch to Bio & Growth tab, focus bio field, then tap blank space to verify keyboard dismiss
+    await t.tap(find.text('简介与成长'));
+    await t.pumpAndSettle();
+    await t.tap(find.byType(TextFormField));
+    await t.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus?.hasPrimaryFocus, isTrue);
+
+    // Tap on the pinned preview area outside TextFormField -> focus must unfocus!
+    await t.tap(find.text('吸顶实时预览'));
+    await t.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus?.context?.widget, isNot(isA<EditableText>()));
+
+    // Verify reset restores cover & bio cleanly
+    await t.enterText(find.byType(TextFormField), '临时修改');
+    await t.pumpAndSettle();
+    await t.tap(find.text('重置'));
+    await t.pumpAndSettle();
+    expect(find.text('记录星海日常与灵感瞬间'), findsAtLeastNWidgets(1));
+
+    // Narrow 320px + 1.35x scale on dark suite 4
+    t.view.physicalSize = const Size(320, 680);
+    t.view.devicePixelRatio = 1;
+    await t.pumpWidget(const SizedBox.shrink());
+    await host(
+      t,
+      4,
+      const MediaQuery(
+        data: MediaQueryData(
+          size: Size(320, 680),
+          textScaler: TextScaler.linear(1.35),
+        ),
+        child: SquarePage(title: '我的主页', user: 'alice', channel: 'author'),
+      ),
+    );
+    expect(find.text('装扮主页'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 }

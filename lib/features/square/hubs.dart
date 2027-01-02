@@ -893,10 +893,14 @@ class _EditHub extends State<_HubEditor> {
     }
 
     return _SquarePulseScope(
-      child: JadeGlassPageScaffold(
-        title: widget.h == null ? '创建星圈' : '星圈设置',
-        body: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 48),
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+        child: JadeGlassPageScaffold(
+          title: widget.h == null ? '创建星圈' : '星圈设置',
+          body: ListView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 48),
           children: [
             // Live Panoramic Hub Namecard Preview
             _hubArt(
@@ -1165,6 +1169,7 @@ class _EditHub extends State<_HubEditor> {
             ),
           ],
         ),
+      ),
       ),
     );
   }

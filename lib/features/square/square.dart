@@ -798,7 +798,8 @@ class _SquareState extends State<SquarePage> {
               ],
             ),
           ),
-        if (person.isNotEmpty) _Profile(person, () => _load()),
+        if (person.isNotEmpty && widget.user == null)
+          _Profile(person, () => _load()),
         const SizedBox(height: 6),
       ],
     );
@@ -872,6 +873,120 @@ class _SquareState extends State<SquarePage> {
         },
       ),
     );
+    if (!main && widget.user != null) {
+      final skin = ShopSkin.of(c);
+      final bottomInset = MediaQuery.paddingOf(c).bottom;
+      return _SquarePulseScope(
+        child: Scaffold(
+          backgroundColor: p.pageBg,
+          body: Stack(
+            children: [
+              Positioned.fill(child: JadeAmbientBackdrop(palette: p)),
+              if (skin.suite > 0)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: Opacity(
+                      opacity: p.isDark ? 0.34 : 0.24,
+                      child: ShopSuiteAmbientLayer(suite: skin.suite),
+                    ),
+                  ),
+                ),
+              MediaQuery.removePadding(
+                context: c,
+                removeTop: true,
+                child: RefreshIndicator(
+                  onRefresh: () => _load(),
+                  child: ListView.builder(
+                    controller: scroll,
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: EdgeInsets.only(bottom: bottomInset + 56),
+                    itemCount: rows.length + 2,
+                    itemBuilder: (c, i) {
+                      if (i == 0) {
+                        if (person.isNotEmpty) {
+                          return _Profile(person, () => _load());
+                        }
+                        return SafeArea(
+                          bottom: false,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                            child: Row(
+                              children: [
+                                JadeGlassCircleButton(
+                                  icon: Icons.arrow_back_ios_new_rounded,
+                                  size: 38,
+                                  iconSize: 17,
+                                  tooltip: '返回',
+                                  onPressed: () => Navigator.pop(c),
+                                ),
+                                const SizedBox(width: 12),
+                                Text(
+                                  widget.title ?? '作者主页',
+                                  style: TextStyle(
+                                    color: p.textPrimary,
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }
+                      if (i <= rows.length) {
+                        final d = rows[i - 1];
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          child: _Post(
+                            d,
+                            () => _refreshCard(d),
+                            key: ValueKey(d['id']),
+                            onBlock: () {
+                              final user = d['author']['user'];
+                              setState(() {
+                                rows.removeWhere(
+                                  (r) => r['author']['user'] == user,
+                                );
+                              });
+                            },
+                          ),
+                        );
+                      }
+                      if (error.isNotEmpty) {
+                        return _empty(
+                          c,
+                          error,
+                          retry: () =>
+                              _load(more: rows.isNotEmpty && cursor != null),
+                        );
+                      }
+                      if (loading) {
+                        return const Center(
+                          child: Padding(
+                            padding: EdgeInsets.all(24),
+                            child: CircularProgressIndicator(),
+                          ),
+                        );
+                      }
+                      if (cursor != null) {
+                        return TextButton(
+                          onPressed: () => _load(more: true),
+                          child: const Text('加载更多'),
+                        );
+                      }
+                      return _empty(
+                        c,
+                        rows.isNotEmpty ? '已经到底了' : '这里还没有帖子',
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     if (!main) {
       return _SquarePulseScope(
         child: JadeGlassPageScaffold(title: widget.title!, body: body),
