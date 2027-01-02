@@ -170,43 +170,492 @@ Future<String?> _menu(BuildContext c, String title, List<String> labels) =>
         ],
       ),
     );
+/// Scheme B: Floating-emblem centered star card for all Star Plaza input &
+/// confirm dialogs (`举报`, `删除确认`, `圈内搜索`, `跳转楼层`, `设置头衔`, etc.).
 Future<String?> _prompt(
   BuildContext c,
   String title, {
   String? hint,
   String initial = '',
   bool danger = false,
+  String? subtitle,
+  List<String> quickOptions = const [],
+  String? confirmLabel,
+  IconData? icon,
 }) async {
-  String value = initial;
-  return showAppDialog<String>(
+  return showGeneralDialog<String>(
     context: c,
-    builder: (s) => AppDialog(
-      title: Text(title),
-      content: hint == null
-          ? null
-          : TextFormField(
-              initialValue: initial,
-              autofocus: true,
-              minLines: 1,
-              maxLines: 3,
-              maxLength: 100,
-              onChanged: (v) => value = v,
-              decoration: InputDecoration(hintText: hint),
-            ),
-      actions: [
-        AppModalAction(
-          secondary: true,
-          onPressed: () => Navigator.pop(s),
-          child: const Text('取消'),
-        ),
-        AppModalAction(
-          destructive: danger,
-          onPressed: () => Navigator.pop(s, value.trim()),
-          child: const Text('确认'),
-        ),
-      ],
+    barrierDismissible: true,
+    barrierLabel: '关闭弹窗',
+    barrierColor: Colors.black.withValues(alpha: _p(c).isDark ? 0.56 : 0.40),
+    transitionDuration: const Duration(milliseconds: 210),
+    pageBuilder: (dialogCtx, _, _) => _SqPromptCardB(
+      title: title,
+      hint: hint,
+      initial: initial,
+      danger: danger,
+      subtitle: subtitle,
+      quickOptions: quickOptions,
+      confirmLabel: confirmLabel,
+      icon: icon,
     ),
+    transitionBuilder: (_, anim, _, child) {
+      final curved = CurvedAnimation(
+        parent: anim,
+        curve: Curves.easeOutBack,
+        reverseCurve: Curves.easeInCubic,
+      );
+      return FadeTransition(
+        opacity: CurvedAnimation(parent: anim, curve: Curves.easeOut),
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.92, end: 1.0).animate(curved),
+          child: child,
+        ),
+      );
+    },
   );
+}
+
+class _SqPromptCardB extends StatefulWidget {
+  const _SqPromptCardB({
+    required this.title,
+    this.hint,
+    this.initial = '',
+    this.danger = false,
+    this.subtitle,
+    this.quickOptions = const [],
+    this.confirmLabel,
+    this.icon,
+  });
+
+  final String title;
+  final String? hint;
+  final String initial;
+  final bool danger;
+  final String? subtitle;
+  final List<String> quickOptions;
+  final String? confirmLabel;
+  final IconData? icon;
+
+  @override
+  State<_SqPromptCardB> createState() => _SqPromptCardBState();
+}
+
+class _SqPromptCardBState extends State<_SqPromptCardB> {
+  late final TextEditingController ctrl = TextEditingController(
+    text: widget.initial,
+  );
+  String? selectedQuick;
+
+  @override
+  void dispose() {
+    ctrl.dispose();
+    super.dispose();
+  }
+
+  (List<Color>, IconData) _resolveSemantic(BuildContext c) {
+    final t = widget.title;
+    if (widget.danger) {
+      final ic =
+          widget.icon ??
+          (t.contains('删除') || t.contains('清空') || t.contains('移除')
+              ? Icons.delete_outline_rounded
+              : t.contains('屏蔽')
+              ? Icons.block_rounded
+              : t.contains('退出')
+              ? Icons.logout_rounded
+              : Icons.priority_high_rounded);
+      return (const [Color(0xFFFB7185), Color(0xFFDC2626)], ic);
+    }
+    if (t.contains('举报') || widget.quickOptions.isNotEmpty) {
+      return (
+        const [Color(0xFFFB923C), Color(0xFFEA580C)],
+        widget.icon ?? Icons.flag_rounded,
+      );
+    }
+    if (t.contains('搜索')) {
+      return (
+        const [Color(0xFF0EA5E9), Color(0xFF0284C7)],
+        widget.icon ?? Icons.search_rounded,
+      );
+    }
+    if (t.contains('邀请') || t.contains('闪聊')) {
+      return (
+        const [Color(0xFF8B5CF6), Color(0xFF6366F1)],
+        widget.icon ?? Icons.person_add_alt_1_rounded,
+      );
+    }
+    if (t.contains('城市')) {
+      return (
+        const [Color(0xFF0EA5E9), Color(0xFF0D9488)],
+        widget.icon ?? Icons.location_on_rounded,
+      );
+    }
+    if (t.contains('楼层')) {
+      return (
+        const [Color(0xFF6366F1), Color(0xFF4F46E5)],
+        widget.icon ?? Icons.layers_rounded,
+      );
+    }
+    return (
+      _sqActionGradient(c),
+      widget.icon ??
+          (widget.hint != null
+              ? Icons.edit_rounded
+              : Icons.auto_awesome_rounded),
+    );
+  }
+
+  @override
+  Widget build(BuildContext c) {
+    final p = _p(c);
+    final (colors, badgeIcon) = _resolveSemantic(c);
+    final primary = colors.first;
+    final secondary = colors.last;
+    final hasInput = widget.hint != null;
+    final effectiveSubtitle =
+        widget.subtitle ??
+        (widget.danger && !hasInput
+            ? '操作后将立即生效，请确认是否继续'
+            : (widget.quickOptions.isNotEmpty ? widget.hint : null));
+    final cardTopColor = p.isDark
+        ? Color.alphaBlend(primary.withValues(alpha: 0.08), p.glassCardBg)
+        : Colors.white.withValues(alpha: 0.97);
+    final cardBottomColor = p.isDark
+        ? p.glassCardBg
+        : Color.alphaBlend(primary.withValues(alpha: 0.05), Colors.white);
+
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+      child: Center(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+            24,
+            20,
+            24,
+            MediaQuery.viewInsetsOf(c).bottom + 20,
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: Material(
+              color: Colors.transparent,
+              child: Stack(
+                clipBehavior: Clip.none,
+                alignment: Alignment.topCenter,
+                children: [
+                  // Main frosted card with top room for floating 3D emblem
+                  Padding(
+                    padding: const EdgeInsets.only(top: 27),
+                    child: Container(
+                      padding: const EdgeInsets.fromLTRB(18, 38, 18, 18),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(26),
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [cardTopColor, cardBottomColor],
+                        ),
+                        border: Border.all(
+                          color: p.isDark
+                              ? Colors.white.withValues(alpha: 0.16)
+                              : Colors.white.withValues(alpha: 0.95),
+                          width: 1.3,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(
+                              alpha: p.isDark ? 0.48 : 0.20,
+                            ),
+                            blurRadius: 34,
+                            offset: const Offset(0, 14),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            widget.title,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: p.textPrimary,
+                              fontSize: 17.5,
+                              fontWeight: FontWeight.w900,
+                              height: 1.35,
+                            ),
+                          ),
+                          if (effectiveSubtitle != null &&
+                              effectiveSubtitle.isNotEmpty) ...[
+                            const SizedBox(height: 5),
+                            Text(
+                              effectiveSubtitle,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: p.textSecondary,
+                                fontSize: 12.5,
+                                height: 1.45,
+                              ),
+                            ),
+                          ],
+                          if (widget.quickOptions.isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            Wrap(
+                              alignment: WrapAlignment.center,
+                              spacing: 7,
+                              runSpacing: 7,
+                              children: [
+                                for (final opt in widget.quickOptions)
+                                  Material(
+                                    color: Colors.transparent,
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(999),
+                                      onTap: () {
+                                        setState(() {
+                                          selectedQuick = opt;
+                                          ctrl.text = opt;
+                                          ctrl.selection =
+                                              TextSelection.collapsed(
+                                                offset: opt.length,
+                                              );
+                                        });
+                                      },
+                                      child: AnimatedContainer(
+                                        duration: const Duration(
+                                          milliseconds: 150,
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 11,
+                                          vertical: 5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(
+                                            999,
+                                          ),
+                                          gradient: selectedQuick == opt
+                                              ? LinearGradient(colors: colors)
+                                              : null,
+                                          color: selectedQuick == opt
+                                              ? null
+                                              : primary.withValues(
+                                                  alpha: p.isDark ? 0.18 : 0.10,
+                                                ),
+                                          border: Border.all(
+                                            color: selectedQuick == opt
+                                                ? primary.withValues(alpha: 0.0)
+                                                : primary.withValues(
+                                                    alpha: 0.28,
+                                                  ),
+                                          ),
+                                        ),
+                                        child: Text(
+                                          opt,
+                                          style: TextStyle(
+                                            color: selectedQuick == opt
+                                                ? Colors.white
+                                                : (p.isDark
+                                                      ? primary
+                                                      : secondary),
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                          if (hasInput) ...[
+                            const SizedBox(height: 13),
+                            Container(
+                              padding: const EdgeInsets.fromLTRB(
+                                13,
+                                10,
+                                13,
+                                8,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(16),
+                                color: p.isDark
+                                    ? Colors.black.withValues(alpha: 0.24)
+                                    : Color.alphaBlend(
+                                        primary.withValues(alpha: 0.045),
+                                        const Color(0xFFF6FAFB),
+                                      ),
+                                border: Border.all(
+                                  color: primary.withValues(
+                                    alpha: p.isDark ? 0.42 : 0.34,
+                                  ),
+                                  width: 1.25,
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  TextFormField(
+                                    controller: ctrl,
+                                    minLines: 2,
+                                    maxLines: 4,
+                                    maxLength: 100,
+                                    onTapOutside: (_) => FocusManager
+                                        .instance
+                                        .primaryFocus
+                                        ?.unfocus(),
+                                    onChanged: (_) => setState(() {}),
+                                    style: TextStyle(
+                                      color: p.textPrimary,
+                                      fontSize: 14,
+                                      height: 1.5,
+                                    ),
+                                    decoration: InputDecoration(
+                                      hintText: widget.quickOptions.isNotEmpty
+                                          ? '请补充详细原因（或点选上方标签）'
+                                          : widget.hint,
+                                      hintStyle: TextStyle(
+                                        color: p.textSecondary.withValues(
+                                          alpha: 0.85,
+                                        ),
+                                        fontSize: 13.5,
+                                      ),
+                                      counterText: '',
+                                      border: InputBorder.none,
+                                      isDense: true,
+                                      contentPadding: EdgeInsets.zero,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Align(
+                                    alignment: Alignment.centerRight,
+                                    child: Text(
+                                      '${ctrl.text.length} / 100',
+                                      style: TextStyle(
+                                        color: p.textSecondary,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 16),
+                          Row(
+                            children: [
+                              Expanded(
+                                flex: 88,
+                                child: Material(
+                                  color: Colors.transparent,
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(14),
+                                    onTap: () => Navigator.pop(c),
+                                    child: Container(
+                                      height: 42,
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(14),
+                                        color: _sqFrostedFill(c),
+                                        border: Border.all(
+                                          color: _sqFrostedBorder(c),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        '取消',
+                                        style: TextStyle(
+                                          color: p.textSecondary,
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                flex: 122,
+                                child: Material(
+                                  color: Colors.transparent,
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(14),
+                                    onTap: () =>
+                                        Navigator.pop(c, ctrl.text.trim()),
+                                    child: Ink(
+                                      height: 42,
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(14),
+                                        gradient: LinearGradient(
+                                          begin: Alignment.topLeft,
+                                          end: Alignment.bottomRight,
+                                          colors: colors,
+                                        ),
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: secondary.withValues(
+                                              alpha: 0.30,
+                                            ),
+                                            blurRadius: 12,
+                                            offset: const Offset(0, 4),
+                                          ),
+                                        ],
+                                      ),
+                                      child: Center(
+                                        child: Text(
+                                          widget.confirmLabel ?? '确认',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 14.5,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  // Floating 3D raised semantic emblem
+                  Container(
+                    width: 54,
+                    height: 54,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(18),
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: colors,
+                      ),
+                      border: Border.all(
+                        color: p.isDark
+                            ? p.glassCardBg
+                            : const Color(0xFFF6FCFD),
+                        width: 3,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: secondary.withValues(alpha: 0.36),
+                          blurRadius: 16,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: Icon(badgeIcon, color: Colors.white, size: 25),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 Future<bool> _do(BuildContext c, String op, Sq args) async {

@@ -1147,4 +1147,65 @@ void main() {
     }
     expect(t.takeException(), isNull);
   });
+
+  testWidgets('方案B 浮雕徽章居中星卡弹窗支持举报快捷标签、圆角输入槽与危险确认', (t) async {
+    await host(t, 1, const SquarePage());
+    await t.tap(find.byTooltip('帖子选项').first);
+    await t.pumpAndSettle();
+    await t.tap(find.text('举报帖子'));
+    await t.pumpAndSettle();
+
+    expect(find.text('举报'), findsOneWidget);
+    expect(find.text('广告引流'), findsOneWidget);
+    expect(find.text('不友善言论'), findsOneWidget);
+    expect(find.text('违规内容'), findsOneWidget);
+    expect(find.text('不实信息'), findsOneWidget);
+    expect(find.text('0 / 100'), findsOneWidget);
+
+    await t.tap(find.text('广告引流'));
+    await t.pumpAndSettle();
+    expect(find.text('4 / 100'), findsOneWidget);
+    if (capture) {
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('/tmp/193-prompt-b.png'),
+      );
+    }
+
+    await t.tap(find.text('确认'));
+    await t.pumpAndSettle();
+    expect(
+      calls.any((q) => q['op'] == 'report' && q['reason'] == '广告引流'),
+      isTrue,
+    );
+
+    // Narrow 320px + 1.35x scale + dark suite 4 danger confirm
+    t.view.physicalSize = const Size(320, 680);
+    t.view.devicePixelRatio = 1;
+    addTearDown(() {
+      t.view.resetPhysicalSize();
+      t.view.resetDevicePixelRatio();
+    });
+    await t.pumpWidget(const SizedBox.shrink());
+    await host(
+      t,
+      4,
+      const MediaQuery(
+        data: MediaQueryData(
+          size: Size(320, 680),
+          textScaler: TextScaler.linear(1.35),
+        ),
+        child: SquarePage(),
+      ),
+    );
+    await t.tap(find.byTooltip('帖子选项').first);
+    await t.pumpAndSettle();
+    await t.tap(find.text('屏蔽作者'));
+    await t.pumpAndSettle();
+    expect(find.text('屏蔽后将取消双方的关注，继续吗？'), findsOneWidget);
+    expect(find.text('操作后将立即生效，请确认是否继续'), findsOneWidget);
+    await t.tap(find.text('取消'));
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+  });
 }
