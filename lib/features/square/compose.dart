@@ -326,16 +326,167 @@ class _ComposerState extends State<SquareComposer> {
                 (e['staffOnly'] != true || _staff(e)),
           )
           .toList();
-      final choice = await _menu(context, '发布到星圈', [
-        '不关联星圈',
-        for (final h in options) '${h['name']} · #${h['id']}',
-      ]);
-      if (!mounted || choice == null) return;
-      setState(
-        () => hub = options
-            .where((e) => choice.endsWith('· #${e['id']}'))
-            .firstOrNull,
+      final pickedHub = await showAppSheet<Object?>(
+        context: context,
+        builder: (s) {
+          final sp = _p(s);
+          final accent = _sqAccentFg(s);
+          return AppSheet(
+            title: Row(
+              children: [
+                _sqGlowSquircle(
+                  icon: Icons.hub_rounded,
+                  tint: const Color(0xFF8B5CF6),
+                  tintEnd: const Color(0xFF6366F1),
+                  size: 30,
+                  iconSize: 16,
+                  radius: 10,
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    '发布到星圈',
+                    style: TextStyle(
+                      color: sp.textPrimary,
+                      fontSize: 17.5,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+                JadeGlassCircleButton(
+                  icon: Icons.close_rounded,
+                  size: 32,
+                  iconSize: 17,
+                  tooltip: '关闭',
+                  onPressed: () => Navigator.pop(s),
+                ),
+              ],
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => Navigator.pop(s, 'none'),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 11,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        color: hub == null
+                            ? accent.withValues(alpha: sp.isDark ? 0.22 : 0.11)
+                            : _sqFrostedFill(s),
+                        border: Border.all(
+                          color: hub == null ? accent : _sqFrostedBorder(s),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.public_rounded,
+                            size: 19,
+                            color: hub == null ? accent : sp.textSecondary,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              '不关联星圈',
+                              style: TextStyle(
+                                color: sp.textPrimary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          if (hub == null)
+                            Icon(
+                              Icons.check_circle_rounded,
+                              size: 19,
+                              color: accent,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                for (final h in options) ...[
+                  const SizedBox(height: 8),
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(15),
+                      onTap: () => Navigator.pop(s, h),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 9,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(15),
+                          color: hub?['id'] == h['id']
+                              ? accent.withValues(
+                                  alpha: sp.isDark ? 0.22 : 0.11,
+                                )
+                              : _sqFrostedFill(s),
+                          border: Border.all(
+                            color: hub?['id'] == h['id']
+                                ? accent
+                                : _sqFrostedBorder(s),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            _HubAvatar(hub: h, size: 36, radius: 11),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${h['name']} · #${h['id']}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: sp.textPrimary,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  if ((h['category'] ?? '') != '')
+                                    Text(
+                                      '${h['category']} · ${h['members'] ?? 0} 成员',
+                                      style: TextStyle(
+                                        color: sp.textSecondary,
+                                        fontSize: 11.5,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            if (hub?['id'] == h['id'])
+                              Icon(
+                                Icons.check_circle_rounded,
+                                size: 19,
+                                color: accent,
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          );
+        },
       );
+      if (!mounted || pickedHub == null) return;
+      setState(() => hub = pickedHub is Sq ? pickedHub : null);
       save();
     } catch (e) {
       if (mounted) _toast(context, e);
@@ -346,10 +497,105 @@ class _ComposerState extends State<SquareComposer> {
     try {
       final result = await _api('directory');
       if (!mounted) return;
-      final picked = await _menu(context, '选择话题', [
-        '新建话题',
-        for (final t in result['topics']) '#${t['tag']}',
-      ]);
+      final topicList = (result['topics'] as List? ?? const []).cast<Sq>();
+      final picked = await showAppSheet<String>(
+        context: context,
+        builder: (s) {
+          final sp = _p(s);
+          final accent = _sqAccentFg(s);
+          final grad = _sqActionGradient(s);
+          return AppSheet(
+            title: Row(
+              children: [
+                _sqGlowSquircle(
+                  icon: Icons.tag_rounded,
+                  tint: grad.first,
+                  tintEnd: grad.last,
+                  size: 30,
+                  iconSize: 16,
+                  radius: 10,
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    '选择话题',
+                    style: TextStyle(
+                      color: sp.textPrimary,
+                      fontSize: 17.5,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+                JadeGlassCircleButton(
+                  icon: Icons.close_rounded,
+                  size: 32,
+                  iconSize: 17,
+                  tooltip: '关闭',
+                  onPressed: () => Navigator.pop(s),
+                ),
+              ],
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => Navigator.pop(s, '新建话题'),
+                    child: Ink(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 13,
+                        vertical: 11,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        gradient: LinearGradient(colors: grad),
+                      ),
+                      child: const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.add_circle_outline_rounded,
+                            size: 17,
+                            color: Colors.white,
+                          ),
+                          SizedBox(width: 6),
+                          Text(
+                            '新建话题',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                if (topicList.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final t in topicList)
+                        _chip(
+                          s,
+                          '#${t['tag']}',
+                          () => Navigator.pop(s, '#${t['tag']}'),
+                          iconColor: accent,
+                        ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          );
+        },
+      );
       if (!mounted || picked == null) return;
       final tag = picked == '新建话题'
           ? await _prompt(context, '新建话题', hint: '请输入话题名称')
@@ -1339,120 +1585,324 @@ class _ComposerState extends State<SquareComposer> {
                                     ),
                                 ],
                               ),
-                            // Compact Poll Editor (only visible when toggled on!)
+                            // Sculpted Poll Editor (only visible when toggled on!)
                             if (poll && !editing) ...[
-                              Container(
-                                margin: const EdgeInsets.only(bottom: 12),
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(18),
-                                  color: _sqFrostedFill(c),
-                                  border: Border.all(
-                                    color: const Color(0xFFF59E0B)
-                                        .withValues(alpha: 0.36),
-                                  ),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
+                              Builder(
+                                builder: (_) {
+                                  final parsed = options.text
+                                      .split('\n')
+                                      .map((e) => e.trim())
+                                      .where((e) => e.isNotEmpty)
+                                      .take(10)
+                                      .toList();
+                                  const badgeTints = [
+                                    Color(0xFFF59E0B),
+                                    Color(0xFF0EA5E9),
+                                    Color(0xFF10B981),
+                                    Color(0xFF8B5CF6),
+                                    Color(0xFFEC4899),
+                                  ];
+                                  return Container(
+                                    margin: const EdgeInsets.only(bottom: 12),
+                                    padding: const EdgeInsets.all(13),
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(20),
+                                      gradient: LinearGradient(
+                                        begin: Alignment.topLeft,
+                                        end: Alignment.bottomRight,
+                                        colors: [
+                                          const Color(0xFFF59E0B).withValues(
+                                            alpha: p.isDark ? 0.14 : 0.08,
+                                          ),
+                                          _sqFrostedFill(c),
+                                        ],
+                                      ),
+                                      border: Border.all(
+                                        color: const Color(0xFFF59E0B)
+                                            .withValues(alpha: 0.36),
+                                      ),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: [
-                                        const Icon(
-                                          Icons.poll_rounded,
-                                          size: 17,
-                                          color: Color(0xFFF59E0B),
+                                        Row(
+                                          children: [
+                                            _sqGlowSquircle(
+                                              icon: Icons.poll_rounded,
+                                              tint: const Color(0xFFF59E0B),
+                                              tintEnd: const Color(0xFFEA580C),
+                                              size: 30,
+                                              iconSize: 16,
+                                              radius: 10,
+                                            ),
+                                            const SizedBox(width: 9),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    '发起投票',
+                                                    style: TextStyle(
+                                                      color: p.textPrimary,
+                                                      fontWeight:
+                                                          FontWeight.w900,
+                                                      fontSize: 14,
+                                                    ),
+                                                  ),
+                                                  Text(
+                                                    '换行输入新选项 · 至少 2 项',
+                                                    style: TextStyle(
+                                                      color: p.textSecondary,
+                                                      fontSize: 11,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 8,
+                                                    vertical: 3,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                borderRadius:
+                                                    BorderRadius.circular(999),
+                                                color:
+                                                    (parsed.length >= 2
+                                                            ? const Color(
+                                                                0xFF10B981,
+                                                              )
+                                                            : const Color(
+                                                                0xFFF59E0B,
+                                                              ))
+                                                        .withValues(
+                                                          alpha: p.isDark
+                                                              ? 0.24
+                                                              : 0.14,
+                                                        ),
+                                              ),
+                                              child: Text(
+                                                '${parsed.length} / 10 项',
+                                                style: TextStyle(
+                                                  color: parsed.length >= 2
+                                                      ? const Color(0xFF10B981)
+                                                      : const Color(0xFFD97706),
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            GestureDetector(
+                                              onTap: () {
+                                                setState(() => poll = false);
+                                                save();
+                                              },
+                                              child: Container(
+                                                width: 26,
+                                                height: 26,
+                                                decoration: BoxDecoration(
+                                                  shape: BoxShape.circle,
+                                                  color: p.textSecondary
+                                                      .withValues(alpha: 0.12),
+                                                ),
+                                                child: Icon(
+                                                  Icons.close_rounded,
+                                                  size: 15,
+                                                  color: p.textSecondary,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
                                         ),
-                                        const SizedBox(width: 6),
-                                        Expanded(
-                                          child: Text(
-                                            '发起投票',
+                                        const SizedBox(height: 10),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                            vertical: 6,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            borderRadius: BorderRadius.circular(
+                                              15,
+                                            ),
+                                            color: p.isDark
+                                                ? Colors.white.withValues(
+                                                    alpha: 0.06,
+                                                  )
+                                                : Colors.white.withValues(
+                                                    alpha: 0.80,
+                                                  ),
+                                            border: Border.all(
+                                              color: _sqFrostedBorder(c),
+                                            ),
+                                          ),
+                                          child: TextField(
+                                            controller: options,
+                                            minLines: 3,
+                                            maxLines: 6,
+                                            maxLength: 350,
+                                            onChanged: (_) => setState(() {}),
+                                            onTapOutside: (_) => FocusManager
+                                                .instance
+                                                .primaryFocus
+                                                ?.unfocus(),
                                             style: TextStyle(
                                               color: p.textPrimary,
-                                              fontWeight: FontWeight.w800,
-                                              fontSize: 13.5,
+                                              fontSize: 14,
+                                              height: 1.5,
+                                            ),
+                                            decoration: InputDecoration(
+                                              hintText: '每行一个选项，最多 10 项',
+                                              hintStyle: TextStyle(
+                                                color: p.textSecondary,
+                                                fontSize: 13,
+                                              ),
+                                              counterText: '',
+                                              border: InputBorder.none,
                                             ),
                                           ),
                                         ),
-                                        GestureDetector(
-                                          onTap: () {
-                                            setState(() => poll = false);
+                                        if (parsed.isNotEmpty) ...[
+                                          const SizedBox(height: 8),
+                                          Wrap(
+                                            spacing: 6,
+                                            runSpacing: 6,
+                                            children: [
+                                              for (
+                                                int i = 0;
+                                                i < parsed.length;
+                                                i++
+                                              )
+                                                Container(
+                                                  padding:
+                                                      const EdgeInsets.fromLTRB(
+                                                        5,
+                                                        4,
+                                                        9,
+                                                        4,
+                                                      ),
+                                                  decoration: BoxDecoration(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          999,
+                                                        ),
+                                                    color: p.isDark
+                                                        ? Colors.white
+                                                              .withValues(
+                                                                alpha: 0.08,
+                                                              )
+                                                        : Colors.white
+                                                              .withValues(
+                                                                alpha: 0.85,
+                                                              ),
+                                                    border: Border.all(
+                                                      color:
+                                                          badgeTints[i %
+                                                                  badgeTints
+                                                                      .length]
+                                                              .withValues(
+                                                                alpha: 0.35,
+                                                              ),
+                                                    ),
+                                                  ),
+                                                  child: Row(
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      Container(
+                                                        width: 18,
+                                                        height: 18,
+                                                        alignment:
+                                                            Alignment.center,
+                                                        decoration: BoxDecoration(
+                                                          shape:
+                                                              BoxShape.circle,
+                                                          color:
+                                                              badgeTints[i %
+                                                                  badgeTints
+                                                                      .length],
+                                                        ),
+                                                        child: Text(
+                                                          String.fromCharCode(
+                                                            65 + i,
+                                                          ),
+                                                          style:
+                                                              const TextStyle(
+                                                                color: Colors
+                                                                    .white,
+                                                                fontSize: 10.5,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w900,
+                                                              ),
+                                                        ),
+                                                      ),
+                                                      const SizedBox(width: 5),
+                                                      ConstrainedBox(
+                                                        constraints:
+                                                            const BoxConstraints(
+                                                              maxWidth: 150,
+                                                            ),
+                                                        child: Text(
+                                                          parsed[i],
+                                                          maxLines: 1,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          style: TextStyle(
+                                                            color:
+                                                                p.textPrimary,
+                                                            fontSize: 12,
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                        ],
+                                        SwitchListTile(
+                                          contentPadding: EdgeInsets.zero,
+                                          dense: true,
+                                          activeThumbColor: grad.first,
+                                          title: Text(
+                                            '允许多选',
+                                            style: TextStyle(
+                                              color: p.textPrimary,
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 13.5,
+                                            ),
+                                          ),
+                                          value: multi,
+                                          onChanged: (v) {
+                                            setState(() => multi = v);
                                             save();
                                           },
-                                          child: Icon(
-                                            Icons.close_rounded,
-                                            size: 18,
-                                            color: p.textSecondary,
-                                          ),
+                                        ),
+                                        Wrap(
+                                          spacing: 6,
+                                          runSpacing: 6,
+                                          children: [
+                                            for (final h in [1, 24, 72, 168])
+                                              _chip(
+                                                c,
+                                                '$h 小时',
+                                                () => setState(() => hours = h),
+                                                active: hours == h,
+                                                icon: Icons.schedule_rounded,
+                                                fontSize: 12.5,
+                                              ),
+                                          ],
                                         ),
                                       ],
                                     ),
-                                    const SizedBox(height: 8),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 4,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.circular(13),
-                                        color: p.glassCardBg,
-                                        border: Border.all(
-                                          color: _sqFrostedBorder(c),
-                                        ),
-                                      ),
-                                      child: TextField(
-                                        controller: options,
-                                        minLines: 3,
-                                        maxLines: 6,
-                                        maxLength: 350,
-                                        style: TextStyle(
-                                          color: p.textPrimary,
-                                          height: 1.5,
-                                        ),
-                                        decoration: InputDecoration(
-                                          hintText: '每行一个选项，最多 10 项',
-                                          hintStyle: TextStyle(
-                                            color: p.textSecondary,
-                                            fontSize: 13,
-                                          ),
-                                          counterText: '',
-                                          border: InputBorder.none,
-                                        ),
-                                      ),
-                                    ),
-                                    SwitchListTile(
-                                      contentPadding: EdgeInsets.zero,
-                                      dense: true,
-                                      activeThumbColor: grad.first,
-                                      title: Text(
-                                        '允许多选',
-                                        style: TextStyle(
-                                          color: p.textPrimary,
-                                          fontWeight: FontWeight.w600,
-                                          fontSize: 13.5,
-                                        ),
-                                      ),
-                                      value: multi,
-                                      onChanged: (v) {
-                                        setState(() => multi = v);
-                                        save();
-                                      },
-                                    ),
-                                    Wrap(
-                                      spacing: 6,
-                                      runSpacing: 6,
-                                      children: [
-                                        for (final h in [1, 24, 72, 168])
-                                          _chip(
-                                            c,
-                                            '$h 小时',
-                                            () => setState(() => hours = h),
-                                            active: hours == h,
-                                            fontSize: 12.5,
-                                          ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
+                                  );
+                                },
                               ),
                             ],
                             Divider(height: 18, color: p.divider),
@@ -1469,10 +1919,65 @@ class _ComposerState extends State<SquareComposer> {
                                       await load();
                                       return;
                                     }
-                                    final v = await _menu(
-                                      c,
-                                      '选择分类',
-                                      categories,
+                                    final v = await showAppSheet<String>(
+                                      context: c,
+                                      builder: (s) {
+                                        final sp = _p(s);
+                                        final sAccent = _sqAccentFg(s);
+                                        return AppSheet(
+                                          title: Row(
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  '选择分类',
+                                                  style: TextStyle(
+                                                    color: sp.textPrimary,
+                                                    fontSize: 17.5,
+                                                    fontWeight: FontWeight.w900,
+                                                  ),
+                                                ),
+                                              ),
+                                              JadeGlassCircleButton(
+                                                icon: Icons.close_rounded,
+                                                size: 32,
+                                                iconSize: 17,
+                                                tooltip: '关闭',
+                                                onPressed: () =>
+                                                    Navigator.pop(s),
+                                              ),
+                                            ],
+                                          ),
+                                          content: Wrap(
+                                            spacing: 9,
+                                            runSpacing: 9,
+                                            children: [
+                                              for (final cat in categories)
+                                                _chip(
+                                                  s,
+                                                  cat,
+                                                  () => Navigator.pop(s, cat),
+                                                  active: category == cat,
+                                                  icon: switch (cat) {
+                                                    '游戏' =>
+                                                      Icons
+                                                          .sports_esports_rounded,
+                                                    '摄影' =>
+                                                      Icons.camera_alt_rounded,
+                                                    '旅行' =>
+                                                      Icons.explore_rounded,
+                                                    '美食' =>
+                                                      Icons.restaurant_rounded,
+                                                    '日常' =>
+                                                      Icons.wb_sunny_rounded,
+                                                    _ => Icons.tag_rounded,
+                                                  },
+                                                  iconColor: sAccent,
+                                                  fontSize: 13.5,
+                                                ),
+                                            ],
+                                          ),
+                                        );
+                                      },
                                     );
                                     if (v != null && mounted) {
                                       setState(() => category = v);

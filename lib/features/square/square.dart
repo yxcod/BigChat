@@ -145,31 +145,6 @@ void _toast(BuildContext c, Object msg) {
 
 Future<T?> _open<T>(BuildContext c, Widget page) =>
     Navigator.of(c).push<T>(MaterialPageRoute(builder: (_) => page));
-Future<String?> _menu(BuildContext c, String title, List<String> labels) =>
-    showAppSheet<String>(
-      context: c,
-      builder: (s) => AppSheet(
-        title: Text(title),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final l in labels)
-              ListTile(
-                title: Text(l, style: TextStyle(color: _p(s).textPrimary)),
-                trailing: Icon(Icons.chevron_right, color: _p(s).textSecondary),
-                onTap: () => Navigator.pop(s, l),
-              ),
-          ],
-        ),
-        actions: [
-          AppModalAction(
-            secondary: true,
-            onPressed: () => Navigator.pop(s),
-            child: const Text('取消'),
-          ),
-        ],
-      ),
-    );
 /// Scheme B: Floating-emblem centered star card for all Star Plaza input &
 /// confirm dialogs (`举报`, `删除确认`, `圈内搜索`, `跳转楼层`, `设置头衔`, etc.).
 Future<String?> _prompt(
@@ -674,7 +649,12 @@ Future<bool> _edge(
   String target, [
   String val = '1',
 ]) => _do(c, 'edge', {'kind': kind, 'target': target, 'val': val});
-Widget _empty(BuildContext c, String label, {VoidCallback? retry}) {
+Widget _empty(
+  BuildContext c,
+  String label, {
+  VoidCallback? retry,
+  IconData icon = Icons.auto_awesome_rounded,
+}) {
   final p = _p(c);
   final accent = jadePrimaryAccent(c);
   return Padding(
@@ -689,7 +669,7 @@ Widget _empty(BuildContext c, String label, {VoidCallback? retry}) {
             color: accent.withValues(alpha: p.isDark ? 0.18 : 0.11),
             border: Border.all(color: accent.withValues(alpha: 0.25)),
           ),
-          child: Icon(Icons.auto_awesome_rounded, color: accent, size: 28),
+          child: Icon(icon, color: accent, size: 28),
         ),
         const SizedBox(height: 12),
         Text(
@@ -1162,12 +1142,225 @@ class _SquareState extends State<SquarePage> {
                       child: InkWell(
                         borderRadius: BorderRadius.circular(999),
                         onTap: () async {
-                          final tag = await _menu(c, '热搜榜', [
-                            for (var i = 0; i < tags.length; i++)
-                              '${i + 1}  ${tags[i]}',
-                          ]);
-                          if (tag != null && mounted) {
-                            _topic(tags[int.parse(tag.split(' ').first) - 1]);
+                          final picked = await showAppSheet<String>(
+                            context: c,
+                            builder: (s) {
+                              final sp = _p(s);
+                              final sAccent = _sqAccentFg(s);
+                              return AppSheet(
+                                title: Row(
+                                  children: [
+                                    _sqGlowSquircle(
+                                      icon: Icons.local_fire_department_rounded,
+                                      tint: const Color(0xFFF97316),
+                                      tintEnd: const Color(0xFFEF4444),
+                                      size: 30,
+                                      iconSize: 16,
+                                      radius: 10,
+                                    ),
+                                    const SizedBox(width: 9),
+                                    Expanded(
+                                      child: Text(
+                                        '广场热搜榜',
+                                        style: TextStyle(
+                                          color: sp.textPrimary,
+                                          fontSize: 17.5,
+                                          fontWeight: FontWeight.w900,
+                                        ),
+                                      ),
+                                    ),
+                                    JadeGlassCircleButton(
+                                      icon: Icons.close_rounded,
+                                      size: 32,
+                                      iconSize: 17,
+                                      tooltip: '关闭',
+                                      onPressed: () => Navigator.pop(s),
+                                    ),
+                                  ],
+                                ),
+                                content: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    for (var i = 0; i < tags.length; i++) ...[
+                                      if (i > 0) const SizedBox(height: 7),
+                                      Material(
+                                        color: Colors.transparent,
+                                        child: InkWell(
+                                          borderRadius: BorderRadius.circular(
+                                            14,
+                                          ),
+                                          onTap: () => Navigator.pop(s, tags[i]),
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 11,
+                                              vertical: 10,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              borderRadius:
+                                                  BorderRadius.circular(14),
+                                              color: _sqFrostedFill(s),
+                                              border: Border.all(
+                                                color: _sqFrostedBorder(s),
+                                              ),
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                Container(
+                                                  width: 24,
+                                                  height: 24,
+                                                  alignment: Alignment.center,
+                                                  decoration: BoxDecoration(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          8,
+                                                        ),
+                                                    gradient: i < 3
+                                                        ? LinearGradient(
+                                                            colors: switch (i) {
+                                                              0 => const [
+                                                                Color(
+                                                                  0xFFF97316,
+                                                                ),
+                                                                Color(
+                                                                  0xFFEF4444,
+                                                                ),
+                                                              ],
+                                                              1 => const [
+                                                                Color(
+                                                                  0xFFF59E0B,
+                                                                ),
+                                                                Color(
+                                                                  0xFFF97316,
+                                                                ),
+                                                              ],
+                                                              _ => const [
+                                                                Color(
+                                                                  0xFF8B5CF6,
+                                                                ),
+                                                                Color(
+                                                                  0xFF6366F1,
+                                                                ),
+                                                              ],
+                                                            },
+                                                          )
+                                                        : null,
+                                                    color: i >= 3
+                                                        ? sAccent.withValues(
+                                                            alpha: sp.isDark
+                                                                ? 0.22
+                                                                : 0.12,
+                                                          )
+                                                        : null,
+                                                  ),
+                                                  child: Text(
+                                                    '${i + 1}',
+                                                    style: TextStyle(
+                                                      color: i < 3
+                                                          ? Colors.white
+                                                          : sAccent,
+                                                      fontSize: 12,
+                                                      fontWeight:
+                                                          FontWeight.w900,
+                                                    ),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 10),
+                                                Expanded(
+                                                  child: Text(
+                                                    '# ${tags[i]}',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      color: sp.textPrimary,
+                                                      fontSize: 14,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                    ),
+                                                  ),
+                                                ),
+                                                if (i == 0)
+                                                  Container(
+                                                    margin:
+                                                        const EdgeInsets.only(
+                                                          right: 6,
+                                                        ),
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          horizontal: 6,
+                                                          vertical: 2,
+                                                        ),
+                                                    decoration: BoxDecoration(
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            6,
+                                                          ),
+                                                      color: const Color(
+                                                        0xFFEF4444,
+                                                      ).withValues(alpha: 0.14),
+                                                    ),
+                                                    child: const Text(
+                                                      '热',
+                                                      style: TextStyle(
+                                                        color: Color(
+                                                          0xFFDC2626,
+                                                        ),
+                                                        fontSize: 10.5,
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                      ),
+                                                    ),
+                                                  )
+                                                else if (i == 1)
+                                                  Container(
+                                                    margin:
+                                                        const EdgeInsets.only(
+                                                          right: 6,
+                                                        ),
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          horizontal: 6,
+                                                          vertical: 2,
+                                                        ),
+                                                    decoration: BoxDecoration(
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            6,
+                                                          ),
+                                                      color: const Color(
+                                                        0xFF0EA5E9,
+                                                      ).withValues(alpha: 0.14),
+                                                    ),
+                                                    child: const Text(
+                                                      '新',
+                                                      style: TextStyle(
+                                                        color: Color(
+                                                          0xFF0284C7,
+                                                        ),
+                                                        fontSize: 10.5,
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                Icon(
+                                                  Icons.chevron_right_rounded,
+                                                  size: 18,
+                                                  color: sp.textSecondary,
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              );
+                            },
+                          );
+                          if (picked != null && mounted) {
+                            _topic(picked);
                           }
                         },
                         child: Container(

@@ -1218,14 +1218,42 @@ Future<void> _tip(BuildContext c, Sq post) async {
             child: AppSheet(
               title: Row(
                 children: [
-                  _avatar(s, a, size: 30),
-                  const SizedBox(width: 9),
+                  _avatar(s, a, size: 34),
+                  const SizedBox(width: 10),
                   Expanded(
-                    child: Text(
-                      '支持 ${a['name']}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '支持 ${a['name']}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: p.textPrimary,
+                            fontSize: 16.5,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                        Text(
+                          '心意星贝将全额送达作者',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: p.textSecondary,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ),
+                  ),
+                  JadeGlassCircleButton(
+                    icon: Icons.close_rounded,
+                    size: 32,
+                    iconSize: 17,
+                    tooltip: '关闭',
+                    onPressed: busy ? null : () => Navigator.pop(s),
                   ),
                 ],
               ),
@@ -1236,29 +1264,70 @@ Future<void> _tip(BuildContext c, Sq post) async {
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
-                      vertical: 8,
+                      vertical: 9,
                     ),
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(14),
-                      color: _sqFrostedFill(s),
-                      border: Border.all(color: _sqFrostedBorder(s)),
+                      borderRadius: BorderRadius.circular(16),
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          const Color(0xFFF59E0B).withValues(
+                            alpha: p.isDark ? 0.22 : 0.14,
+                          ),
+                          const Color(0xFFFBBF24).withValues(
+                            alpha: p.isDark ? 0.08 : 0.05,
+                          ),
+                        ],
+                      ),
+                      border: Border.all(
+                        color: const Color(0xFFF59E0B).withValues(
+                          alpha: p.isDark ? 0.42 : 0.32,
+                        ),
+                      ),
                     ),
                     child: Row(
                       children: [
-                        Image.asset(
-                          'assets/images/points/star_shell.png',
-                          width: 18,
-                          height: 18,
-                        ),
-                        const SizedBox(width: 7),
-                        Expanded(
-                          child: Text(
-                            '余额 ${data['balance']} 星贝 · 24 小时限额 ${data['cap']} 星贝',
-                            style: TextStyle(
-                              color: p.textPrimary,
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
+                        Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: const Color(0xFFF59E0B).withValues(
+                              alpha: p.isDark ? 0.26 : 0.18,
                             ),
+                          ),
+                          alignment: Alignment.center,
+                          child: Image.asset(
+                            'assets/images/points/star_shell.png',
+                            width: 18,
+                            height: 18,
+                          ),
+                        ),
+                        const SizedBox(width: 9),
+                        Expanded(
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 2,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                '余额 ${data['balance']} 星贝',
+                                style: TextStyle(
+                                  color: p.textPrimary,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              Text(
+                                '· 24h 限额 ${data['cap']}',
+                                style: TextStyle(
+                                  color: p.textSecondary,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
@@ -1274,131 +1343,244 @@ Future<void> _tip(BuildContext c, Sq post) async {
                           ? 3
                           : 2;
                       return Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
+                        spacing: 9,
+                        runSpacing: 9,
                         children: [
                           for (int i = 0; i < gifts.length; i++)
-                            SizedBox(
-                              width: (box.maxWidth + 8) / columns - 8,
-                              child: Semantics(
-                                selected: choice == i,
-                                button: true,
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(16),
-                                  onTap: busy || uncertain
-                                      ? null
-                                      : () => update(() => choice = i),
-                                  child: AnimatedContainer(
-                                    duration: const Duration(milliseconds: 180),
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 10,
-                                      horizontal: 6,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(16),
-                                      gradient: LinearGradient(
-                                        begin: Alignment.topLeft,
-                                        end: Alignment.bottomRight,
-                                        colors: choice == i
-                                            ? [
-                                                _giftTints[i % _giftTints.length]
-                                                    .withValues(
+                            Builder(
+                              builder: (_) {
+                                final tint = _giftTints[i % _giftTints.length];
+                                final selected = choice == i;
+                                return SizedBox(
+                                  width: (box.maxWidth + 9) / columns - 9,
+                                  child: Semantics(
+                                    selected: selected,
+                                    button: true,
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(18),
+                                      onTap: busy || uncertain
+                                          ? null
+                                          : () => update(() => choice = i),
+                                      child: AnimatedContainer(
+                                        duration: const Duration(
+                                          milliseconds: 180,
+                                        ),
+                                        padding: const EdgeInsets.fromLTRB(
+                                          6,
+                                          10,
+                                          6,
+                                          9,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(
+                                            18,
+                                          ),
+                                          gradient: LinearGradient(
+                                            begin: Alignment.topLeft,
+                                            end: Alignment.bottomRight,
+                                            colors: selected
+                                                ? [
+                                                    tint.withValues(
                                                       alpha: lp.isDark
-                                                          ? 0.28
+                                                          ? 0.30
                                                           : 0.18,
                                                     ),
-                                                lp.jadeTileBg,
-                                              ]
-                                            : [
-                                                _sqFrostedFill(ctx),
-                                                lp.glassCardBg,
-                                              ],
-                                      ),
-                                      border: Border.all(
-                                        color: choice == i
-                                            ? _giftTints[i % _giftTints.length]
-                                            : _sqFrostedBorder(ctx),
-                                        width: choice == i ? 1.6 : 1,
-                                      ),
-                                      boxShadow: choice == i
-                                          ? [
-                                              BoxShadow(
-                                                color: _giftTints[
-                                                        i % _giftTints.length]
-                                                    .withValues(alpha: 0.22),
-                                                blurRadius: 10,
-                                                offset: const Offset(0, 3),
-                                              ),
-                                            ]
-                                          : null,
-                                    ),
-                                    child: Column(
-                                      children: [
-                                        Container(
-                                          width: 38,
-                                          height: 38,
-                                          decoration: BoxDecoration(
-                                            shape: BoxShape.circle,
-                                            color:
-                                                _giftTints[
-                                                        i % _giftTints.length]
-                                                    .withValues(
-                                                      alpha: lp.isDark
-                                                          ? 0.24
-                                                          : 0.14,
+                                                    lp.jadeTileBg,
+                                                  ]
+                                                : [
+                                                    _sqFrostedFill(ctx),
+                                                    lp.glassCardBg,
+                                                  ],
+                                          ),
+                                          border: Border.all(
+                                            color: selected
+                                                ? tint
+                                                : _sqFrostedBorder(ctx),
+                                            width: selected ? 1.8 : 1,
+                                          ),
+                                          boxShadow: selected
+                                              ? [
+                                                  BoxShadow(
+                                                    color: tint.withValues(
+                                                      alpha: 0.28,
                                                     ),
-                                          ),
-                                          child: Icon(
-                                            _giftIcons[i % _giftIcons.length],
-                                            color: _giftTints[
-                                                i % _giftTints.length],
-                                            size: 22,
-                                          ),
+                                                    blurRadius: 12,
+                                                    offset: const Offset(0, 4),
+                                                  ),
+                                                ]
+                                              : null,
                                         ),
-                                        const SizedBox(height: 6),
-                                        Text(
-                                          gifts[i]['name'],
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.w800,
-                                            fontSize: 13.5,
-                                            color: lp.textPrimary,
-                                          ),
+                                        child: Stack(
+                                          clipBehavior: Clip.none,
+                                          alignment: Alignment.topCenter,
+                                          children: [
+                                            Column(
+                                              children: [
+                                                Container(
+                                                  width: 42,
+                                                  height: 42,
+                                                  decoration: BoxDecoration(
+                                                    shape: BoxShape.circle,
+                                                    gradient: selected
+                                                        ? LinearGradient(
+                                                            begin: Alignment
+                                                                .topLeft,
+                                                            end: Alignment
+                                                                .bottomRight,
+                                                            colors: [
+                                                              tint.withValues(
+                                                                alpha: 0.92,
+                                                              ),
+                                                              tint,
+                                                            ],
+                                                          )
+                                                        : null,
+                                                    color: selected
+                                                        ? null
+                                                        : tint.withValues(
+                                                            alpha: lp.isDark
+                                                                ? 0.22
+                                                                : 0.13,
+                                                          ),
+                                                    boxShadow: selected
+                                                        ? [
+                                                            BoxShadow(
+                                                              color: tint
+                                                                  .withValues(
+                                                                    alpha: 0.36,
+                                                                  ),
+                                                              blurRadius: 9,
+                                                              offset:
+                                                                  const Offset(
+                                                                    0,
+                                                                    3,
+                                                                  ),
+                                                            ),
+                                                          ]
+                                                        : null,
+                                                  ),
+                                                  child: Icon(
+                                                    _giftIcons[i %
+                                                        _giftIcons.length],
+                                                    color: selected
+                                                        ? Colors.white
+                                                        : tint,
+                                                    size: 22,
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 7),
+                                                Text(
+                                                  gifts[i]['name'],
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontWeight: FontWeight.w800,
+                                                    fontSize: 13.5,
+                                                    color: lp.textPrimary,
+                                                  ),
+                                                ),
+                                                const SizedBox(height: 4),
+                                                Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 8,
+                                                        vertical: 2,
+                                                      ),
+                                                  decoration: BoxDecoration(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          999,
+                                                        ),
+                                                    color: tint.withValues(
+                                                      alpha: selected
+                                                          ? (lp.isDark
+                                                                ? 0.28
+                                                                : 0.16)
+                                                          : (lp.isDark
+                                                                ? 0.14
+                                                                : 0.09),
+                                                    ),
+                                                  ),
+                                                  child: Text(
+                                                    '${gifts[i]['price']} 星贝',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: TextStyle(
+                                                      fontSize: 11,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                      color: tint,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            if (selected)
+                                              Positioned(
+                                                top: -3,
+                                                right: 1,
+                                                child: Container(
+                                                  width: 18,
+                                                  height: 18,
+                                                  decoration: BoxDecoration(
+                                                    shape: BoxShape.circle,
+                                                    color: tint,
+                                                    border: Border.all(
+                                                      color: lp.isDark
+                                                          ? const Color(
+                                                              0xFF1E222D,
+                                                            )
+                                                          : Colors.white,
+                                                      width: 1.5,
+                                                    ),
+                                                  ),
+                                                  child: const Icon(
+                                                    Icons.check_rounded,
+                                                    size: 11,
+                                                    color: Colors.white,
+                                                  ),
+                                                ),
+                                              ),
+                                          ],
                                         ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          '${gifts[i]['price']} 星贝',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 11.5,
-                                            fontWeight: FontWeight.w700,
-                                            color: _giftTints[
-                                                i % _giftTints.length],
-                                          ),
-                                        ),
-                                      ],
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ),
+                                );
+                              },
                             ),
                         ],
                       );
                     },
                   ),
                   const SizedBox(height: 12),
-                  Text(
-                    uncertain
-                        ? '结果待确认，可用原订单重试。关闭前请先核对星贝流水。'
-                        : enough
-                        ? '星贝将全额转入作者账户，确认后无法撤回。'
-                        : '余额不足，请选择其他礼物。',
-                    style: TextStyle(
-                      color: enough ? p.textSecondary : p.dangerFg,
-                      fontSize: 12.5,
-                    ),
+                  Row(
+                    children: [
+                      Icon(
+                        enough
+                            ? Icons.verified_user_outlined
+                            : Icons.error_outline_rounded,
+                        size: 15,
+                        color: enough ? p.textSecondary : p.dangerFg,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          uncertain
+                              ? '结果待确认，可用原订单重试。关闭前请先核对星贝流水。'
+                              : enough
+                              ? '星贝将全额转入作者账户，确认后无法撤回。'
+                              : '余额不足，请选择其他礼物。',
+                          style: TextStyle(
+                            color: enough ? p.textSecondary : p.dangerFg,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

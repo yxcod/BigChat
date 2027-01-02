@@ -172,10 +172,27 @@ class _Profile extends StatelessWidget {
                             icon: Icons.more_horiz_rounded,
                             tooltip: '更多操作',
                             onPressed: () async {
-                              final action = await _menu(
+                              final action = await _showSqActionSheet(
                                 c,
-                                a['name'].toString(),
-                                ['举报', '屏蔽'],
+                                title: a['name'].toString(),
+                                quick: const [],
+                                rows: [
+                                  const _SqSheetAction(
+                                    id: '举报',
+                                    label: '举报作者',
+                                    subtitle: '向管理员反馈违规行为',
+                                    icon: Icons.flag_rounded,
+                                    tint: Color(0xFFF97316),
+                                  ),
+                                  _SqSheetAction(
+                                    id: '屏蔽',
+                                    label: '屏蔽作者',
+                                    subtitle: '屏蔽后不再看到对方帖子并取消互关',
+                                    icon: Icons.block_rounded,
+                                    tint: p.dangerFg,
+                                    danger: true,
+                                  ),
+                                ],
                               );
                               if (!c.mounted || action == null) return;
                               if (action == '举报') {
@@ -547,14 +564,27 @@ class _PeopleState extends State<_People> {
                                       ),
                                     ),
                               const SizedBox(height: 2),
-                              Text(
-                                '@${a['user']}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: p.textSecondary,
-                                  fontSize: 12,
-                                ),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 3,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text(
+                                    '@${a['user']}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: p.textSecondary,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                  if (a['level'] != null)
+                                    _sqBadge(
+                                      c,
+                                      'Lv.${a['level']}',
+                                      color: _sqAccentFg(c),
+                                    ),
+                                ],
                               ),
                             ],
                           ),
@@ -569,15 +599,37 @@ class _PeopleState extends State<_People> {
                 ),
               ),
             if (busy)
-              const Center(child: CircularProgressIndicator())
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 20),
+                child: _sqProgressBar(c, 0.5),
+              )
             else if (error.isNotEmpty)
               _empty(c, error, retry: load)
             else if (people.isEmpty)
-              _empty(c, '没有找到用户')
+              _empty(
+                c,
+                switch (widget.kind) {
+                  'fans' => '还没有粉丝，发帖互动吸引同好吧',
+                  'search' => '没有找到匹配的用户',
+                  _ => '暂未关注任何作者',
+                },
+                icon: switch (widget.kind) {
+                  'fans' => Icons.favorite_border_rounded,
+                  'search' => Icons.person_search_rounded,
+                  _ => Icons.people_outline_rounded,
+                },
+              )
             else if (after != null)
-              TextButton(
-                onPressed: () => load(more: true),
-                child: const Text('加载更多'),
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Center(
+                  child: _chip(
+                    c,
+                    '加载更多',
+                    () => load(more: true),
+                    icon: Icons.expand_more_rounded,
+                  ),
+                ),
               ),
           ],
         ),
@@ -835,35 +887,50 @@ class _PreferenceState extends State<_Preferences> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(14),
-                      gradient: LinearGradient(colors: grad),
-                    ),
-                    child: const Icon(
-                      Icons.auto_awesome_rounded,
-                      color: Colors.white,
-                      size: 24,
-                    ),
+                  Row(
+                    children: [
+                      _sqGlowSquircle(
+                        icon: Icons.auto_awesome_rounded,
+                        tint: grad.first,
+                        tintEnd: grad.last,
+                        size: 44,
+                        iconSize: 23,
+                        radius: 14,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '你想多看些什么？',
+                              style: TextStyle(
+                                color: p.textPrimary,
+                                fontSize: 19,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '已选 ${chosen.length} 个兴趣方向 · 随时可调',
+                              style: TextStyle(
+                                color: p.textSecondary,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 10),
                   Text(
-                    '你想多看些什么？',
+                    '仅使用广场内的互动与浏览记录为你推荐合拍内容。',
                     style: TextStyle(
-                      color: p.textPrimary,
-                      fontSize: 21,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '可多选，随时可以调整。仅使用广场内的互动与浏览记录推荐内容。',
-                    style: TextStyle(
-                      height: 1.55,
+                      height: 1.5,
                       color: p.textSecondary,
-                      fontSize: 13,
+                      fontSize: 12.5,
                     ),
                   ),
                   const SizedBox(height: 14),
@@ -879,11 +946,14 @@ class _PreferenceState extends State<_Preferences> {
                             if (!chosen.add(t)) chosen.remove(t);
                           }),
                           active: chosen.contains(t),
-                          icon: chosen.contains(t) ? Icons.check_rounded : null,
+                          icon: chosen.contains(t)
+                              ? Icons.check_circle_rounded
+                              : Icons.tag_rounded,
                         ),
                     ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 10),
+                  Divider(height: 1, color: p.divider),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     activeThumbColor: grad.first,
@@ -891,12 +961,13 @@ class _PreferenceState extends State<_Preferences> {
                       '个性化推荐',
                       style: TextStyle(
                         color: p.textPrimary,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 14.5,
                       ),
                     ),
                     subtitle: Text(
-                      '关闭后按发布时间排列',
-                      style: TextStyle(color: p.textSecondary, fontSize: 12.5),
+                      '关闭后按发布时间顺序排列',
+                      style: TextStyle(color: p.textSecondary, fontSize: 12),
                     ),
                     value: prefs['personal'] != false,
                     onChanged: (v) => setState(() => prefs['personal'] = v),
@@ -908,26 +979,14 @@ class _PreferenceState extends State<_Preferences> {
               const SizedBox(height: 12),
               JadeGlassCard(
                 radius: 22,
-                padding: const EdgeInsets.symmetric(vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
                 child: Column(
                   children: [
-                    ListTile(
-                      leading: Icon(Icons.location_city_rounded, color: accent),
-                      title: Text(
-                        '同城浏览',
-                        style: TextStyle(
-                          color: p.textPrimary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      subtitle: Text(
-                        (prefs['city'] ?? '') == '' ? '未选择城市' : prefs['city'],
-                        style: TextStyle(color: p.textSecondary),
-                      ),
-                      trailing: Icon(
-                        Icons.chevron_right_rounded,
-                        color: p.textSecondary,
-                      ),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(14),
                       onTap: () async {
                         final city = await _prompt(
                           c,
@@ -939,88 +998,265 @@ class _PreferenceState extends State<_Preferences> {
                           setState(() => prefs['city'] = city);
                         }
                       },
-                    ),
-                    Divider(height: 1, color: p.divider),
-                    SwitchListTile(
-                      activeThumbColor: grad.first,
-                      title: Text(
-                        '限制陌生人互动',
-                        style: TextStyle(
-                          color: p.textPrimary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      subtitle: Text(
-                        '只允许我关注的人新增关注或评论',
-                        style: TextStyle(
-                          color: p.textSecondary,
-                          fontSize: 12.5,
-                        ),
-                      ),
-                      value: prefs['restricted'] == true,
-                      onChanged: (v) => setState(() => prefs['restricted'] = v),
-                    ),
-                    for (final e in const {
-                      'topic': '已关注话题',
-                      'hideTag': '屏蔽话题',
-                      'word': '屏蔽关键词',
-                      'block': '已屏蔽作者',
-                    }.entries) ...[
-                      Divider(height: 1, color: p.divider),
-                      ListTile(
-                        title: Text(
-                          e.value,
-                          style: TextStyle(
-                            color: p.textPrimary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        subtitle: Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: Row(
                           children: [
-                            for (final f in filters.where(
-                              (v) => v['kind'] == e.key,
-                            ))
-                              InputChip(
-                                label: Text(f['target']),
-                                onDeleted: () =>
-                                    edge(e.key, f['target'], false),
+                            _sqGlowSquircle(
+                              icon: Icons.location_city_rounded,
+                              tint: const Color(0xFF0EA5E9),
+                              tintEnd: const Color(0xFF0284C7),
+                              size: 36,
+                              iconSize: 18,
+                              radius: 11,
+                            ),
+                            const SizedBox(width: 11),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '同城浏览',
+                                    style: TextStyle(
+                                      color: p.textPrimary,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 14.5,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    (prefs['city'] ?? '') == ''
+                                        ? '未选择城市'
+                                        : prefs['city'],
+                                    style: TextStyle(
+                                      color: p.textSecondary,
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                ],
                               ),
+                            ),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              color: p.textSecondary,
+                            ),
                           ],
                         ),
-                        trailing: e.key == 'block'
-                            ? null
-                            : JadeGlassCircleButton(
-                                icon: Icons.add_rounded,
-                                size: 30,
-                                iconSize: 17,
-                                onPressed: () async {
-                                  final t = await _prompt(
-                                    c,
-                                    e.value,
-                                    hint: '输入名称',
-                                  );
-                                  if (mounted && t != null && t.isNotEmpty) {
-                                    edge(e.key, t, true);
-                                  }
-                                },
-                              ),
+                      ),
+                    ),
+                    Divider(height: 1, color: p.divider),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        children: [
+                          _sqGlowSquircle(
+                            icon: Icons.shield_rounded,
+                            tint: const Color(0xFF8B5CF6),
+                            tintEnd: const Color(0xFF6D28D9),
+                            size: 36,
+                            iconSize: 18,
+                            radius: 11,
+                          ),
+                          const SizedBox(width: 11),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '限制陌生人互动',
+                                  style: TextStyle(
+                                    color: p.textPrimary,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 14.5,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '只允许我关注的人新增关注或评论',
+                                  style: TextStyle(
+                                    color: p.textSecondary,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Switch.adaptive(
+                            activeThumbColor: grad.first,
+                            value: prefs['restricted'] == true,
+                            onChanged: (v) =>
+                                setState(() => prefs['restricted'] = v),
+                          ),
+                        ],
+                      ),
+                    ),
+                    for (final entry in const [
+                      (
+                        'topic',
+                        '已关注话题',
+                        Icons.tag_rounded,
+                        Color(0xFF10B981),
+                      ),
+                      (
+                        'hideTag',
+                        '屏蔽话题',
+                        Icons.label_off_rounded,
+                        Color(0xFFF59E0B),
+                      ),
+                      (
+                        'word',
+                        '屏蔽关键词',
+                        Icons.filter_alt_off_rounded,
+                        Color(0xFFF97316),
+                      ),
+                      (
+                        'block',
+                        '已屏蔽作者',
+                        Icons.person_off_rounded,
+                        Color(0xFFEF4444),
+                      ),
+                    ]) ...[
+                      Divider(height: 1, color: p.divider),
+                      Builder(
+                        builder: (_) {
+                          final key = entry.$1;
+                          final label = entry.$2;
+                          final icon = entry.$3;
+                          final tint = entry.$4;
+                          final items = filters
+                              .where((v) => v['kind'] == key)
+                              .toList();
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 11),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    _sqGlowSquircle(
+                                      icon: icon,
+                                      tint: tint,
+                                      size: 32,
+                                      iconSize: 16,
+                                      radius: 10,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        label,
+                                        style: TextStyle(
+                                          color: p.textPrimary,
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 14,
+                                        ),
+                                      ),
+                                    ),
+                                    if (key != 'block')
+                                      JadeGlassCircleButton(
+                                        icon: Icons.add_rounded,
+                                        size: 30,
+                                        iconSize: 17,
+                                        tooltip: '添加$label',
+                                        onPressed: () async {
+                                          final t = await _prompt(
+                                            c,
+                                            label,
+                                            hint: '输入名称',
+                                          );
+                                          if (mounted &&
+                                              t != null &&
+                                              t.isNotEmpty) {
+                                            edge(key, t, true);
+                                          }
+                                        },
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                if (items.isEmpty)
+                                  Text(
+                                    '暂未添加',
+                                    style: TextStyle(
+                                      color: p.textSecondary.withValues(
+                                        alpha: 0.72,
+                                      ),
+                                      fontSize: 12,
+                                    ),
+                                  )
+                                else
+                                  Wrap(
+                                    spacing: 7,
+                                    runSpacing: 7,
+                                    children: [
+                                      for (final f in items)
+                                        Container(
+                                          padding: const EdgeInsets.fromLTRB(
+                                            10,
+                                            5,
+                                            6,
+                                            5,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            borderRadius: BorderRadius.circular(
+                                              999,
+                                            ),
+                                            color: tint.withValues(
+                                              alpha: p.isDark ? 0.18 : 0.10,
+                                            ),
+                                            border: Border.all(
+                                              color: tint.withValues(
+                                                alpha: 0.34,
+                                              ),
+                                            ),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                f['target'].toString(),
+                                                style: TextStyle(
+                                                  color: p.textPrimary,
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 4),
+                                              GestureDetector(
+                                                onTap: () => edge(
+                                                  key,
+                                                  f['target'],
+                                                  false,
+                                                ),
+                                                child: Container(
+                                                  width: 18,
+                                                  height: 18,
+                                                  decoration: BoxDecoration(
+                                                    shape: BoxShape.circle,
+                                                    color: tint.withValues(
+                                                      alpha: 0.22,
+                                                    ),
+                                                  ),
+                                                  child: Icon(
+                                                    Icons.close_rounded,
+                                                    size: 12,
+                                                    color: tint,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                              ],
+                            ),
+                          );
+                        },
                       ),
                     ],
                     Divider(height: 1, color: p.divider),
-                    ListTile(
-                      leading: Icon(
-                        Icons.restart_alt_rounded,
-                        color: p.dangerFg,
-                      ),
-                      title: Text(
-                        '重置推荐兴趣',
-                        style: TextStyle(
-                          color: p.dangerFg,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(14),
                       onTap: () async {
                         if (await _prompt(
                                   c,
@@ -1034,6 +1270,35 @@ class _PreferenceState extends State<_Preferences> {
                           Navigator.pop(c);
                         }
                       },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 11),
+                        child: Row(
+                          children: [
+                            _sqGlowSquircle(
+                              icon: Icons.restart_alt_rounded,
+                              tint: p.dangerFg,
+                              size: 32,
+                              iconSize: 16,
+                              radius: 10,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                '重置推荐兴趣',
+                                style: TextStyle(
+                                  color: p.dangerFg,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 14,
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              color: p.dangerFg.withValues(alpha: 0.7),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ],
                 ),

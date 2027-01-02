@@ -823,6 +823,8 @@ void main() {
       160,
       scrollable: find.byType(Scrollable).first,
     );
+    await t.ensureVisible(find.widgetWithText(FilledButton, '创建星圈'));
+    await t.pumpAndSettle();
     await t.tap(find.widgetWithText(FilledButton, '创建星圈'));
     await t.pumpAndSettle();
     final b = calls.singleWhere((x) => x['kind'] == 'create');
@@ -1206,6 +1208,119 @@ void main() {
     expect(find.text('操作后将立即生效，请确认是否继续'), findsOneWidget);
     await t.tap(find.text('取消'));
     await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('星广场全量质感升级：评论抽屉、表情回应、投票实时预览、打赏与偏好设置', (t) async {
+    final base = squareRequestOverride!;
+    squareRequestOverride = (b) async {
+      final r = await base(b);
+      if (b['op'] == 'tipInfo') {
+        r.addAll({
+          'balance': 300,
+          'enabled': true,
+          'cap': 2000,
+          'gifts': [
+            for (final e in {
+              '鲜花': 1,
+              '咖啡': 6,
+              '钻石': 18,
+              '火箭': 66,
+              '星球': 188,
+              '皇冠': 520,
+            }.entries)
+              {'name': e.key, 'price': e.value},
+          ],
+        });
+      }
+      return r;
+    };
+    await host(t, 1, const SquarePage());
+
+    // 1. Open Post Detail -> Comment Composer Sheet
+    await t.tap(find.textContaining('沿着海岸线').first);
+    await t.pumpAndSettle();
+    await t.tap(find.text('写下你的评论'));
+    await t.pumpAndSettle();
+    expect(find.text('写评论'), findsOneWidget);
+    expect(find.text('0 / 400'), findsOneWidget);
+    await t.enterText(find.byType(TextField).last, '这个质感升级太棒了');
+    await t.pumpAndSettle();
+    expect(find.text('9 / 400'), findsOneWidget);
+    if (capture) {
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('/tmp/194-comment-sheet.png'),
+      );
+    }
+    await t.tap(find.byIcon(Icons.close_rounded).last);
+    await t.pumpAndSettle();
+
+    // 2. Tipping Drawer Showcase (from post detail card)
+    await t.ensureVisible(find.text('打赏').first);
+    await t.pumpAndSettle();
+    await t.tap(find.text('打赏').first);
+    await t.pumpAndSettle();
+    expect(find.text('心意星贝将全额送达作者'), findsOneWidget);
+    expect(find.textContaining('余额 300 星贝'), findsOneWidget);
+    await t.tap(find.textContaining('咖啡'));
+    await t.pumpAndSettle();
+    expect(find.text('确认送出 6 星贝'), findsOneWidget);
+    if (capture) {
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('/tmp/194-tip-sheet.png'),
+      );
+    }
+    await t.tap(find.byIcon(Icons.close_rounded).last);
+    await t.pumpAndSettle();
+
+    // 3. Composer Poll Editor with Live Option Preview Chips
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await t.tap(find.text('发帖'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('投票'));
+    await t.pumpAndSettle();
+    expect(find.text('发起投票'), findsOneWidget);
+    expect(find.text('0 / 10 项'), findsOneWidget);
+    await t.enterText(
+      find.byWidgetPredicate(
+        (w) =>
+            w is TextField &&
+            w.decoration?.hintText == '每行一个选项，最多 10 项',
+      ),
+      '海风晨跑\n山顶日落',
+    );
+    await t.pumpAndSettle();
+    expect(find.text('2 / 10 项'), findsOneWidget);
+    expect(find.text('海风晨跑'), findsOneWidget);
+    expect(find.text('山顶日落'), findsOneWidget);
+    if (capture) {
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('/tmp/194-poll-editor.png'),
+      );
+    }
+    await t.pageBack();
+    await t.pumpAndSettle();
+
+    // 4. Preferences (兴趣与隐私) upgraded cards & removable pills
+    await t.tap(find.byTooltip('我的广场'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('兴趣与隐私'));
+    await t.pumpAndSettle();
+    expect(find.text('你想多看些什么？'), findsOneWidget);
+    expect(find.text('同城浏览'), findsOneWidget);
+    expect(find.text('限制陌生人互动'), findsOneWidget);
+    expect(find.text('已关注话题'), findsOneWidget);
+    expect(find.text('重置推荐兴趣'), findsOneWidget);
+    if (capture) {
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('/tmp/194-prefs.png'),
+      );
+    }
     expect(t.takeException(), isNull);
   });
 }
