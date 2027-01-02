@@ -755,7 +755,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         _scheduleUpdateCheck();
         GlobalUtil().setAppForeground(!_privacyLockPending);
         _connectionMonitor.setAppActive(true);
-        WebSocketManager().reconnectNow();
+        WebSocketManager().resumeConnection();
         _reconcileLocationPreference();
         unawaited(MomentNotificationCenter.instance.refreshUnreadCount());
         unawaited(PushNotificationService.instance.updateAppForeground(true));
