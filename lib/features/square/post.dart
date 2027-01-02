@@ -186,14 +186,35 @@ class _PostState extends State<_Post> {
   }
 
   Future<void> manageHubPost() async {
-    final options = {
-      d['top'] == true ? '取消置顶' : '圈内置顶': 'top',
-      d['fine'] == true ? '取消精华' : '设为精华': 'fine',
-      '移除违规帖': 'remove',
-    };
-    final choice = await _menu(context, '圈内管理', options.keys.toList());
-    if (choice == null || !mounted) return;
-    final k = options[choice]!;
+    final k = await _showSqActionSheet(
+      context,
+      title: '圈内管理',
+      quick: [
+        _SqSheetAction(
+          id: 'top',
+          label: d['top'] == true ? '取消置顶' : '圈内置顶',
+          icon: Icons.push_pin_rounded,
+          tint: const Color(0xFF8B5CF6),
+        ),
+        _SqSheetAction(
+          id: 'fine',
+          label: d['fine'] == true ? '取消精华' : '设为精华',
+          icon: Icons.workspace_premium_rounded,
+          tint: const Color(0xFFF59E0B),
+        ),
+      ],
+      rows: const [
+        _SqSheetAction(
+          id: 'remove',
+          label: '移除违规帖',
+          subtitle: '从当前星圈移除此帖子',
+          icon: Icons.delete_sweep_rounded,
+          tint: Color(0xFFE11D48),
+          danger: true,
+        ),
+      ],
+    );
+    if (k == null || !mounted) return;
     if (k == 'remove' &&
         await _prompt(context, '确认移除这篇帖子？', danger: true) == null) {
       return;
@@ -211,20 +232,84 @@ class _PostState extends State<_Post> {
 
   Future<void> more() async {
     final mine = a['user'] == _me;
-    final action = await _menu(context, '帖子选项', [
-      if (mine) ...[
-        '编辑帖子',
-        if (d['pinned'] == true) '取消置顶' else '置顶帖子',
-        '删除帖子',
-      ] else ...[
-        '不感兴趣',
-        '屏蔽作者',
-        '举报帖子',
-        '举报作者',
+    final saved = d['saved'] != '';
+    final action = await _showSqActionSheet(
+      context,
+      title: '帖子选项',
+      quick: [
+        if (mine) ...[
+          const _SqSheetAction(
+            id: '编辑帖子',
+            label: '编辑帖子',
+            icon: Icons.edit_rounded,
+            tint: Color(0xFF0EA5E9),
+          ),
+          _SqSheetAction(
+            id: d['pinned'] == true ? '取消置顶' : '置顶帖子',
+            label: d['pinned'] == true ? '取消置顶' : '置顶帖子',
+            icon: Icons.push_pin_rounded,
+            tint: const Color(0xFF8B5CF6),
+          ),
+        ],
+        _SqSheetAction(
+          id: saved ? '取消收藏' : '添加到收藏夹',
+          label: saved ? '取消收藏' : '添加收藏',
+          icon: saved
+              ? Icons.bookmark_remove_rounded
+              : Icons.bookmark_add_rounded,
+          tint: const Color(0xFFF59E0B),
+        ),
+        const _SqSheetAction(
+          id: '复制帖子编号',
+          label: '复制编号',
+          icon: Icons.tag_rounded,
+          tint: Color(0xFF14B8A6),
+        ),
+        if (!mine)
+          const _SqSheetAction(
+            id: '不感兴趣',
+            label: '不感兴趣',
+            icon: Icons.visibility_off_rounded,
+            tint: Color(0xFF64748B),
+          ),
       ],
-      if (d['saved'] != '') '取消收藏' else '添加到收藏夹',
-      '复制帖子编号',
-    ]);
+      rows: [
+        if (mine)
+          const _SqSheetAction(
+            id: '删除帖子',
+            label: '删除帖子',
+            subtitle: '删除后不可恢复，转载将无法查看原文',
+            icon: Icons.delete_outline_rounded,
+            tint: Color(0xFFE11D48),
+            danger: true,
+          )
+        else ...[
+          const _SqSheetAction(
+            id: '屏蔽作者',
+            label: '屏蔽作者',
+            subtitle: '不再推荐该作者内容并取消互关',
+            icon: Icons.block_rounded,
+            tint: Color(0xFFF97316),
+          ),
+          const _SqSheetAction(
+            id: '举报帖子',
+            label: '举报帖子',
+            subtitle: '内容违规或不适，提交平台审核',
+            icon: Icons.report_problem_rounded,
+            tint: Color(0xFFE11D48),
+            danger: true,
+          ),
+          const _SqSheetAction(
+            id: '举报作者',
+            label: '举报作者',
+            subtitle: '账号异常或骚扰行为，提交审核',
+            icon: Icons.flag_rounded,
+            tint: Color(0xFFEC4899),
+            danger: true,
+          ),
+        ],
+      ],
+    );
     if (!mounted || action == null) return;
     final c = context;
     if (!c.mounted) return;
