@@ -538,19 +538,31 @@ class _FriendDetailPageState extends State<FriendDetailPage>
     return false;
   }
 
-  Widget _buildGlassNavButton(BuildContext context, {required Widget child}) {
+  Widget _buildGlassNavButton(
+    BuildContext context, {
+    required Widget child,
+    double scrollT = 0.0,
+    _DetailGlassPalette? palette,
+  }) {
     final skin = ShopSkin.of(context);
+    final p = palette ?? _DetailGlassPalette.of(context);
+    final darkBg = skin.suite > 0
+        ? skin.spec.deep.withValues(alpha: 0.44)
+        : const Color(0x470F231C);
+    final scrolledBg = p.isDark
+        ? Colors.white.withValues(alpha: 0.10)
+        : Colors.white.withValues(alpha: 0.86);
+    final darkBorder = (skin.suite > 0 ? skin.spec.highlight : Colors.white)
+        .withValues(alpha: 0.42);
+    final scrolledBorder = p.glassCardBorder;
     return Container(
       width: 36,
       height: 36,
       decoration: BoxDecoration(
-        color: skin.suite > 0
-            ? skin.spec.deep.withValues(alpha: 0.44)
-            : const Color(0x470F231C),
+        color: Color.lerp(darkBg, scrolledBg, scrollT),
         shape: BoxShape.circle,
         border: Border.all(
-          color: (skin.suite > 0 ? skin.spec.highlight : Colors.white)
-              .withValues(alpha: 0.42),
+          color: Color.lerp(darkBorder, scrolledBorder, scrollT)!,
           width: 0.9,
         ),
       ),
@@ -596,85 +608,102 @@ class _FriendDetailPageState extends State<FriendDetailPage>
         return Scaffold(
       extendBodyBehindAppBar: true,
       backgroundColor: palette.pageBg,
-      appBar: AppBar(
-        backgroundColor: WidgetStateColor.resolveWith(
-          (states) => states.contains(WidgetState.scrolledUnder)
-              ? palette.pageBg.withValues(alpha: 0.94)
-              : Colors.transparent,
-        ),
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        leadingWidth: 56,
-        leading: Center(
-          child: _buildGlassNavButton(
-            context,
-            child: const AppBackButton(color: Colors.white),
-          ),
-        ),
-        centerTitle: true,
-        title: const Text(
-          '个人资料',
-          style: TextStyle(
-            fontSize: 17,
-            color: Colors.white,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 0.4,
-            shadows: [
-              Shadow(
-                color: Color(0x48000000),
-                blurRadius: 8,
-                offset: Offset(0, 1),
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(kToolbarHeight),
+        child: AnimatedBuilder(
+          animation: _scrollController,
+          builder: (context, _) {
+            final offset = _scrollController.positions.length == 1
+                ? _scrollController.offset
+                : 0.0;
+            final threshold = (header - kToolbarHeight - 20).clamp(48.0, 220.0);
+            final t = (offset / threshold).clamp(0.0, 1.0);
+            final navFg = Color.lerp(Colors.white, palette.textPrimary, t)!;
+            final shadowAlpha = (1.0 - t) * 0.28;
+            return AppBar(
+              backgroundColor: palette.pageBg.withValues(alpha: 0.94 * t),
+              surfaceTintColor: Colors.transparent,
+              elevation: 0,
+              scrolledUnderElevation: 0,
+              leadingWidth: 56,
+              leading: Center(
+                child: _buildGlassNavButton(
+                  context,
+                  scrollT: t,
+                  palette: palette,
+                  child: AppBackButton(color: navFg),
+                ),
               ),
-            ],
-          ),
-        ),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: Center(
-              child: _buildGlassNavButton(
-                context,
-                child: _isFriend
-                    ? IconButton(
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints.tightFor(
-                          width: 36,
-                          height: 36,
-                        ),
-                        icon: const Icon(
-                          Icons.more_horiz,
-                          color: Colors.white,
-                          size: 20,
-                        ),
-                        tooltip: '好友设置',
-                        onPressed: _openFriendSettings,
-                      )
-                    : IconButton(
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints.tightFor(
-                          width: 36,
-                          height: 36,
-                        ),
-                        icon: const Icon(
-                          Icons.outlined_flag_rounded,
-                          color: Colors.white,
-                          size: 19,
-                        ),
-                        tooltip: '举报用户',
-                        onPressed: () => Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => UserReportPage(
-                              userName: _targetUserName,
-                              displayName: _displayName,
-                            ),
+              centerTitle: true,
+              title: Text(
+                '个人资料',
+                style: TextStyle(
+                  fontSize: 17,
+                  color: navFg,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.4,
+                  shadows: shadowAlpha > 0.01
+                      ? [
+                          Shadow(
+                            color: Colors.black.withValues(alpha: shadowAlpha),
+                            blurRadius: 8,
+                            offset: const Offset(0, 1),
                           ),
-                        ),
-                      ),
+                        ]
+                      : null,
+                ),
               ),
-            ),
-          ),
-        ],
+              actions: [
+                Padding(
+                  padding: const EdgeInsets.only(right: 12),
+                  child: Center(
+                    child: _buildGlassNavButton(
+                      context,
+                      scrollT: t,
+                      palette: palette,
+                      child: _isFriend
+                          ? IconButton(
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints.tightFor(
+                                width: 36,
+                                height: 36,
+                              ),
+                              icon: Icon(
+                                Icons.more_horiz,
+                                color: navFg,
+                                size: 20,
+                              ),
+                              tooltip: '好友设置',
+                              onPressed: _openFriendSettings,
+                            )
+                          : IconButton(
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints.tightFor(
+                                width: 36,
+                                height: 36,
+                              ),
+                              icon: Icon(
+                                Icons.outlined_flag_rounded,
+                                color: navFg,
+                                size: 19,
+                              ),
+                              tooltip: '举报用户',
+                              onPressed: () => Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => UserReportPage(
+                                    userName: _targetUserName,
+                                    displayName: _displayName,
+                                  ),
+                                ),
+                              ),
+                            ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
       ),
       bottomNavigationBar: _buildBottomActionBar(context, palette),
       body: Stack(

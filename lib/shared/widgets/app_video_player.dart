@@ -1094,22 +1094,84 @@ class _AppVideoPlayerPageState extends State<AppVideoPlayerPage> {
                 )
               else if (_error != null)
                 Center(
-                  child: TextButton.icon(
-                    icon: const Icon(Icons.refresh),
-                    onPressed: () {
-                      setState(() => _error = null);
-                      _initializePlayer();
-                    },
-                    label: const Text('视频加载失败，点击重试'),
+                  child: Container(
+                    margin: const EdgeInsets.symmetric(horizontal: 28),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 22,
+                      vertical: 20,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(22),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.22),
+                      ),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.error_outline_rounded,
+                          color: Colors.white70,
+                          size: 34,
+                        ),
+                        const SizedBox(height: 10),
+                        const Text(
+                          '视频加载失败',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextButton.icon(
+                          style: TextButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            backgroundColor: Colors.white.withValues(
+                              alpha: 0.18,
+                            ),
+                            shape: const StadiumBorder(),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 9,
+                            ),
+                          ),
+                          icon: const Icon(Icons.refresh_rounded, size: 18),
+                          onPressed: () {
+                            setState(() => _error = null);
+                            _initializePlayer();
+                          },
+                          label: const Text('视频加载失败，点击重试'),
+                        ),
+                      ],
+                    ),
                   ),
                 )
               else if (_downloading)
                 Center(
-                  child: Text(
-                    _downloadProgress == null
-                        ? '正在接收视频…'
-                        : '正在接收视频 ${(_downloadProgress! * 100).floor()}%',
-                    style: const TextStyle(color: Colors.white),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.62),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.18),
+                      ),
+                    ),
+                    child: Text(
+                      _downloadProgress == null
+                          ? '正在接收视频…'
+                          : '正在接收视频 ${(_downloadProgress! * 100).floor()}%',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
                 )
               else
@@ -1127,62 +1189,124 @@ class _AppVideoPlayerPageState extends State<AppVideoPlayerPage> {
                   top: 0,
                   left: 0,
                   right: 0,
-                  child: Row(
-                    children: [
-                      IconButton(
-                        onPressed: () => Navigator.maybePop(context),
-                        icon: const Icon(Icons.arrow_back, color: Colors.white),
+                  child: DecoratedBox(
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Color(0xC2000000), Color(0x00000000)],
                       ),
-                      Expanded(
-                        child: Text(
-                          widget.fileName ?? '',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 6, 10, 20),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.14),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.22),
+                              ),
+                            ),
+                            child: IconButton(
+                              padding: EdgeInsets.zero,
+                              onPressed: () => Navigator.maybePop(context),
+                              icon: const Icon(
+                                Icons.arrow_back_ios_new_rounded,
+                                color: Colors.white,
+                                size: 17,
+                              ),
+                            ),
                           ),
-                          overflow: TextOverflow.ellipsis,
-                          maxLines: 1,
-                        ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              widget.fileName ?? '',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                shadows: [
+                                  Shadow(
+                                    color: Color(0x88000000),
+                                    blurRadius: 6,
+                                  ),
+                                ],
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 1,
+                            ),
+                          ),
+                          if (initialized)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 4),
+                              child: TextButton(
+                                onPressed: _rate,
+                                style: TextButton.styleFrom(
+                                  foregroundColor: Colors.white,
+                                  backgroundColor: Colors.white.withValues(
+                                    alpha: 0.15,
+                                  ),
+                                  side: BorderSide(
+                                    color: Colors.white.withValues(alpha: 0.22),
+                                  ),
+                                  shape: const StadiumBorder(),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 11,
+                                    vertical: 5,
+                                  ),
+                                  minimumSize: const Size(0, 32),
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                child: Text(
+                                  '$_speed×',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          if (initialized &&
+                              widget.drive &&
+                              !widget.shared &&
+                              _resumeKey != null &&
+                              !PrivacySettingsService.instance.enabled)
+                            IconButton(
+                              tooltip: '小窗播放',
+                              onPressed: _minimize,
+                              icon: const Icon(
+                                Icons.picture_in_picture_alt,
+                                color: Colors.white,
+                              ),
+                            ),
+                          if (initialized)
+                            IconButton(
+                              onPressed: _rotate,
+                              icon: Icon(
+                                _wide
+                                    ? Icons.fullscreen_exit
+                                    : Icons.fullscreen,
+                                color: Colors.white,
+                              ),
+                            ),
+                          if (widget.allowSave)
+                            IconButton(
+                              onPressed: _downloading ? null : _download,
+                              onLongPress: _showSaveMenu,
+                              icon: const Icon(
+                                Icons.download_rounded,
+                                color: Colors.white,
+                              ),
+                            ),
+                        ],
                       ),
-                      if (initialized)
-                        TextButton(
-                          onPressed: _rate,
-                          child: Text(
-                            '$_speed×',
-                            style: const TextStyle(color: Colors.white),
-                          ),
-                        ),
-                      if (initialized &&
-                          widget.drive &&
-                          !widget.shared &&
-                          _resumeKey != null &&
-                          !PrivacySettingsService.instance.enabled)
-                        IconButton(
-                          tooltip: '小窗播放',
-                          onPressed: _minimize,
-                          icon: const Icon(
-                            Icons.picture_in_picture_alt,
-                            color: Colors.white,
-                          ),
-                        ),
-                      if (initialized)
-                        IconButton(
-                          onPressed: _rotate,
-                          icon: Icon(
-                            _wide ? Icons.fullscreen_exit : Icons.fullscreen,
-                            color: Colors.white,
-                          ),
-                        ),
-                      if (widget.allowSave)
-                        IconButton(
-                          onPressed: _downloading ? null : _download,
-                          onLongPress: _showSaveMenu,
-                          icon: const Icon(
-                            Icons.download_rounded,
-                            color: Colors.white,
-                          ),
-                        ),
-                    ],
+                    ),
                   ),
                 ),
                 if (initialized)
@@ -1192,31 +1316,80 @@ class _AppVideoPlayerPageState extends State<AppVideoPlayerPage> {
                       builder: (_, v, _) => Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          IconButton(
-                            onPressed: () => _seek(-10),
-                            icon: const Icon(
-                              Icons.replay_10,
-                              color: Colors.white,
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.45),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.24),
+                              ),
+                            ),
+                            child: IconButton(
+                              padding: EdgeInsets.zero,
+                              onPressed: () => _seek(-10),
+                              icon: const Icon(
+                                Icons.replay_10,
+                                color: Colors.white,
+                                size: 22,
+                              ),
                             ),
                           ),
-                          IconButton.filledTonal(
-                            iconSize: 42,
-                            onPressed: () => setState(
-                              () => v.isPlaying
-                                  ? controller.pause()
-                                  : controller.play(),
+                          const SizedBox(width: 24),
+                          Container(
+                            width: 66,
+                            height: 66,
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.54),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.36),
+                                width: 1.4,
+                              ),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x66000000),
+                                  blurRadius: 18,
+                                  offset: Offset(0, 6),
+                                ),
+                              ],
                             ),
-                            icon: Icon(
-                              v.isPlaying
-                                  ? Icons.pause_rounded
-                                  : Icons.play_arrow_rounded,
+                            child: IconButton(
+                              padding: EdgeInsets.zero,
+                              iconSize: 40,
+                              color: Colors.white,
+                              onPressed: () => setState(
+                                () => v.isPlaying
+                                    ? controller.pause()
+                                    : controller.play(),
+                              ),
+                              icon: Icon(
+                                v.isPlaying
+                                    ? Icons.pause_rounded
+                                    : Icons.play_arrow_rounded,
+                              ),
                             ),
                           ),
-                          IconButton(
-                            onPressed: () => _seek(10),
-                            icon: const Icon(
-                              Icons.forward_10,
-                              color: Colors.white,
+                          const SizedBox(width: 24),
+                          Container(
+                            width: 44,
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.45),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.24),
+                              ),
+                            ),
+                            child: IconButton(
+                              padding: EdgeInsets.zero,
+                              onPressed: () => _seek(10),
+                              icon: const Icon(
+                                Icons.forward_10,
+                                color: Colors.white,
+                                size: 22,
+                              ),
                             ),
                           ),
                         ],
@@ -1225,69 +1398,102 @@ class _AppVideoPlayerPageState extends State<AppVideoPlayerPage> {
                   ),
                 if (initialized)
                   Positioned(
-                    left: 16,
-                    right: 16,
-                    bottom: 16,
-                    child: ValueListenableBuilder<VideoPlayerValue>(
-                      valueListenable: controller!,
-                      builder: (context, value, child) => Row(
-                        children: [
-                          Text(
-                            _time(
-                              _drag == null
-                                  ? value.position
-                                  : Duration(milliseconds: _drag!.round()),
-                            ),
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: DecoratedBox(
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Color(0x00000000), Color(0xCC000000)],
+                        ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 24, 14, 14),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.20),
                             ),
                           ),
-                          Expanded(
-                            child: Slider(
-                              activeColor: Colors.white,
-                              inactiveColor: Colors.white24,
-                              secondaryActiveColor: Colors.white54,
-                              max: value.duration.inMilliseconds
-                                  .clamp(1, double.infinity)
-                                  .toDouble(),
-                              value:
-                                  (_drag ??
-                                          value.position.inMilliseconds
-                                              .toDouble())
-                                      .clamp(0, value.duration.inMilliseconds)
-                                      .toDouble(),
-                              secondaryTrackValue: value.buffered.isEmpty
-                                  ? null
-                                  : value.buffered.last.end.inMilliseconds
-                                        .clamp(0, value.duration.inMilliseconds)
+                          child: ValueListenableBuilder<VideoPlayerValue>(
+                            valueListenable: controller!,
+                            builder: (context, value, child) => Row(
+                              children: [
+                                Text(
+                                  _time(
+                                    _drag == null
+                                        ? value.position
+                                        : Duration(milliseconds: _drag!.round()),
+                                  ),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Expanded(
+                                  child: Slider(
+                                    activeColor: Colors.white,
+                                    inactiveColor: Colors.white24,
+                                    secondaryActiveColor: Colors.white54,
+                                    max: value.duration.inMilliseconds
+                                        .clamp(1, double.infinity)
                                         .toDouble(),
-                              onChanged: _scrub,
-                              onChangeEnd: (_) => _finishSeek(),
+                                    value:
+                                        (_drag ??
+                                                value.position.inMilliseconds
+                                                    .toDouble())
+                                            .clamp(
+                                              0,
+                                              value.duration.inMilliseconds,
+                                            )
+                                            .toDouble(),
+                                    secondaryTrackValue: value.buffered.isEmpty
+                                        ? null
+                                        : value.buffered.last.end.inMilliseconds
+                                              .clamp(
+                                                0,
+                                                value.duration.inMilliseconds,
+                                              )
+                                              .toDouble(),
+                                    onChanged: _scrub,
+                                    onChangeEnd: (_) => _finishSeek(),
+                                  ),
+                                ),
+                                Text(
+                                  _time(value.duration),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                IconButton(
+                                  onPressed: () => setState(
+                                    () => controller.setVolume(
+                                      value.volume == 0 ? 1 : 0,
+                                    ),
+                                  ),
+                                  icon: Icon(
+                                    value.volume == 0
+                                        ? Icons.volume_off
+                                        : Icons.volume_up,
+                                    color: Colors.white,
+                                    size: 20,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          Text(
-                            _time(value.duration),
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: () => setState(
-                              () => controller.setVolume(
-                                value.volume == 0 ? 1 : 0,
-                              ),
-                            ),
-                            icon: Icon(
-                              value.volume == 0
-                                  ? Icons.volume_off
-                                  : Icons.volume_up,
-                              color: Colors.white,
-                              size: 20,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
@@ -1297,7 +1503,7 @@ class _AppVideoPlayerPageState extends State<AppVideoPlayerPage> {
                   child: IgnorePointer(
                     child: Material(
                       color: Colors.black87,
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(14),
                       child: Padding(
                         padding: const EdgeInsets.all(10),
                         child: Column(
@@ -1310,6 +1516,7 @@ class _AppVideoPlayerPageState extends State<AppVideoPlayerPage> {
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 18,
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ],
@@ -1320,13 +1527,17 @@ class _AppVideoPlayerPageState extends State<AppVideoPlayerPage> {
                 ),
               if (_downloading)
                 Positioned(
-                  left: 28,
-                  right: 28,
-                  top: 70,
-                  child: LinearProgressIndicator(
-                    value: _downloadProgress,
-                    color: Colors.white,
-                    backgroundColor: Colors.white24,
+                  left: 24,
+                  right: 24,
+                  top: 62,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(999),
+                    child: LinearProgressIndicator(
+                      minHeight: 4,
+                      value: _downloadProgress,
+                      color: Colors.white,
+                      backgroundColor: Colors.white24,
+                    ),
                   ),
                 ),
             ],
