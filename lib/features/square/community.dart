@@ -8,82 +8,149 @@ class _Profile extends StatelessWidget {
   Widget build(BuildContext c) {
     final u = a['user'];
     final p = _p(c);
-    return JadeGlassCard(
-      padding: const EdgeInsets.all(16),
+    final suiteId = _authorSuiteId(a);
+    final accent = jadePrimaryAccent(c);
+    return _SuiteCardShell(
+      suiteId: suiteId,
+      seed: u.hashCode,
+      padding: const EdgeInsets.all(15),
       child: Column(
         children: [
           _banner(c, a),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
+          suiteId > 0
+              ? FriendSuiteNameText(
+                  name: a['name'].toString(),
+                  suiteId: suiteId,
+                  isDark: p.isDark,
+                  fontSize: 20,
+                )
+              : Text(
+                  a['name'].toString(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: p.textPrimary,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+          const SizedBox(height: 2),
           Text(
-            a['name'],
-            style: TextStyle(
-              color: p.textPrimary,
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-            ),
+            '@$u',
+            style: TextStyle(color: p.textSecondary, fontSize: 12.5),
           ),
-          Text('@$u', style: TextStyle(color: p.textSecondary)),
+          const SizedBox(height: 7),
           _signature(c, a),
+          if ((a['verified'] ?? '') != '')
+            Padding(
+              padding: const EdgeInsets.only(top: 5),
+              child: _sqBadge(
+                c,
+                '✓ ${a['verified']}',
+                color: accent,
+              ),
+            ),
           if ((a['bio'] ?? '') != '')
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text(a['bio'], textAlign: TextAlign.center),
+              padding: const EdgeInsets.only(top: 8, bottom: 4),
+              child: Text(
+                a['bio'].toString(),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: p.textPrimary.withValues(alpha: 0.90),
+                  height: 1.5,
+                ),
+              ),
             ),
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              color: p.softChipBg,
+              border: Border.all(color: p.softChipBorder),
+            ),
+            child: Row(
+              children: [
+                for (final e in const {
+                  'following': '关注',
+                  'fans': '粉丝',
+                  'posts': '帖子',
+                  'likes': '获赞',
+                }.entries)
+                  Expanded(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: e.key == 'following' || e.key == 'fans'
+                          ? () => _open(c, _People(e.key, u))
+                          : null,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Column(
+                          children: [
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                '${a[e.key] ?? 0}',
+                                style: TextStyle(
+                                  color: p.textPrimary,
+                                  fontSize: 16.5,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              e.value,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: p.textSecondary,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
           if (u == _me)
-            TextButton.icon(
-              icon: const Icon(Icons.tune_rounded),
-              label: const Text('装扮主页'),
-              onPressed: () async {
+            _chip(
+              c,
+              '装扮主页',
+              () async {
                 if (await _open<bool>(c, _EditProfile(a)) == true &&
                     c.mounted) {
                   reload();
                 }
               },
+              active: true,
+              icon: Icons.tune_rounded,
             ),
-          if (a['verified'] != '')
-            Text('✓ ${a['verified']}', style: TextStyle(color: p.accentIcon)),
-          Wrap(
-            alignment: WrapAlignment.center,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              for (final e in const {
-                'following': '关注',
-                'fans': '粉丝',
-                'posts': '帖子',
-                'likes': '获赞',
-              }.entries)
-                TextButton(
-                  onPressed: e.key == 'following' || e.key == 'fans'
-                      ? () => _open(c, _People(e.key, u))
-                      : null,
-                  child: Text(
-                    '${a[e.key]}\n${e.value}',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: p.textPrimary),
-                  ),
-                ),
-            ],
-          ),
           if (u != _me)
             Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 _followButton(c, a, reload),
-                TextButton(
-                  onPressed: () => _report(c, user: u),
-                  child: const Text('举报'),
-                ),
-                TextButton(
-                  onPressed: () async {
-                    if (await _prompt(c, '屏蔽该作者并取消双方关注？', danger: true) !=
-                            null &&
-                        c.mounted &&
-                        await _edge(c, 'block', u) &&
-                        c.mounted) {
-                      Navigator.pop(c);
-                    }
-                  },
-                  child: const Text('屏蔽'),
-                ),
+                _chip(c, '举报', () => _report(c, user: u)),
+                _chip(c, '屏蔽', () async {
+                  if (await _prompt(c, '屏蔽该作者并取消双方关注？', danger: true) !=
+                          null &&
+                      c.mounted &&
+                      await _edge(c, 'block', u) &&
+                      c.mounted) {
+                    Navigator.pop(c);
+                  }
+                }),
               ],
             ),
         ],
@@ -136,52 +203,105 @@ class _PeopleState extends State<_People> {
   }
 
   @override
-  Widget build(BuildContext c) => JadeGlassPageScaffold(
-    title: switch (widget.kind) {
-      'fans' => '粉丝',
-      'search' => '搜索用户',
-      _ => '关注',
-    },
-    body: ListView(
-      padding: const EdgeInsets.all(14),
-      children: [
-        for (final a in people)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: JadeGlassCard(
-              child: ListTile(
-                leading: _avatar(c, a),
-                title: Text(a['name']),
-                subtitle: Text('@${a['user']}'),
-                trailing: a['user'] == _me ? null : _followButton(c, a, load),
-                onTap: () async {
-                  await _open(
-                    c,
-                    SquarePage(
-                      title: '作者主页',
-                      user: a['user'],
-                      channel: 'author',
+  Widget build(BuildContext c) {
+    final p = _p(c);
+    return _SquarePulseScope(
+      child: JadeGlassPageScaffold(
+        title: switch (widget.kind) {
+          'fans' => '粉丝',
+          'search' => '搜索用户',
+          _ => '关注',
+        },
+        body: ListView(
+          padding: const EdgeInsets.all(14),
+          children: [
+            for (final a in people)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: _SuiteCardShell(
+                  suiteId: _authorSuiteId(a),
+                  seed: a['user'].hashCode,
+                  borderRadius: 18,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () async {
+                      await _open(
+                        c,
+                        SquarePage(
+                          title: '作者主页',
+                          user: a['user'],
+                          channel: 'author',
+                        ),
+                      );
+                      if (mounted) load();
+                    },
+                    child: Row(
+                      children: [
+                        _avatar(c, a, size: 42),
+                        const SizedBox(width: 11),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _authorSuiteId(a) > 0
+                                  ? FriendSuiteNameText(
+                                      name: a['name'].toString(),
+                                      suiteId: _authorSuiteId(a),
+                                      isDark: p.isDark,
+                                      fontSize: 15.5,
+                                    )
+                                  : Text(
+                                      a['name'].toString(),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: p.textPrimary,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 15.5,
+                                      ),
+                                    ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '@${a['user']}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: p.textSecondary,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (a['user'] != _me) ...[
+                          const SizedBox(width: 8),
+                          _followButton(c, a, load),
+                        ],
+                      ],
                     ),
-                  );
-                  if (mounted) load();
-                },
+                  ),
+                ),
               ),
-            ),
-          ),
-        if (busy)
-          const Center(child: CircularProgressIndicator())
-        else if (error.isNotEmpty)
-          _empty(c, error, retry: load)
-        else if (people.isEmpty)
-          _empty(c, '没有找到用户')
-        else if (after != null)
-          TextButton(
-            onPressed: () => load(more: true),
-            child: const Text('加载更多'),
-          ),
-      ],
-    ),
-  );
+            if (busy)
+              const Center(child: CircularProgressIndicator())
+            else if (error.isNotEmpty)
+              _empty(c, error, retry: load)
+            else if (people.isEmpty)
+              _empty(c, '没有找到用户')
+            else if (after != null)
+              TextButton(
+                onPressed: () => load(more: true),
+                child: const Text('加载更多'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 const _types = [
@@ -241,6 +361,7 @@ class _PreferenceState extends State<_Preferences> {
   @override
   Widget build(BuildContext c) {
     final p = _p(c);
+    final accent = jadePrimaryAccent(c);
     return JadeGlassPageScaffold(
       title: widget.first
           ? '发现你的兴趣'
@@ -248,42 +369,160 @@ class _PreferenceState extends State<_Preferences> {
           ? '通知设置'
           : '兴趣与隐私',
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 60),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 60),
         children: [
           if (widget.notifications) ...[
-            const Text('站内提醒保存在广场消息中心。系统推送还需要手机允许通知。特别关注的作者默认发送系统提醒。'),
-            for (final type in _types)
-              Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: JadeGlassCard(
-                  child: Column(
-                    children: [
-                      SwitchListTile(
-                        title: Text('$type · 站内提醒'),
-                        value: !has('mute', type),
-                        onChanged: (v) => edge('mute', type, !v),
-                      ),
-                      SwitchListTile(
-                        title: const Text('同时系统推送'),
-                        value: has('push', type),
-                        onChanged: has('mute', type)
-                            ? null
-                            : (v) => edge('push', type, v),
-                      ),
-                    ],
+            JadeGlassCard(
+              radius: 18,
+              padding: const EdgeInsets.all(13),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.notifications_active_outlined,
+                    size: 19,
+                    color: accent,
                   ),
-                ),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Text(
+                      '站内提醒保存在广场消息中心。系统推送还需要手机允许通知。特别关注的作者默认发送系统提醒。',
+                      style: TextStyle(
+                        color: p.textSecondary,
+                        fontSize: 12.5,
+                        height: 1.5,
+                      ),
+                    ),
+                  ),
+                ],
               ),
+            ),
+            const SizedBox(height: 12),
+            JadeGlassCard(
+              radius: 22,
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '提醒类别',
+                            style: TextStyle(
+                              color: p.textSecondary,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 64,
+                          child: Text(
+                            '站内',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: p.textSecondary,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 64,
+                          child: Text(
+                            '推送',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: p.textSecondary,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Divider(height: 1, color: p.divider),
+                  for (var idx = 0; idx < _types.length; idx++) ...[
+                    Builder(
+                      builder: (_) {
+                        final type = _types[idx];
+                        final muted = has('mute', type);
+                        final push = has('push', type);
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  type,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: p.textPrimary,
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ),
+                              SizedBox(
+                                width: 64,
+                                child: Transform.scale(
+                                  scale: 0.84,
+                                  child: Switch.adaptive(
+                                    activeThumbColor: accent,
+                                    value: !muted,
+                                    onChanged: (v) => edge('mute', type, !v),
+                                  ),
+                                ),
+                              ),
+                              SizedBox(
+                                width: 64,
+                                child: Transform.scale(
+                                  scale: 0.84,
+                                  child: Switch.adaptive(
+                                    activeThumbColor: accent,
+                                    value: push,
+                                    onChanged: muted
+                                        ? null
+                                        : (v) => edge('push', type, v),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                    if (idx < _types.length - 1)
+                      Divider(height: 1, color: p.divider),
+                  ],
+                ],
+              ),
+            ),
           ] else ...[
             JadeGlassCard(
+              radius: 22,
               padding: const EdgeInsets.all(18),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
-                    Icons.auto_awesome_rounded,
-                    color: p.accentIcon,
-                    size: 34,
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(14),
+                      gradient: LinearGradient(
+                        colors: jadePrimaryGradientColors(c),
+                      ),
+                    ),
+                    child: const Icon(
+                      Icons.auto_awesome_rounded,
+                      color: Colors.white,
+                      size: 24,
+                    ),
                   ),
                   const SizedBox(height: 12),
                   Text(
@@ -291,17 +530,22 @@ class _PreferenceState extends State<_Preferences> {
                     style: TextStyle(
                       color: p.textPrimary,
                       fontSize: 21,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w900,
                     ),
                   ),
+                  const SizedBox(height: 4),
                   Text(
                     '可多选，随时可以调整。仅使用广场内的互动与浏览记录推荐内容。',
-                    style: TextStyle(height: 1.6, color: p.textSecondary),
+                    style: TextStyle(
+                      height: 1.55,
+                      color: p.textSecondary,
+                      fontSize: 13,
+                    ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
                   Wrap(
-                    spacing: 9,
-                    runSpacing: 6,
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
                       for (final t in widget.data['categories'])
                         _chip(
@@ -311,14 +555,25 @@ class _PreferenceState extends State<_Preferences> {
                             if (!chosen.add(t)) chosen.remove(t);
                           }),
                           active: chosen.contains(t),
-                          icon: chosen.contains(t) ? Icons.check : null,
+                          icon: chosen.contains(t) ? Icons.check_rounded : null,
                         ),
                     ],
                   ),
+                  const SizedBox(height: 8),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('个性化推荐'),
-                    subtitle: const Text('关闭后按发布时间排列'),
+                    activeThumbColor: accent,
+                    title: Text(
+                      '个性化推荐',
+                      style: TextStyle(
+                        color: p.textPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    subtitle: Text(
+                      '关闭后按发布时间排列',
+                      style: TextStyle(color: p.textSecondary, fontSize: 12.5),
+                    ),
                     value: prefs['personal'] != false,
                     onChanged: (v) => setState(() => prefs['personal'] = v),
                   ),
@@ -328,12 +583,26 @@ class _PreferenceState extends State<_Preferences> {
             if (!widget.first) ...[
               const SizedBox(height: 12),
               JadeGlassCard(
+                radius: 22,
+                padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Column(
                   children: [
                     ListTile(
-                      title: const Text('同城浏览'),
+                      leading: Icon(Icons.location_city_rounded, color: accent),
+                      title: Text(
+                        '同城浏览',
+                        style: TextStyle(
+                          color: p.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                       subtitle: Text(
                         (prefs['city'] ?? '') == '' ? '未选择城市' : prefs['city'],
+                        style: TextStyle(color: p.textSecondary),
+                      ),
+                      trailing: Icon(
+                        Icons.chevron_right_rounded,
+                        color: p.textSecondary,
                       ),
                       onTap: () async {
                         final city = await _prompt(
@@ -347,9 +616,23 @@ class _PreferenceState extends State<_Preferences> {
                         }
                       },
                     ),
+                    Divider(height: 1, color: p.divider),
                     SwitchListTile(
-                      title: const Text('限制陌生人互动'),
-                      subtitle: const Text('只允许我关注的人新增关注或评论'),
+                      activeThumbColor: accent,
+                      title: Text(
+                        '限制陌生人互动',
+                        style: TextStyle(
+                          color: p.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: Text(
+                        '只允许我关注的人新增关注或评论',
+                        style: TextStyle(
+                          color: p.textSecondary,
+                          fontSize: 12.5,
+                        ),
+                      ),
                       value: prefs['restricted'] == true,
                       onChanged: (v) => setState(() => prefs['restricted'] = v),
                     ),
@@ -358,11 +641,19 @@ class _PreferenceState extends State<_Preferences> {
                       'hideTag': '屏蔽话题',
                       'word': '屏蔽关键词',
                       'block': '已屏蔽作者',
-                    }.entries)
+                    }.entries) ...[
+                      Divider(height: 1, color: p.divider),
                       ListTile(
-                        title: Text(e.value),
+                        title: Text(
+                          e.value,
+                          style: TextStyle(
+                            color: p.textPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                         subtitle: Wrap(
-                          spacing: 5,
+                          spacing: 6,
+                          runSpacing: 4,
                           children: [
                             for (final f in filters.where(
                               (v) => v['kind'] == e.key,
@@ -376,8 +667,10 @@ class _PreferenceState extends State<_Preferences> {
                         ),
                         trailing: e.key == 'block'
                             ? null
-                            : IconButton(
-                                icon: const Icon(Icons.add),
+                            : JadeGlassCircleButton(
+                                icon: Icons.add_rounded,
+                                size: 30,
+                                iconSize: 17,
                                 onPressed: () async {
                                   final t = await _prompt(
                                     c,
@@ -390,10 +683,19 @@ class _PreferenceState extends State<_Preferences> {
                                 },
                               ),
                       ),
+                    ],
+                    Divider(height: 1, color: p.divider),
                     ListTile(
+                      leading: Icon(
+                        Icons.restart_alt_rounded,
+                        color: p.dangerFg,
+                      ),
                       title: Text(
                         '重置推荐兴趣',
-                        style: TextStyle(color: p.dangerFg),
+                        style: TextStyle(
+                          color: p.dangerFg,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                       onTap: () async {
                         if (await _prompt(
@@ -414,14 +716,19 @@ class _PreferenceState extends State<_Preferences> {
               ),
             ],
             const SizedBox(height: 18),
-            FilledButton(
+            JadePrimaryButton(
               onPressed: save,
               child: Text(widget.first ? '开启探索' : '保存偏好'),
             ),
             if (widget.first)
-              TextButton(
-                onPressed: () => save(skip: true),
-                child: const Text('暂时跳过'),
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Center(
+                  child: TextButton(
+                    onPressed: () => save(skip: true),
+                    child: const Text('暂时跳过'),
+                  ),
+                ),
               ),
           ],
         ],
@@ -466,119 +773,251 @@ class _InboxState extends State<SquareInbox> {
     }
   }
 
+  (IconData, Color) _inboxMeta(String type, Color accent) => switch (type) {
+    '赞' => (Icons.favorite_rounded, const Color(0xFFEC4899)),
+    '打赏' => (Icons.workspace_premium_rounded, const Color(0xFFF59E0B)),
+    '粉丝' => (Icons.person_add_alt_1_rounded, const Color(0xFF0EA5E9)),
+    '采纳' => (Icons.check_circle_rounded, const Color(0xFF10B981)),
+    '星圈' => (Icons.hub_rounded, const Color(0xFF8B5CF6)),
+    '转载' => (Icons.repeat_rounded, const Color(0xFF14B8A6)),
+    '提及' => (Icons.alternate_email_rounded, const Color(0xFF6366F1)),
+    '系统' => (Icons.campaign_rounded, const Color(0xFFF97316)),
+    _ => (Icons.chat_bubble_rounded, accent),
+  };
+
   @override
   Widget build(BuildContext c) {
     final p = _p(c);
-    return JadeGlassPageScaffold(
-      title: '广场消息',
-      trailing: IconButton(
-        tooltip: '通知设置',
-        icon: const Icon(Icons.tune_rounded),
-        onPressed: () async {
-          try {
-            final i = await _api('init');
-            if (c.mounted) {
-              await _open(c, _Preferences(data: i, notifications: true));
+    final accent = jadePrimaryAccent(c);
+    final visible = rows
+        .where((v) => filter == '全部' || v['type'] == filter)
+        .toList();
+    return _SquarePulseScope(
+      child: JadeGlassPageScaffold(
+        title: '广场消息',
+        trailing: JadeGlassCircleButton(
+          icon: Icons.tune_rounded,
+          tooltip: '通知设置',
+          onPressed: () async {
+            try {
+              final i = await _api('init');
+              if (c.mounted) {
+                await _open(c, _Preferences(data: i, notifications: true));
+              }
+            } catch (e) {
+              if (c.mounted) _toast(c, e);
             }
-          } catch (e) {
-            if (c.mounted) _toast(c, e);
-          }
-        },
-      ),
-      body: RefreshIndicator(
-        onRefresh: load,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(14),
-          children: [
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final t in ['全部', ..._types])
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: _chip(
-                        c,
-                        t,
-                        () => setState(() => filter = t),
-                        active: filter == t,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                onPressed: () async {
-                  if (await _do(c, 'read', {})) load();
-                },
-                child: const Text('全部已读'),
-              ),
-            ),
-            for (final n in rows.where(
-              (v) => filter == '全部' || v['type'] == filter,
-            ))
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: JadeGlassCard(
-                  child: ListTile(
-                    leading: _avatar(c, n['author']),
-                    title: Text(
-                      n['message'] ??
-                          "${n['author']['name']} · ${switch (n['type']) {
-                            '更新' => '发布了新帖子',
-                            '采纳' => '采纳了你的回答',
-                            '连载更新' => '更新了你订阅的连载',
-                            '粉丝' => '关注了你',
-                            '赞' => '赞了你的内容',
-                            '转载' => '转载了你的帖子',
-                            '回复' => '回复了你的评论',
-                            '提及' => '提到了你',
-                            _ => '评论了你的帖子',
-                          }}",
-                    ),
-                    subtitle: Text(_time(n['stamp'])),
-                    trailing: n['read'] == true
-                        ? null
-                        : Icon(Icons.circle, size: 10, color: p.accentIcon),
-                    onTap: () async {
-                      if (!await _do(c, 'read', {'id': n['id']}) ||
-                          !c.mounted) {
-                        return;
-                      }
-                      if (n['hub'] != null && n['post'] == 0) {
-                        await _open(c, const HubDirectory());
-                      } else if (n['post'] > 0) {
-                        await _open(c, _Detail(n['post']));
-                      } else if (n['type'] == '粉丝') {
-                        await _open(
+          },
+        ),
+        body: RefreshIndicator(
+          onRefresh: load,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 48),
+            children: [
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final t in ['全部', ..._types])
+                      Padding(
+                        padding: const EdgeInsets.only(right: 7),
+                        child: _chip(
                           c,
-                          SquarePage(
-                            title: '作者主页',
-                            user: n['from'],
-                            channel: 'author',
-                          ),
-                        );
-                      }
-                      load();
-                    },
-                  ),
+                          t,
+                          () => setState(() => filter = t),
+                          active: filter == t,
+                        ),
+                      ),
+                  ],
                 ),
               ),
-            if (busy)
-              const Center(child: CircularProgressIndicator())
-            else if (error != '')
-              _empty(c, error, retry: load)
-            else if (before != null)
-              TextButton(
-                onPressed: () => load(more: true),
-                child: const Text('查看更多'),
-              )
-            else if (rows.isEmpty)
-              _empty(c, '还没有新消息'),
-          ],
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${visible.length} 条通知',
+                        style: TextStyle(
+                          color: p.textSecondary,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    TextButton.icon(
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(44, 32),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: () async {
+                        if (await _do(c, 'read', {})) load();
+                      },
+                      icon: const Icon(Icons.done_all_rounded, size: 16),
+                      label: const Text('全部已读'),
+                    ),
+                  ],
+                ),
+              ),
+              for (final n in visible)
+                Builder(
+                  builder: (_) {
+                    final type = (n['type'] ?? '').toString();
+                    final meta = _inboxMeta(type, accent);
+                    final unread = n['read'] != true;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: JadeGlassCard(
+                        radius: 18,
+                        padding: const EdgeInsets.all(12),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () async {
+                            if (!await _do(c, 'read', {'id': n['id']}) ||
+                                !c.mounted) {
+                              return;
+                            }
+                            if (n['hub'] != null && n['post'] == 0) {
+                              await _open(c, const HubDirectory());
+                            } else if (n['post'] > 0) {
+                              await _open(c, _Detail(n['post']));
+                            } else if (n['type'] == '粉丝') {
+                              await _open(
+                                c,
+                                SquarePage(
+                                  title: '作者主页',
+                                  user: n['from'],
+                                  channel: 'author',
+                                ),
+                              );
+                            }
+                            load();
+                          },
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  _avatar(c, n['author'], size: 42),
+                                  Positioned(
+                                    right: -2,
+                                    bottom: -2,
+                                    child: Container(
+                                      width: 19,
+                                      height: 19,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: meta.$2,
+                                        border: Border.all(
+                                          color: p.glassCardBg,
+                                          width: 1.5,
+                                        ),
+                                      ),
+                                      child: Icon(
+                                        meta.$1,
+                                        size: 11,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(width: 11),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      n['message'] ??
+                                          "${n['author']['name']} · ${switch (type) {
+                                            '更新' => '发布了新帖子',
+                                            '采纳' => '采纳了你的回答',
+                                            '连载更新' => '更新了你订阅的连载',
+                                            '粉丝' => '关注了你',
+                                            '赞' => '赞了你的内容',
+                                            '转载' => '转载了你的帖子',
+                                            '回复' => '回复了你的评论',
+                                            '提及' => '提到了你',
+                                            _ => '评论了你的帖子',
+                                          }}",
+                                      style: TextStyle(
+                                        color: p.textPrimary,
+                                        fontWeight: unread
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                        height: 1.45,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Row(
+                                      children: [
+                                        if (type.isNotEmpty) ...[
+                                          _sqBadge(
+                                            c,
+                                            type,
+                                            color: meta.$2,
+                                          ),
+                                          const SizedBox(width: 6),
+                                        ],
+                                        Expanded(
+                                          child: Text(
+                                            _time(n['stamp']),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              color: p.textSecondary,
+                                              fontSize: 11.5,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (unread)
+                                Padding(
+                                  padding: const EdgeInsets.only(
+                                    left: 8,
+                                    top: 6,
+                                  ),
+                                  child: Container(
+                                    width: 8,
+                                    height: 8,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: accent,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              if (busy)
+                const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(18),
+                    child: CircularProgressIndicator(),
+                  ),
+                )
+              else if (error != '')
+                _empty(c, error, retry: load)
+              else if (before != null)
+                TextButton(
+                  onPressed: () => load(more: true),
+                  child: const Text('查看更多'),
+                )
+              else if (visible.isEmpty)
+                _empty(c, '还没有新消息'),
+            ],
+          ),
         ),
       ),
     );

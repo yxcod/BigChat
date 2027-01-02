@@ -4,7 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_base/app/theme/app_theme.dart';
 import 'package:flutter_base/features/star_shop/skin.dart';
+import 'package:flutter_base/features/star_shop/space_theme_fx.dart';
 import 'package:flutter_base/features/square/square.dart';
+import 'package:flutter_base/model/userInfoModel.dart';
+import 'package:flutter_base/shared/widgets/photo_preview.dart';
 import 'package:flutter_base/utils/gloabl.dart';
 import 'package:flutter_base/utils/storageUtil.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -517,5 +520,102 @@ void main() {
     final req = calls.singleWhere((q) => q['op'] == 'publish');
     expect(req['runAt'], run['at']);
     expect(req.containsKey('run'), isFalse);
+  });
+
+  test('星广场头像 URL 解析支持鉴权下载地址、完整 URL 与本人本地资料兜底', () {
+    GlobalUtil().userName = 'alice';
+    GlobalUtil().token = 'test-token-123';
+    GlobalUtil().userInfoModel = UserInfoModel.formJSON({
+      'userName': 'alice',
+      'nickName': 'Alice',
+      'avatar': 'self_avatar.jpg',
+    });
+    addTearDown(() {
+      GlobalUtil().token = null;
+      GlobalUtil().userInfoModel = UserInfoModel.formJSON({});
+    });
+
+    final peerUrl = resolveSquareAvatarUrl({
+      'user': 'river',
+      'avatar': 'river_head.png',
+    });
+    expect(peerUrl, contains('/api/image/download'));
+    expect(peerUrl, contains('userName=river'));
+    expect(peerUrl, contains('imageName=river_head.png'));
+
+    expect(
+      resolveSquareAvatarUrl({'user': 'river', 'avatar': 'init'}),
+      isEmpty,
+    );
+    expect(
+      resolveSquareAvatarUrl({'user': 'river', 'avatar': '👤'}),
+      isEmpty,
+    );
+    expect(
+      resolveSquareAvatarUrl({
+        'user': 'river',
+        'avatar': 'https://example.com/custom.png',
+      }),
+      'https://example.com/custom.png',
+    );
+
+    final selfFallback = resolveSquareAvatarUrl({
+      'user': 'alice',
+      'avatar': 'init',
+    });
+    expect(selfFallback, contains('userName=alice'));
+    expect(selfFallback, contains('imageName=self_avatar.jpg'));
+  });
+
+  testWidgets('发帖作者头像通过带鉴权缓存的 PhotoPreview 加载并渲染套装特效', (t) async {
+    GlobalUtil().userName = 'alice';
+    GlobalUtil().token = 'test-token-123';
+    addTearDown(() => GlobalUtil().token = null);
+
+    final base = squareRequestOverride!;
+    squareRequestOverride = (b) async {
+      final r = await base(b);
+      if (b['op'] == 'feed') {
+        r['rows'] = [
+          {
+            ...post,
+            'options': null,
+            'author': {
+              ...author,
+              'avatar': 'river_real_avatar.jpg',
+              'palette': 3,
+              'frame': 3,
+              'level': 4,
+            },
+          },
+        ];
+      }
+      return r;
+    };
+
+    await host(t, 3, const SquarePage());
+    expect(find.byType(PhotoPreview), findsWidgets);
+    expect(find.byType(FriendSuiteAvatarFrame), findsWidgets);
+    expect(find.byType(FriendSuiteRowFxOverlay), findsWidgets);
+    expect(find.byType(FriendSuiteBadgePill), findsWidgets);
+    await t.pump(const Duration(seconds: 3));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('我的广场 Bento 弹窗与通知矩阵在窄屏下无溢出', (t) async {
+    await host(t, 0, const SquarePage());
+    await t.tap(find.byTooltip('我的广场'));
+    await t.pumpAndSettle();
+    expect(find.text('我的主页'), findsOneWidget);
+    expect(find.text('收藏夹'), findsOneWidget);
+    expect(find.text('浏览历史'), findsOneWidget);
+    expect(find.text('草稿箱'), findsOneWidget);
+    expect(find.text('通知设置'), findsOneWidget);
+    await t.tap(find.text('通知设置'));
+    await t.pumpAndSettle();
+    expect(find.text('提醒类别'), findsOneWidget);
+    expect(find.text('站内'), findsOneWidget);
+    expect(find.text('推送'), findsOneWidget);
+    expect(t.takeException(), isNull);
   });
 }

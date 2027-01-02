@@ -1,5 +1,10 @@
 import '../flash/flash.dart' show flash, FlashTile;
+import '../../app/theme/app_effects_controller.dart';
+import '../../core/cache/app_image_cache.dart';
+import '../../core/config/app_config.dart';
 import '../../shared/widgets/jade_glass_effects.dart';
+import '../../shared/widgets/photo_preview.dart';
+import '../../shared/widgets/user_avatar.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -17,9 +22,11 @@ import '../../utils/gloabl.dart';
 import '../../utils/http.dart';
 import '../../utils/storageUtil.dart';
 import '../star_shop/skin.dart';
+import '../star_shop/space_theme_fx.dart';
 import '../games/game_room.dart' show BuiltInGame;
 import '../games/games_page.dart' show openGame;
 import '../games/game_session.dart' show GameSession;
+part 'square_fx.dart';
 part 'creator.dart';
 part 'hubs.dart';
 part 'compose.dart';
@@ -189,75 +196,33 @@ Future<bool> _edge(
   String target, [
   String val = '1',
 ]) => _do(c, 'edge', {'kind': kind, 'target': target, 'val': val});
-Widget _chip(
-  BuildContext c,
-  String label,
-  VoidCallback onTap, {
-  bool active = false,
-  IconData? icon,
-}) {
-  final p = _p(c);
-  return ActionChip(
-    avatar: icon == null ? null : Icon(icon, size: 16, color: p.accentIcon),
-    backgroundColor: active ? p.jadeTileBg : p.softChipBg,
-    side: BorderSide(color: active ? p.accentIcon : p.softChipBorder),
-    label: Text(
-      label,
-      style: TextStyle(
-        fontWeight: FontWeight.w600,
-        color: active ? p.jadeIcon : p.textPrimary,
-      ),
-    ),
-    onPressed: onTap,
-  );
-}
-
-Widget _avatar(BuildContext c, Sq a, {double size = 40}) {
-  final p = _p(c);
-  final name = a['name'] as String? ?? '';
-  final fallback = Center(
-    child: Text(
-      name.isEmpty ? '星' : name.characters.first,
-      style: TextStyle(color: p.jadeIcon, fontWeight: FontWeight.bold),
-    ),
-  );
-  return DressedAvatar(
-    style: _style(a, 'frame'),
-    child: Container(
-      width: size,
-      height: size,
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: LinearGradient(colors: [p.jadeTileBg, p.tealTileBg]),
-        border: Border.all(color: p.glassCardBorder),
-      ),
-      child: (a['avatar'] ?? '') == ''
-          ? fallback
-          : Image.network(
-              GlobalUtil().getImageURL(a['user'], a['avatar']),
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => fallback,
-            ),
-    ),
-  );
-}
-
 Widget _empty(BuildContext c, String label, {VoidCallback? retry}) {
   final p = _p(c);
+  final accent = jadePrimaryAccent(c);
   return Padding(
-    padding: const EdgeInsets.symmetric(vertical: 42, horizontal: 12),
+    padding: const EdgeInsets.symmetric(vertical: 42, horizontal: 16),
     child: Column(
       children: [
-        Icon(Icons.auto_awesome_rounded, color: p.accentIcon, size: 36),
+        Container(
+          width: 54,
+          height: 54,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: accent.withValues(alpha: p.isDark ? 0.18 : 0.11),
+            border: Border.all(color: accent.withValues(alpha: 0.25)),
+          ),
+          child: Icon(Icons.auto_awesome_rounded, color: accent, size: 28),
+        ),
         const SizedBox(height: 12),
         Text(
           label,
           textAlign: TextAlign.center,
           style: TextStyle(color: p.textSecondary, height: 1.6),
         ),
-        if (retry != null)
-          TextButton(onPressed: retry, child: const Text('重新加载')),
+        if (retry != null) ...[
+          const SizedBox(height: 8),
+          _chip(c, '重新加载', retry, active: true, icon: Icons.refresh_rounded),
+        ],
       ],
     ),
   );
@@ -432,14 +397,7 @@ class _SquareState extends State<SquarePage> {
   }
 
   Future<void> options() async {
-    final choice = await _menu(context, '我的广场', [
-      '我的主页',
-      '收藏夹',
-      '浏览历史',
-      '草稿箱',
-      '兴趣与隐私',
-      '通知设置',
-    ]);
+    final choice = await _showMySquareSheet(context);
     if (!mounted || choice == null) return;
     switch (choice) {
       case '我的主页':
@@ -493,48 +451,80 @@ class _SquareState extends State<SquarePage> {
   Widget _heading(BuildContext c) {
     final p = _p(c);
     final skin = ShopSkin.of(c);
+    final grad = jadePrimaryGradientColors(c);
+    final accent = grad.first;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                '星广场',
-                style: TextStyle(
-                  color: p.textPrimary,
-                  fontSize: 24,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: .6,
+        Padding(
+          padding: const EdgeInsets.only(top: 4, bottom: 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: skin.suite > 0
+                          ? FriendSuiteNameText(
+                              name: '星广场',
+                              suiteId: skin.suite,
+                              isDark: p.isDark,
+                              fontSize: 25,
+                            )
+                          : Text(
+                              '星广场',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: p.textPrimary,
+                                fontSize: 25,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 0.4,
+                              ),
+                            ),
+                    ),
+                    if (skin.suite > 0) ...[
+                      const SizedBox(width: 7),
+                      Icon(
+                        friendSuiteMotifIcon(skin.spec.ambientMotif),
+                        size: 15,
+                        color: accent,
+                      ),
+                    ],
+                  ],
                 ),
               ),
-            ),
-            IconButton(
-              tooltip: '搜索',
-              onPressed: search,
-              icon: const Icon(Icons.search_rounded),
-            ),
-            ValueListenableBuilder(
-              valueListenable: squareUnread,
-              builder: (_, n, _) => IconButton(
-                tooltip: '消息中心',
-                onPressed: () => visit(const SquareInbox()),
-                icon: Badge.count(
+              JadeGlassCircleButton(
+                icon: Icons.search_rounded,
+                tooltip: '搜索',
+                onPressed: search,
+              ),
+              const SizedBox(width: 8),
+              ValueListenableBuilder(
+                valueListenable: squareUnread,
+                builder: (_, n, _) => Badge.count(
                   count: n,
                   isLabelVisible: n > 0,
-                  child: const Icon(Icons.notifications_none_rounded),
+                  offset: const Offset(-2, 2),
+                  child: JadeGlassCircleButton(
+                    icon: Icons.notifications_none_rounded,
+                    tooltip: '消息中心',
+                    onPressed: () => visit(const SquareInbox()),
+                  ),
                 ),
               ),
-            ),
-            IconButton(
-              tooltip: '我的广场',
-              icon: const Icon(Icons.person_outline_rounded),
-              onPressed: init.isEmpty ? null : options,
-            ),
-          ],
+              const SizedBox(width: 8),
+              JadeGlassCircleButton(
+                icon: Icons.person_outline_rounded,
+                tooltip: '我的广场',
+                onPressed: init.isEmpty ? null : options,
+              ),
+            ],
+          ),
         ),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.only(bottom: 8),
           child: Row(
             children: [
               for (final e in const {
@@ -544,41 +534,16 @@ class _SquareState extends State<SquarePage> {
                 'hubs': '星圈',
                 'city': '同城',
               }.entries)
-                InkWell(
-                  borderRadius: BorderRadius.circular(16),
-                  onTap: () => e.key == 'hubs'
-                      ? visit(const HubDirectory())
-                      : switchTab(e.key),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 8, 18, 6),
-                    child: Column(
-                      children: [
-                        Text(
-                          e.value,
-                          style: TextStyle(
-                            color: channel == e.key
-                                ? p.textPrimary
-                                : p.textSecondary,
-                            fontSize: 17,
-                            fontWeight: channel == e.key
-                                ? FontWeight.w900
-                                : FontWeight.w500,
-                          ),
-                        ),
-                        const SizedBox(height: 5),
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
-                          height: 4,
-                          width: channel == e.key ? 22 : 0,
-                          decoration: BoxDecoration(
-                            color: skin.suite == 0
-                                ? p.accentIcon
-                                : Theme.of(c).colorScheme.primary,
-                            borderRadius: BorderRadius.circular(9),
-                          ),
-                        ),
-                      ],
-                    ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: _chip(
+                    c,
+                    e.value,
+                    () => e.key == 'hubs'
+                        ? visit(const HubDirectory())
+                        : switchTab(e.key),
+                    active: channel == e.key,
+                    icon: e.key == 'hubs' ? Icons.hub_rounded : null,
                   ),
                 ),
             ],
@@ -590,147 +555,208 @@ class _SquareState extends State<SquarePage> {
 
   Widget intro(BuildContext c) {
     final p = _p(c);
+    final accent = jadePrimaryAccent(c);
     final tags = (extra['topics'] as List? ?? []).cast<String>();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (extra['hub'] != null) hubHeader(c, extra['hub']),
         if (widget.tag != null)
-          Wrap(
-            spacing: 6,
-            children: [
-              for (final e in const {'topic': '最新', 'hot': '热门'}.entries)
-                _chip(
-                  c,
-                  e.value,
-                  () => switchTab(e.key),
-                  active: channel == e.key,
-                ),
-            ],
-          ),
-        if (main)
-          JadeGlassCard(
-            child: InkWell(
-              onTap: compose,
-              child: Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [p.jadeTileBg, p.glassCardBg, p.tealTileBg],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                for (final e in const {'topic': '最新', 'hot': '热门'}.entries)
+                  _chip(
+                    c,
+                    e.value,
+                    () => switchTab(e.key),
+                    active: channel == e.key,
                   ),
-                ),
+              ],
+            ),
+          ),
+        if (channel == 'city')
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: JadeGlassCard(
+              radius: 18,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: init['prefs'] == null
+                    ? null
+                    : () => visit(_Preferences(data: init)),
                 child: Row(
                   children: [
-                    Icon(
-                      Icons.auto_awesome_rounded,
-                      color: p.accentIcon,
-                      size: 27,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        '分享你的新鲜事',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w700,
-                          color: p.textPrimary,
-                          fontSize: 16,
-                        ),
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: accent.withValues(alpha: p.isDark ? 0.22 : 0.12),
+                      ),
+                      child: Icon(
+                        Icons.location_on_rounded,
+                        size: 18,
+                        color: accent,
                       ),
                     ),
-                    FilledButton.icon(
-                      onPressed: compose,
-                      icon: const Icon(Icons.add, size: 18),
-                      label: const Text('发帖'),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            (init['prefs']?['city'] ?? '') == ''
+                                ? '选择浏览城市'
+                                : init['prefs']['city'],
+                            style: TextStyle(
+                              color: p.textPrimary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            '只展示作者主动公开城市的帖子',
+                            style: TextStyle(
+                              color: p.textSecondary,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
+                    Icon(Icons.tune_rounded, size: 19, color: accent),
                   ],
                 ),
               ),
             ),
           ),
-        if (channel == 'city')
-          ListTile(
-            title: Text(
-              (init['prefs']?['city'] ?? '') == ''
-                  ? '选择浏览城市'
-                  : init['prefs']['city'],
-            ),
-            subtitle: const Text('只展示作者主动公开城市的帖子'),
-            trailing: const Icon(Icons.tune),
-            onTap: init['prefs'] == null
-                ? null
-                : () => visit(_Preferences(data: init)),
-          ),
         if (main && tags.isNotEmpty && channel != 'following')
           Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  TextButton.icon(
-                    onPressed: () async {
-                      final tag = await _menu(c, '热搜榜', [
-                        for (var i = 0; i < tags.length; i++)
-                          '${i + 1}  ${tags[i]}',
-                      ]);
-                      if (tag != null && mounted) {
-                        _topic(tags[int.parse(tag.split(' ').first) - 1]);
-                      }
-                    },
-                    icon: const Icon(Icons.local_fire_department_rounded),
-                    label: const Text('热搜'),
-                  ),
-                  for (final t in tags.take(5))
-                    Padding(
-                      padding: const EdgeInsets.only(right: 7),
-                      child: _chip(c, '#$t', () => _topic(t)),
+            padding: const EdgeInsets.only(bottom: 8),
+            child: JadeGlassCard(
+              radius: 18,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    Material(
+                      color: Colors.transparent,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: () async {
+                          final tag = await _menu(c, '热搜榜', [
+                            for (var i = 0; i < tags.length; i++)
+                              '${i + 1}  ${tags[i]}',
+                          ]);
+                          if (tag != null && mounted) {
+                            _topic(tags[int.parse(tag.split(' ').first) - 1]);
+                          }
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(999),
+                            gradient: const LinearGradient(
+                              colors: [Color(0xFFF97316), Color(0xFFEF4444)],
+                            ),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.local_fire_department_rounded,
+                                size: 14,
+                                color: Colors.white,
+                              ),
+                              SizedBox(width: 3),
+                              Text(
+                                '热搜',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
-                ],
+                    const SizedBox(width: 8),
+                    for (final t in tags.take(5))
+                      Padding(
+                        padding: const EdgeInsets.only(right: 7),
+                        child: _chip(c, '#$t', () => _topic(t)),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
         if (widget.q != null)
-          TextButton.icon(
-            onPressed: () => visit(_People('search', widget.q!)),
-            icon: const Icon(Icons.person_search),
-            label: const Text('搜索相关用户'),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: _chip(
+                c,
+                '搜索相关用户',
+                () => visit(_People('search', widget.q!)),
+                icon: Icons.person_search_rounded,
+              ),
+            ),
           ),
         if (channel == 'history')
-          TextButton(
-            onPressed: () async {
-              if (await _prompt(c, '清空浏览历史？', danger: true) != null &&
-                  c.mounted &&
-                  await _do(c, 'clear', {})) {
-                _load();
-              }
-            },
-            child: const Text('清空浏览记录'),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: () async {
+                if (await _prompt(c, '清空浏览历史？', danger: true) != null &&
+                    c.mounted &&
+                    await _do(c, 'clear', {})) {
+                  _load();
+                }
+              },
+              icon: Icon(Icons.delete_outline_rounded, size: 17, color: p.dangerFg),
+              label: Text('清空浏览记录', style: TextStyle(color: p.dangerFg)),
+            ),
           ),
         if (widget.tag != null)
-          Wrap(
-            spacing: 8,
-            children: [
-              _chip(
-                c,
-                '${extra['followers'] ?? 0} 人关注 · ${followTag ? '取消关注' : '关注话题'}',
-                () async {
-                  if (await _edge(
-                    c,
-                    'topic',
-                    widget.tag!,
-                    followTag ? '' : '1',
-                  )) {
-                    _load();
-                  }
-                },
-              ),
-              _chip(c, '参与讨论', compose),
-            ],
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                _chip(
+                  c,
+                  '${extra['followers'] ?? 0} 人关注 · ${followTag ? '取消关注' : '关注话题'}',
+                  () async {
+                    if (await _edge(
+                      c,
+                      'topic',
+                      widget.tag!,
+                      followTag ? '' : '1',
+                    )) {
+                      _load();
+                    }
+                  },
+                  active: followTag,
+                ),
+                _chip(c, '参与讨论', compose, icon: Icons.edit_rounded),
+              ],
+            ),
           ),
         if (person.isNotEmpty) _Profile(person, () => _load()),
-        const SizedBox(height: 10),
+        const SizedBox(height: 6),
       ],
     );
   }
@@ -803,25 +829,47 @@ class _SquareState extends State<SquarePage> {
         },
       ),
     );
-    if (!main) return JadeGlassPageScaffold(title: widget.title!, body: body);
-    return ColoredBox(
-      color: p.pageBg,
-      child: Stack(
-        children: [
-          Positioned.fill(child: JadeAmbientBackdrop(palette: p)),
-          SafeArea(
-            bottom: false,
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: _heading(c),
+    if (!main) {
+      return _SquarePulseScope(
+        child: JadeGlassPageScaffold(title: widget.title!, body: body),
+      );
+    }
+    final skin = ShopSkin.of(c);
+    final bottomInset = MediaQuery.paddingOf(c).bottom;
+    return _SquarePulseScope(
+      child: ColoredBox(
+        color: p.pageBg,
+        child: Stack(
+          children: [
+            Positioned.fill(child: JadeAmbientBackdrop(palette: p)),
+            if (skin.suite > 0)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: Opacity(
+                    opacity: p.isDark ? 0.36 : 0.28,
+                    child: ShopSuiteAmbientLayer(suite: skin.suite),
+                  ),
                 ),
-                Expanded(child: body),
-              ],
+              ),
+            SafeArea(
+              bottom: false,
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: _heading(c),
+                  ),
+                  Expanded(child: body),
+                ],
+              ),
             ),
-          ),
-        ],
+            Positioned(
+              right: 16,
+              bottom: bottomInset + 16,
+              child: _SqComposeFab(onPressed: compose),
+            ),
+          ],
+        ),
       ),
     );
   }
