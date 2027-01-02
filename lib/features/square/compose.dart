@@ -106,7 +106,7 @@ class _AttachmentState extends State<_Attachment> {
                     Icon(
                       Icons.play_circle_fill_rounded,
                       size: 46,
-                      color: jadePrimaryAccent(c),
+                      color: _sqAccentFg(c),
                     ),
                     const SizedBox(height: 4),
                     Text(
@@ -312,6 +312,7 @@ class _ComposerState extends State<SquareComposer> {
     ...split(tags.text),
     ...RegExp(r'#([^#@，,。！!？?、：:\s]+)').allMatches(body.text).map((m) => m[1]!),
   }.toList();
+
   Future<void> pickHub() async {
     try {
       final result = await _api('directory', {'onlyHubs': true});
@@ -354,13 +355,198 @@ class _ComposerState extends State<SquareComposer> {
           ? await _prompt(context, '新建话题', hint: '请输入话题名称')
           : picked.substring(1);
       if (!mounted || tag == null || tag.isEmpty) return;
-      tags.text = {...split(tags.text), tag}.join(' ');
-      if (body.text.endsWith('#')) {
-        body.text = body.text.substring(0, body.text.length - 1);
-      }
+      setState(() {
+        tags.text = {...split(tags.text), tag}.join(' ');
+        if (body.text.endsWith('#')) {
+          body.text = body.text.substring(0, body.text.length - 1);
+        }
+      });
+      save();
     } catch (e) {
       if (mounted) _toast(context, e);
     }
+  }
+
+  Future<void> editMentions() async {
+    final v = await _prompt(
+      context,
+      '提及全信账号',
+      hint: '输入账号，多个用空格分隔（最多 8 位）',
+      initial: mentions.text,
+    );
+    if (!mounted || v == null) return;
+    setState(() => mentions.text = split(v).join(' '));
+    save();
+  }
+
+  Future<void> editCity() async {
+    final v = await _prompt(
+      context,
+      '公开城市（选填）',
+      hint: '输入城市名称，留空清除',
+      initial: city.text,
+    );
+    if (!mounted || v == null) return;
+    setState(() => city.text = v.trim());
+    save();
+  }
+
+  Future<void> pickRun() async {
+    try {
+      final result = await _api('lastRun');
+      if (!mounted || files.isNotEmpty || busy) return;
+      setState(() {
+        run = result['run'];
+        if (categories.contains('游戏')) category = '游戏';
+      });
+      save();
+    } catch (e) {
+      if (mounted) {
+        _toast(context, e == '内容已删除或暂不可见' ? '暂无已同步的正式战绩' : e);
+      }
+    }
+  }
+
+  Future<void> openPermissionsSheet() async {
+    await showAppSheet<void>(
+      context: context,
+      builder: (s) => StatefulBuilder(
+        builder: (s, update) {
+          final sp = _p(s);
+          final grad = _sqActionGradient(s);
+          Widget rowToggle(
+            String title,
+            String sub,
+            IconData icon,
+            Color tint,
+            bool value,
+            ValueChanged<bool> onChanged,
+          ) => Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Row(
+              children: [
+                _sqGlowSquircle(
+                  icon: icon,
+                  tint: tint,
+                  size: 32,
+                  iconSize: 16,
+                  radius: 10,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          color: sp.textPrimary,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
+                        ),
+                      ),
+                      Text(
+                        sub,
+                        style: TextStyle(
+                          color: sp.textSecondary,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Transform.scale(
+                  scale: 0.88,
+                  child: Switch.adaptive(
+                    activeThumbColor: grad.first,
+                    value: value,
+                    onChanged: (v) {
+                      setState(() => onChanged(v));
+                      update(() {});
+                      save();
+                    },
+                  ),
+                ),
+              ],
+            ),
+          );
+
+          return AppSheet(
+            title: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '可见范围与互动权限',
+                    style: TextStyle(
+                      color: sp.textPrimary,
+                      fontSize: 17.5,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+                JadeGlassCircleButton(
+                  icon: Icons.close_rounded,
+                  size: 32,
+                  iconSize: 17,
+                  onPressed: () => Navigator.pop(s),
+                ),
+              ],
+            ),
+            content: Container(
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                color: _sqFrostedFill(s),
+                border: Border.all(color: _sqFrostedBorder(s)),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  rowToggle(
+                    '仅关注者可见',
+                    '开启后仅关注你的好友可在广场看到本帖',
+                    Icons.people_alt_rounded,
+                    const Color(0xFF8B5CF6),
+                    followers,
+                    (v) => followers = v,
+                  ),
+                  Divider(
+                    height: 1,
+                    indent: 54,
+                    endIndent: 12,
+                    color: sp.divider,
+                  ),
+                  rowToggle(
+                    '允许评论',
+                    '关闭后其他用户将无法在楼内留言',
+                    Icons.chat_bubble_rounded,
+                    const Color(0xFF0EA5E9),
+                    comments,
+                    (v) => comments = v,
+                  ),
+                  if (hub?['closed'] != true) ...[
+                    Divider(
+                      height: 1,
+                      indent: 54,
+                      endIndent: 12,
+                      color: sp.divider,
+                    ),
+                    rowToggle(
+                      '允许转载',
+                      '允许其他用户将你的帖子引用转载到广场',
+                      Icons.repeat_rounded,
+                      const Color(0xFF10B981),
+                      share,
+                      (v) => share = v,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
   }
 
   String category = '';
@@ -419,7 +605,12 @@ class _ComposerState extends State<SquareComposer> {
     for (final ctrl in [body, tags, city, options, mentions]) {
       ctrl.addListener(save);
     }
+    body.addListener(_onBodyChanged);
     load();
+  }
+
+  void _onBodyChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> load() async {
@@ -492,6 +683,7 @@ class _ComposerState extends State<SquareComposer> {
   void dispose() {
     saver?.cancel();
     persist();
+    body.removeListener(_onBodyChanged);
     for (final ctrl in [body, tags, city, options, mentions]) {
       ctrl.dispose();
     }
@@ -598,444 +790,281 @@ class _ComposerState extends State<SquareComposer> {
     }
   }
 
-  @override
-  Widget build(BuildContext c) {
+  Widget _mediaGrid(BuildContext c) {
     final p = _p(c);
     final accent = _sqAccentFg(c);
-    final grad = _sqActionGradient(c);
-    Widget field(
-      TextEditingController ctrl,
-      String hint,
-      IconData icon, {
-      int max = 60,
-      int lines = 1,
-    }) => Padding(
-      padding: const EdgeInsets.only(top: 9),
-      child: _sqGlassBox(
-        c,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-        radius: 14,
-        child: TextField(
-          controller: ctrl,
-          minLines: lines,
-          maxLines: lines == 1 ? 1 : null,
-          maxLength: max,
-          style: TextStyle(color: p.textPrimary, height: 1.5),
-          decoration: InputDecoration(
-            prefixIcon: Icon(icon, color: accent, size: 19),
-            prefixIconConstraints: const BoxConstraints(
-              minWidth: 34,
-              minHeight: 34,
-            ),
-            hintText: hint,
-            hintStyle: TextStyle(color: p.textSecondary, fontSize: 13.5),
-            counterText: '',
-            border: InputBorder.none,
-          ),
-        ),
-      ),
-    );
-    Widget toggle(String title, bool value, ValueChanged<bool> change) =>
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          dense: true,
-          activeThumbColor: accent,
-          title: Text(
-            title,
-            style: TextStyle(
-              color: p.textPrimary,
-              fontWeight: FontWeight.w600,
-              fontSize: 14,
-            ),
-          ),
-          value: value,
-          onChanged: (v) {
-            setState(() => change(v));
-            save();
-          },
-        );
-    return PopScope(
-      canPop: !busy,
-      child: JadeGlassPageScaffold(
-        title: editing
-            ? '编辑帖子'
-            : widget.source == null
-            ? '发布帖子'
-            : '转载帖子',
-        trailing: JadePrimaryButton(
-          gradientColors: grad,
-          height: 34,
-          borderRadius: 999,
-          expand: false,
-          padding: const EdgeInsets.symmetric(horizontal: 15),
-          loading: busy,
-          onPressed: busy ? null : publish,
-          child: Text(
-            editing ? '保存' : '发布',
-            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
-          ),
-        ),
-        body: AbsorbPointer(
-          absorbing: busy,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 60),
-            children: [
-              if (busy)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: _sqProgressBar(c, progress == 0 ? 0.25 : progress),
-                ),
-              JadeGlassCard(
-                radius: 22,
-                padding: const EdgeInsets.all(15),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        _sqBadge(
-                          c,
-                          hub?['closed'] == true
-                              ? '私密星圈 · 仅圈内可见'
-                              : followers
-                              ? '仅关注者可见'
-                              : '公开发布 · 陌生人也可浏览',
-                          icon: hub?['closed'] == true
-                              ? Icons.lock_rounded
-                              : followers
-                              ? Icons.people_outline_rounded
-                              : Icons.public_rounded,
-                          color: accent,
-                        ),
-                        if (!editing && widget.initial == null)
-                          Text(
-                            '草稿自动保存',
-                            style: TextStyle(
-                              color: p.textSecondary,
-                              fontSize: 11.5,
+    final hasVideo = files.any((e) => e['type'] == 'video');
+    final canAddMore = run == null && !hasVideo && files.length < limit;
+    final totalCells = files.length + (canAddMore ? 1 : 0);
+
+    return LayoutBuilder(
+      builder: (ctx, box) {
+        final cols = 3;
+        const gap = 8.0;
+        final cellW = (box.maxWidth - gap * (cols - 1)) / cols;
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (var i = 0; i < totalCells; i++)
+              SizedBox(
+                width: cellW,
+                height: cellW,
+                child: i < files.length
+                    ? Builder(
+                        builder: (_) {
+                          final f = files[i];
+                          return Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(15),
+                              color: _sqFrostedFill(ctx),
+                              border: Border.all(color: _sqFrostedBorder(ctx)),
                             ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: body,
-                      onChanged: (v) {
-                        if (v.endsWith('#')) pickTopic();
-                      },
-                      minLines: 5,
-                      maxLines: null,
-                      maxLength: 2000,
-                      style: TextStyle(
-                        color: p.textPrimary,
-                        fontSize: 16.5,
-                        height: 1.62,
-                      ),
-                      decoration: InputDecoration(
-                        hintText: '这一刻，想和大家分享什么？',
-                        hintStyle: TextStyle(color: p.textSecondary),
-                        border: InputBorder.none,
-                      ),
-                    ),
-                    if (widget.source != null)
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(10),
-                        margin: const EdgeInsets.only(bottom: 8),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(12),
-                          color: p.softChipBg,
-                        ),
-                        child: Text(
-                          '转载自 @${widget.source!['author']['name']}',
-                          style: TextStyle(
-                            color: accent,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    if (files.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: SizedBox(
-                          height: 108,
-                          child: ReorderableListView(
-                            scrollDirection: Axis.horizontal,
-                            onReorder: (a, b) {
-                              setState(() {
-                                if (b > a) b--;
-                                files.insert(b, files.removeAt(a));
-                              });
-                              save();
-                            },
-                            children: [
-                              for (final f in files)
-                                Container(
-                                  key: ObjectKey(f),
-                                  width: 104,
-                                  margin: const EdgeInsets.only(right: 8),
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(14),
-                                    color: p.softChipBg,
-                                    border: Border.all(color: p.softChipBorder),
-                                  ),
-                                  clipBehavior: Clip.antiAlias,
-                                  child: Stack(
-                                    fit: StackFit.expand,
+                            clipBehavior: Clip.antiAlias,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                if (f['type'] == 'video')
+                                  Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
-                                      if (f['type'] == 'video')
-                                        Icon(
-                                          Icons.movie_outlined,
-                                          color: accent,
-                                          size: 30,
-                                        )
-                                      else if (f['path'] != null)
-                                        Image.file(
-                                          File(f['path']),
-                                          fit: BoxFit.cover,
-                                          cacheWidth: 220,
-                                          errorBuilder: (_, _, _) =>
-                                              const Icon(Icons.error_outline),
-                                        )
-                                      else
-                                        _Attachment(widget.edit!['id'], f),
-                                      Positioned(
-                                        right: 4,
-                                        top: 4,
-                                        child: GestureDetector(
-                                          onTap: () {
-                                            setState(() => files.remove(f));
-                                            save();
-                                          },
-                                          child: Container(
-                                            width: 24,
-                                            height: 24,
-                                            decoration: BoxDecoration(
-                                              shape: BoxShape.circle,
-                                              color: Colors.black.withValues(
-                                                alpha: 0.62,
-                                              ),
-                                            ),
-                                            child: const Icon(
-                                              Icons.close_rounded,
-                                              size: 15,
-                                              color: Colors.white,
-                                            ),
-                                          ),
+                                      Icon(
+                                        Icons.play_circle_fill_rounded,
+                                        color: accent,
+                                        size: 32,
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        '视频',
+                                        style: TextStyle(
+                                          color: p.textSecondary,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
                                         ),
                                       ),
                                     ],
+                                  )
+                                else if (f['path'] != null)
+                                  Image.file(
+                                    File(f['path']),
+                                    fit: BoxFit.cover,
+                                    cacheWidth: 280,
+                                    errorBuilder: (_, _, _) =>
+                                        const Icon(Icons.error_outline),
+                                  )
+                                else
+                                  _Attachment(widget.edit!['id'], f),
+                                Positioned(
+                                  right: 5,
+                                  top: 5,
+                                  child: GestureDetector(
+                                    onTap: () {
+                                      setState(() => files.remove(f));
+                                      save();
+                                    },
+                                    child: Container(
+                                      width: 22,
+                                      height: 22,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: Colors.black.withValues(
+                                          alpha: 0.62,
+                                        ),
+                                      ),
+                                      child: const Icon(
+                                        Icons.close_rounded,
+                                        size: 14,
+                                        color: Colors.white,
+                                      ),
+                                    ),
                                   ),
                                 ),
-                            ],
+                                if (files.length > 1 && i > 0)
+                                  Positioned(
+                                    left: 5,
+                                    bottom: 5,
+                                    child: GestureDetector(
+                                      onTap: () {
+                                        setState(() {
+                                          final moved = files.removeAt(i);
+                                          files.insert(i - 1, moved);
+                                        });
+                                        save();
+                                      },
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 5,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(
+                                            999,
+                                          ),
+                                          color: Colors.black.withValues(
+                                            alpha: 0.52,
+                                          ),
+                                        ),
+                                        child: const Icon(
+                                          Icons.arrow_back_rounded,
+                                          size: 12,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          );
+                        },
+                      )
+                    : Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(15),
+                          onTap: () => pick(false),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(15),
+                              color: accent.withValues(
+                                alpha: p.isDark ? 0.12 : 0.06,
+                              ),
+                              border: Border.all(
+                                color: accent.withValues(
+                                  alpha: p.isDark ? 0.40 : 0.30,
+                                ),
+                                width: 1.2,
+                              ),
+                            ),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(
+                                  Icons.add_photo_alternate_rounded,
+                                  color: accent,
+                                  size: 26,
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  files.isEmpty
+                                      ? '添加图片'
+                                      : '添加 ${files.length}/$limit',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: accent,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                    if (run != null) ...[
-                      _RunCard(run!, preview: true),
-                      if (!editing)
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: TextButton.icon(
-                            onPressed: () {
-                              setState(() => run = null);
-                              save();
-                            },
-                            icon: Icon(
-                              Icons.close_rounded,
-                              size: 16,
-                              color: p.dangerFg,
-                            ),
-                            label: Text(
-                              '移除战绩',
-                              style: TextStyle(color: p.dangerFg),
-                            ),
-                          ),
-                        ),
-                    ],
-                    Divider(height: 18, color: p.divider),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        if (run == null &&
-                            files.length < limit &&
-                            !files.any((e) => e['type'] == 'video'))
-                          _chip(
-                            c,
-                            '图片',
-                            () => pick(false),
-                            icon: Icons.photo_rounded,
-                            iconColor: const Color(0xFF10B981),
-                            fontSize: 14,
-                          ),
-                        if (!editing &&
-                            widget.source == null &&
-                            files.isEmpty &&
-                            run == null)
-                          _chip(
-                            c,
-                            '战绩',
-                            () async {
-                              try {
-                                final result = await _api('lastRun');
-                                if (!mounted || files.isNotEmpty || busy) {
-                                  return;
-                                }
-                                setState(() {
-                                  run = result['run'];
-                                  if (categories.contains('游戏')) {
-                                    category = '游戏';
-                                  }
-                                });
-                                save();
-                              } catch (e) {
-                                if (mounted) {
-                                  _toast(
-                                    context,
-                                    e == '内容已删除或暂不可见' ? '暂无已同步的正式战绩' : e,
-                                  );
-                                }
-                              }
-                            },
-                            icon: Icons.sports_esports_rounded,
-                            iconColor: const Color(0xFF8B5CF6),
-                            fontSize: 14,
-                          ),
-                        if (files.isEmpty && run == null)
-                          _chip(
-                            c,
-                            '视频',
-                            () => pick(true),
-                            icon: Icons.videocam_rounded,
-                            iconColor: const Color(0xFF0EA5E9),
-                            fontSize: 14,
-                          ),
-                        if (!editing && widget.source == null)
-                          _chip(
-                            c,
-                            '投票',
-                            () {
-                              setState(() => poll = !poll);
-                              save();
-                            },
-                            active: poll,
-                            icon: Icons.poll_rounded,
-                            iconColor: const Color(0xFFF59E0B),
-                            fontSize: 14,
-                          ),
-                      ],
-                    ),
-                    if (run == null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Text(
-                          files.length > 1
-                              ? '长按拖动排序 · 单张图片最多 $_imageMB MB'
-                              : '单张图片最多 $_imageMB MB · 单个视频最多 $_videoMB MB',
-                          style: TextStyle(
-                            color: p.textSecondary,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ),
-                    if (poll && !editing) ...[
-                      field(
-                        options,
-                        '每行一个选项，最多 10 项',
-                        Icons.how_to_vote_outlined,
-                        lines: 3,
-                        max: 350,
-                      ),
-                      toggle('允许多选', multi, (v) => multi = v),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          for (final h in [1, 24, 72, 168])
-                            _chip(
-                              c,
-                              '$h 小时',
-                              () => setState(() => hours = h),
-                              active: hours == h,
-                            ),
-                        ],
-                      ),
-                    ],
-                  ],
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext c) {
+    final p = _p(c);
+    final skin = ShopSkin.of(c);
+    final accent = _sqAccentFg(c);
+    final grad = _sqActionGradient(c);
+    final hasVideo = files.any((e) => e['type'] == 'video');
+    final canPickImage = run == null && !hasVideo && files.length < limit;
+    final canPickVideo = files.isEmpty && run == null;
+    final canPickRun =
+        !editing && widget.source == null && files.isEmpty && run == null;
+    final canTogglePoll = !editing && widget.source == null;
+    final activeTopics = topicList();
+    final activeMentions = split(mentions.text);
+    final cityText = city.text.trim();
+
+    final scopeLabel = hub?['closed'] == true
+        ? '私密星圈 · 仅圈内可见'
+        : followers
+        ? '仅关注者可见'
+        : '公开发布 · 所有人可见';
+
+    final permSummary = [
+      if (followers) '仅关注者' else '公开',
+      if (!comments) '禁评' else if (!share && hub?['closed'] != true) '禁转',
+    ].join(' · ');
+
+    Widget dockIcon({
+      required IconData icon,
+      required Color tint,
+      required String tooltip,
+      required VoidCallback? onTap,
+      bool active = false,
+    }) {
+      final enabled = onTap != null;
+      return Tooltip(
+        message: tooltip,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: onTap,
+            child: AnimatedOpacity(
+              duration: const Duration(milliseconds: 160),
+              opacity: enabled ? 1.0 : 0.34,
+              child: Container(
+                padding: active ? const EdgeInsets.all(2) : EdgeInsets.zero,
+                decoration: active
+                    ? BoxDecoration(
+                        borderRadius: BorderRadius.circular(13),
+                        border: Border.all(color: tint, width: 1.6),
+                      )
+                    : null,
+                child: _sqGlowSquircle(
+                  icon: icon,
+                  tint: tint,
+                  size: 36,
+                  iconSize: 18,
+                  radius: 11,
                 ),
               ),
-              const SizedBox(height: 12),
-              JadeGlassCard(
-                radius: 22,
-                padding: const EdgeInsets.all(15),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(Icons.category_rounded, color: accent),
-                      title: Text(
-                        '内容分类',
-                        style: TextStyle(
-                          color: p.textPrimary,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      trailing: _sqBadge(
-                        c,
-                        category.isEmpty ? '重新加载' : category,
-                        color: accent,
-                      ),
-                      onTap: () async {
-                        if (categories.isEmpty) {
-                          await load();
-                          return;
-                        }
-                        final v = await _menu(c, '选择分类', categories);
-                        if (v != null && mounted) setState(() => category = v);
-                      },
-                    ),
-                    if (!editing && widget.source == null) ...[
-                      Divider(height: 1, color: p.divider),
-                      ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(Icons.hub_rounded, color: accent),
-                        title: Text(
-                          hub?['name'] ?? '选择星圈',
-                          style: TextStyle(
-                            color: p.textPrimary,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        trailing: Icon(
-                          Icons.chevron_right_rounded,
-                          color: p.textSecondary,
-                        ),
-                        onTap: pickHub,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '帖子形态',
-                        style: TextStyle(
-                          color: p.textSecondary,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 7,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          _sqSegmentedBar<String>(
+            ),
+          ),
+        ),
+      );
+    }
+
+    return PopScope(
+      canPop: !busy,
+      child: _SquarePulseScope(
+        child: JadeGlassPageScaffold(
+          title: editing
+              ? '编辑帖子'
+              : widget.source == null
+              ? '发布帖子'
+              : '转载帖子',
+          trailing: _SqPublishButton(
+            label: editing ? '保存' : '发布',
+            loading: busy,
+            onPressed: busy ? null : publish,
+          ),
+          body: AbsorbPointer(
+            absorbing: busy,
+            child: Column(
+              children: [
+                if (busy)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                    child: _sqProgressBar(c, progress == 0 ? 0.25 : progress),
+                  ),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(14, 6, 14, 24),
+                    children: [
+                      if (!editing && widget.source == null) ...[
+                        Center(
+                          child: _sqSegmentedBar<String>(
                             c,
                             items: const [
                               ('普通', '普通'),
@@ -1053,69 +1082,620 @@ class _ComposerState extends State<SquareComposer> {
                               save();
                             },
                           ),
-                          _chip(c, '选择话题', pickTopic, icon: Icons.tag_rounded),
-                        ],
-                      ),
-                      if (format == '连载')
-                        Padding(
-                          padding: const EdgeInsets.only(top: 6),
-                          child: Text(
-                            '发布后在楼内回复，订阅者会收到更新提醒。',
-                            style: TextStyle(
-                              color: p.textSecondary,
-                              fontSize: 12,
+                        ),
+                        if (format == '连载')
+                          Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Center(
+                              child: Text(
+                                '发布后在楼内回复，订阅者会收到更新提醒',
+                                style: TextStyle(
+                                  color: accent,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                             ),
                           ),
+                        const SizedBox(height: 10),
+                      ],
+                      // Scheme A Hero Immersion Canvas Card
+                      _SuiteCardShell(
+                        suiteId: skin.suite,
+                        seed: 179,
+                        borderRadius: 24,
+                        padding: const EdgeInsets.fromLTRB(15, 13, 15, 14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // Top Scope + Auto-save Status Row
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(999),
+                                  onTap: openPermissionsSheet,
+                                  child: _sqBadge(
+                                    c,
+                                    scopeLabel,
+                                    icon: hub?['closed'] == true
+                                        ? Icons.lock_rounded
+                                        : followers
+                                        ? Icons.people_alt_rounded
+                                        : Icons.public_rounded,
+                                    color: accent,
+                                  ),
+                                ),
+                                Text(
+                                  '${!editing && widget.initial == null ? '草稿自动保存 · ' : ''}${body.text.length}/2000',
+                                  style: TextStyle(
+                                    color: p.textSecondary,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (widget.source != null)
+                              Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 11,
+                                  vertical: 8,
+                                ),
+                                margin: const EdgeInsets.only(top: 10),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(13),
+                                  color: _sqFrostedFill(c),
+                                  border: Border.all(
+                                    color: _sqFrostedBorder(c),
+                                  ),
+                                ),
+                                child: Text(
+                                  '转载自 @${widget.source!['author']['name']}',
+                                  style: TextStyle(
+                                    color: accent,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ),
+                            // Visual 3-column media grid (shown on top when images/video attached)
+                            if (files.isNotEmpty) ...[
+                              const SizedBox(height: 12),
+                              _mediaGrid(c),
+                            ],
+                            const SizedBox(height: 6),
+                            // Generous Main Body Editor (always first TextField in tree!)
+                            TextField(
+                              controller: body,
+                              onChanged: (v) {
+                                if (v.endsWith('#')) pickTopic();
+                              },
+                              minLines: files.isEmpty && run == null && !poll
+                                  ? 7
+                                  : 4,
+                              maxLines: null,
+                              maxLength: 2000,
+                              style: TextStyle(
+                                color: p.textPrimary,
+                                fontSize: 16.5,
+                                height: 1.65,
+                              ),
+                              decoration: InputDecoration(
+                                hintText: '这一刻，想和大家分享什么？\n输入 # 可快速插入热门话题',
+                                hintStyle: TextStyle(
+                                  color: p.textSecondary.withValues(alpha: 0.78),
+                                  height: 1.6,
+                                ),
+                                counterText: '',
+                                border: InputBorder.none,
+                              ),
+                            ),
+                            // Live preview tags & mentions inline
+                            if (activeTopics.isNotEmpty ||
+                                activeMentions.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: [
+                                    for (final t in activeTopics)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 9,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(
+                                            999,
+                                          ),
+                                          color: accent.withValues(
+                                            alpha: p.isDark ? 0.20 : 0.11,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              '#$t',
+                                              style: TextStyle(
+                                                color: accent,
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                            if (split(tags.text).contains(t)) ...[
+                                              const SizedBox(width: 4),
+                                              GestureDetector(
+                                                onTap: () {
+                                                  setState(() {
+                                                    final next = split(tags.text)
+                                                      ..remove(t);
+                                                    tags.text = next.join(' ');
+                                                  });
+                                                  save();
+                                                },
+                                                child: Icon(
+                                                  Icons.close_rounded,
+                                                  size: 13,
+                                                  color: accent,
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ),
+                                    for (final u in activeMentions)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 9,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(
+                                            999,
+                                          ),
+                                          color: const Color(0xFF0EA5E9)
+                                              .withValues(
+                                                alpha: p.isDark ? 0.22 : 0.11,
+                                              ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              '@$u',
+                                              style: const TextStyle(
+                                                color: Color(0xFF0EA5E9),
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 4),
+                                            GestureDetector(
+                                              onTap: () {
+                                                setState(() {
+                                                  final next = split(
+                                                    mentions.text,
+                                                  )..remove(u);
+                                                  mentions.text = next.join(' ');
+                                                });
+                                                save();
+                                              },
+                                              child: const Icon(
+                                                Icons.close_rounded,
+                                                size: 13,
+                                                color: Color(0xFF0EA5E9),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            // Attached Game Run Card
+                            if (run != null)
+                              Stack(
+                                children: [
+                                  _RunCard(run!, preview: true),
+                                  if (!editing)
+                                    Positioned(
+                                      right: 8,
+                                      top: 18,
+                                      child: GestureDetector(
+                                        onTap: () {
+                                          setState(() => run = null);
+                                          save();
+                                        },
+                                        child: Container(
+                                          width: 26,
+                                          height: 26,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: Colors.black.withValues(
+                                              alpha: 0.60,
+                                            ),
+                                          ),
+                                          child: const Icon(
+                                            Icons.close_rounded,
+                                            size: 16,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            // Compact Poll Editor (only visible when toggled on!)
+                            if (poll && !editing) ...[
+                              Container(
+                                margin: const EdgeInsets.only(bottom: 12),
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(18),
+                                  color: _sqFrostedFill(c),
+                                  border: Border.all(
+                                    color: const Color(0xFFF59E0B)
+                                        .withValues(alpha: 0.36),
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        const Icon(
+                                          Icons.poll_rounded,
+                                          size: 17,
+                                          color: Color(0xFFF59E0B),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: Text(
+                                            '发起投票',
+                                            style: TextStyle(
+                                              color: p.textPrimary,
+                                              fontWeight: FontWeight.w800,
+                                              fontSize: 13.5,
+                                            ),
+                                          ),
+                                        ),
+                                        GestureDetector(
+                                          onTap: () {
+                                            setState(() => poll = false);
+                                            save();
+                                          },
+                                          child: Icon(
+                                            Icons.close_rounded,
+                                            size: 18,
+                                            color: p.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(13),
+                                        color: p.glassCardBg,
+                                        border: Border.all(
+                                          color: _sqFrostedBorder(c),
+                                        ),
+                                      ),
+                                      child: TextField(
+                                        controller: options,
+                                        minLines: 3,
+                                        maxLines: 6,
+                                        maxLength: 350,
+                                        style: TextStyle(
+                                          color: p.textPrimary,
+                                          height: 1.5,
+                                        ),
+                                        decoration: InputDecoration(
+                                          hintText: '每行一个选项，最多 10 项',
+                                          hintStyle: TextStyle(
+                                            color: p.textSecondary,
+                                            fontSize: 13,
+                                          ),
+                                          counterText: '',
+                                          border: InputBorder.none,
+                                        ),
+                                      ),
+                                    ),
+                                    SwitchListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      dense: true,
+                                      activeThumbColor: grad.first,
+                                      title: Text(
+                                        '允许多选',
+                                        style: TextStyle(
+                                          color: p.textPrimary,
+                                          fontWeight: FontWeight.w600,
+                                          fontSize: 13.5,
+                                        ),
+                                      ),
+                                      value: multi,
+                                      onChanged: (v) {
+                                        setState(() => multi = v);
+                                        save();
+                                      },
+                                    ),
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 6,
+                                      children: [
+                                        for (final h in [1, 24, 72, 168])
+                                          _chip(
+                                            c,
+                                            '$h 小时',
+                                            () => setState(() => hours = h),
+                                            active: hours == h,
+                                            fontSize: 12.5,
+                                          ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                            Divider(height: 18, color: p.divider),
+                            // Lightweight Interactive Attribute Capsule Bar
+                            Wrap(
+                              spacing: 7,
+                              runSpacing: 7,
+                              children: [
+                                _chip(
+                                  c,
+                                  category.isEmpty ? '选择分类' : '分类：$category',
+                                  () async {
+                                    if (categories.isEmpty) {
+                                      await load();
+                                      return;
+                                    }
+                                    final v = await _menu(
+                                      c,
+                                      '选择分类',
+                                      categories,
+                                    );
+                                    if (v != null && mounted) {
+                                      setState(() => category = v);
+                                    }
+                                  },
+                                  active: category.isNotEmpty,
+                                  icon: Icons.category_rounded,
+                                  iconColor: accent,
+                                  fontSize: 13,
+                                ),
+                                if (!editing && widget.source == null)
+                                  _chip(
+                                    c,
+                                    hub?['name'] ?? '关联星圈',
+                                    pickHub,
+                                    active: hub != null,
+                                    icon: hub?['closed'] == true
+                                        ? Icons.lock_rounded
+                                        : Icons.hub_rounded,
+                                    iconColor: const Color(0xFF8B5CF6),
+                                    fontSize: 13,
+                                  ),
+                                _chip(
+                                  c,
+                                  activeTopics.isEmpty
+                                      ? '添加话题'
+                                      : '话题 (${activeTopics.length})',
+                                  pickTopic,
+                                  icon: Icons.tag_rounded,
+                                  iconColor: const Color(0xFFEC4899),
+                                  fontSize: 13,
+                                ),
+                                _chip(
+                                  c,
+                                  activeMentions.isEmpty
+                                      ? '提及好友'
+                                      : '提及 (${activeMentions.length})',
+                                  editMentions,
+                                  icon: Icons.alternate_email_rounded,
+                                  iconColor: const Color(0xFF0EA5E9),
+                                  fontSize: 13,
+                                ),
+                                _chip(
+                                  c,
+                                  cityText.isEmpty ? '公开城市' : cityText,
+                                  editCity,
+                                  active: cityText.isNotEmpty,
+                                  icon: Icons.location_on_rounded,
+                                  iconColor: const Color(0xFF10B981),
+                                  fontSize: 13,
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
+                      ),
                     ],
-                    field(tags, '添加话题，用空格分隔', Icons.tag_rounded),
-                    field(
-                      mentions,
-                      '提及全信账号，用空格分隔',
-                      Icons.alternate_email_rounded,
-                      max: 200,
-                    ),
-                    field(
-                      city,
-                      '公开城市（选填）',
-                      Icons.location_on_outlined,
-                      max: 16,
-                    ),
-                    const SizedBox(height: 6),
-                    toggle('仅关注者可见', followers, (v) => followers = v),
-                    toggle('允许评论', comments, (v) => comments = v),
-                    if (hub?['closed'] != true)
-                      toggle('允许转载', share, (v) => share = v),
-                  ],
+                  ),
                 ),
-              ),
-              if (!editing && widget.initial == null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: Center(
-                    child: TextButton.icon(
-                      onPressed: () async {
-                        if (await _prompt(c, '放弃并清除草稿？', danger: true) ==
-                            null) {
-                          return;
-                        }
-                        done = true;
-                        await StorageUtil.remove(draft);
-                        if (c.mounted) Navigator.pop(c);
-                      },
-                      icon: Icon(
-                        Icons.delete_outline_rounded,
-                        size: 17,
-                        color: p.dangerFg,
+                // Scheme A Sticky Floating Bottom Tool Dock
+                Container(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                  decoration: BoxDecoration(
+                    color: p.glassCardBg,
+                    border: Border(top: BorderSide(color: p.divider)),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(
+                          alpha: p.isDark ? 0.24 : 0.06,
+                        ),
+                        blurRadius: 14,
+                        offset: const Offset(0, -4),
                       ),
-                      label: Text(
-                        '清除草稿',
-                        style: TextStyle(color: p.dangerFg),
-                      ),
+                    ],
+                  ),
+                  child: SafeArea(
+                    top: false,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            dockIcon(
+                              icon: Icons.photo_rounded,
+                              tint: const Color(0xFF10B981),
+                              tooltip: '图片',
+                              onTap: canPickImage ? () => pick(false) : null,
+                              active: files.isNotEmpty && !hasVideo,
+                            ),
+                            const SizedBox(width: 9),
+                            dockIcon(
+                              icon: Icons.videocam_rounded,
+                              tint: const Color(0xFF0EA5E9),
+                              tooltip: '视频',
+                              onTap: canPickVideo ? () => pick(true) : null,
+                              active: hasVideo,
+                            ),
+                            const SizedBox(width: 9),
+                            dockIcon(
+                              icon: Icons.sports_esports_rounded,
+                              tint: const Color(0xFF8B5CF6),
+                              tooltip: '战绩',
+                              onTap: canPickRun ? pickRun : null,
+                              active: run != null,
+                            ),
+                            const SizedBox(width: 9),
+                            dockIcon(
+                              icon: Icons.poll_rounded,
+                              tint: const Color(0xFFF59E0B),
+                              tooltip: '投票',
+                              onTap: canTogglePoll
+                                  ? () {
+                                      setState(() => poll = !poll);
+                                      save();
+                                    }
+                                  : null,
+                              active: poll,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: Material(
+                                  color: Colors.transparent,
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(999),
+                                    onTap: openPermissionsSheet,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 7.5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(
+                                          999,
+                                        ),
+                                        color: accent.withValues(
+                                          alpha: p.isDark ? 0.20 : 0.11,
+                                        ),
+                                        border: Border.all(
+                                          color: accent.withValues(
+                                            alpha: p.isDark ? 0.42 : 0.30,
+                                          ),
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            followers
+                                                ? Icons.lock_rounded
+                                                : Icons.tune_rounded,
+                                            size: 14,
+                                            color: accent,
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Flexible(
+                                            child: Text(
+                                              permSummary,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                color: accent,
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                            ),
+                                          ),
+                                          Icon(
+                                            Icons.keyboard_arrow_down_rounded,
+                                            size: 15,
+                                            color: accent,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 7),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                files.length > 1
+                                    ? '已选 ${files.length}/$limit 项 · 单图 ≤ $_imageMB MB'
+                                    : '单图 ≤ $_imageMB MB · 视频 ≤ $_videoMB MB',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: p.textSecondary,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ),
+                            if (!editing && widget.initial == null)
+                              GestureDetector(
+                                onTap: () async {
+                                  if (await _prompt(
+                                        c,
+                                        '放弃并清除草稿？',
+                                        danger: true,
+                                      ) ==
+                                      null) {
+                                    return;
+                                  }
+                                  done = true;
+                                  await StorageUtil.remove(draft);
+                                  if (c.mounted) Navigator.pop(c);
+                                },
+                                child: Text(
+                                  '清除草稿',
+                                  style: TextStyle(
+                                    color: p.dangerFg,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
                 ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

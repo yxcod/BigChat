@@ -683,4 +683,26 @@ void main() {
       expect(t.takeException(), isNull);
     }
   });
+
+  testWidgets('方案A 发布帖子页与星翼发布按钮在多套主题下无溢出且交互完整', (t) async {
+    for (final s in const [0, 1, 4, 7]) {
+      await t.pumpWidget(const SizedBox.shrink());
+      await host(t, s, const SquareComposer(initial: ''));
+      expect(find.text('发布帖子'), findsOneWidget);
+      expect(find.text('发布'), findsOneWidget);
+      expect(find.text('普通'), findsOneWidget);
+      expect(find.text('提问'), findsOneWidget);
+      expect(find.text('连载'), findsOneWidget);
+      if (capture && (s == 1 || s == 4 || s == 7)) {
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('/tmp/179-composer-$s.png'),
+        );
+      }
+      await t.tap(find.byTooltip('投票'));
+      await t.pumpAndSettle();
+      expect(find.text('发起投票'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    }
+  });
 }
