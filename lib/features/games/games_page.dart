@@ -1,3 +1,4 @@
+import '../square/square.dart' show shareHunterRun;
 import 'dart:async';
 import 'package:flutter/foundation.dart' show Factory;
 import 'package:flutter/gestures.dart'
@@ -407,6 +408,28 @@ class _SessionPageState extends State<_SessionPage>
                     ),
                     child: webChild,
                   ),
+                  // The game keeps inBattle true on the results screen until returning to the lobby.
+                  if (!showPill)
+                    Positioned(
+                      top: 6,
+                      right: 8,
+                      child: SafeArea(
+                        child: ValueListenableBuilder<int?>(
+                          valueListenable: runtime.settledRun,
+                          builder: (c, stamp, _) => stamp == null
+                              ? const SizedBox.shrink()
+                              : FilledButton.tonalIcon(
+                                  icon: const Icon(
+                                    Icons.ios_share_rounded,
+                                    size: 17,
+                                  ),
+                                  label: const Text('分享战绩'),
+                                  onPressed: () =>
+                                      shareHunterRun(c, expected: stamp),
+                                ),
+                        ),
+                      ),
+                    ),
                   ValueListenableBuilder<bool>(
                     valueListenable: runtime.hunterTurning,
                     builder: (context, turning, _) {
@@ -475,6 +498,18 @@ class _SessionPageState extends State<_SessionPage>
                                 size: 20,
                               ),
                               onPressed: () => Navigator.maybePop(context),
+                            ),
+                            ValueListenableBuilder<int?>(
+                              valueListenable: runtime.settledRun,
+                              builder: (c, stamp, _) => stamp == null
+                                  ? const SizedBox.shrink()
+                                  : IconButton(
+                                      tooltip: '分享战绩到星广场',
+                                      icon: const Icon(Icons.ios_share_rounded),
+                                      color: ShopSkin.of(c).spec.highlight,
+                                      onPressed: () =>
+                                          shareHunterRun(c, expected: stamp),
+                                    ),
                             ),
                             IconButton(
                               tooltip: '退出消灭 BUG',
