@@ -968,6 +968,10 @@ void main() {
     // Narrow 320px + 1.35x scale on dark suite 4
     t.view.physicalSize = const Size(320, 680);
     t.view.devicePixelRatio = 1;
+    addTearDown(() {
+      t.view.resetPhysicalSize();
+      t.view.resetDevicePixelRatio();
+    });
     await t.pumpWidget(const SizedBox.shrink());
     await host(
       t,
@@ -981,6 +985,89 @@ void main() {
       ),
     );
     expect(find.text('装扮主页'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('方案A 评论选项采用卡片抽屉样式且禁止举报自己的评论', (t) async {
+    final base = squareRequestOverride!;
+    squareRequestOverride = (b) async {
+      final r = await base(b);
+      if (b['op'] == 'detail') {
+        r['item'] = {
+          ...post,
+          'author': {...author, 'user': 'alice', 'name': '叶翔'},
+        };
+        r['rows'] = [
+          {
+            'id': 502,
+            'floor': 2,
+            'body': '这是我自己发的评论',
+            'stamp': 1798792700000,
+            'likes': 5,
+            'liked': '',
+            'pinned': false,
+            'author': {...author, 'user': 'alice', 'name': '叶翔'},
+          },
+          {
+            'id': 501,
+            'floor': 1,
+            'body': '这是别人的评论',
+            'stamp': 1798792500000,
+            'likes': 1,
+            'liked': '',
+            'pinned': false,
+            'author': {...author, 'user': 'bob', 'name': '张威'},
+          },
+        ];
+      }
+      return r;
+    };
+
+    await host(t, 1, const SquarePage());
+    await t.tap(find.textContaining('沿着海岸线').first);
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(
+      find.text('这是我自己发的评论'),
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.pumpAndSettle();
+    final triggers = find.byTooltip('评论选项');
+    expect(triggers, findsAtLeastNWidgets(1));
+
+    // 1. Own comment -> must NOT show 举报评论!
+    await t.tap(triggers.first);
+    await t.pumpAndSettle();
+    expect(find.text('评论选项'), findsOneWidget);
+    expect(find.text('记录阅读位置'), findsOneWidget);
+    expect(find.text('复制评论'), findsOneWidget);
+    expect(find.text('置顶'), findsOneWidget);
+    expect(find.text('删除评论'), findsOneWidget);
+    expect(find.text('举报评论'), findsNothing);
+    await t.tap(find.byIcon(Icons.close_rounded).last);
+    await t.pumpAndSettle();
+
+    // 2. Other user's comment -> shows 举报评论 + 删除评论 + tactile top tiles
+    await t.scrollUntilVisible(
+      find.text('这是别人的评论'),
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('评论选项').last);
+    await t.pumpAndSettle();
+    expect(find.text('评论选项'), findsOneWidget);
+    expect(find.text('记录阅读位置'), findsOneWidget);
+    expect(find.text('复制评论'), findsOneWidget);
+    expect(find.text('置顶'), findsOneWidget);
+    expect(find.text('举报评论'), findsOneWidget);
+    expect(find.text('删除评论'), findsOneWidget);
+    if (capture) {
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('/tmp/188-comment-options.png'),
+      );
+    }
     expect(t.takeException(), isNull);
   });
 }
